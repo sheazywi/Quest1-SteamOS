@@ -282,7 +282,9 @@ step package
 rm -rf $D/usr/local/include $D/usr/local/lib/pkgconfig $D/usr/local/lib/cmake $D/opt/monado/include
 find $D -name '*.a' -delete; find $D -name '*.la' -delete
 # no debug info in the image (Monado alone: 475 MB with it)
-find $D -type f -exec sh -c 'for f; do head -c4 "$f" | grep -q ELF && strip --strip-debug "$f"; done' sh {} +
+# (an if, not `&&`: the loop's status is its last file's, and a last file that is not an ELF made find, and with
+# set -e the whole build, fail after everything had been built: 2026-12-10, found by q1-update on the headset)
+find $D -type f -exec sh -c 'for f; do if head -c4 "$f" | grep -q ELF; then strip --strip-debug "$f" || true; fi; done' sh {} +
 mkdir -p $D/usr/lib
 cat >$D/usr/lib/quest1-native.json <<EOF
 {"repo": "$(git -c safe.directory='*' -C "$R" rev-parse HEAD 2>/dev/null || echo unknown)",
