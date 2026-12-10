@@ -8,9 +8,17 @@ part() { echo /dev/$(grep -l "PARTNAME=$1\$" /sys/class/block/sd*/uevent | head 
 # installer/build_image.py takes them from Meta's OTA: system as a directory without what native Holo never uses,
 # installer/meta-exclude.txt, and the modem image), else the headset's own partitions (dual boot)
 M=/usr/lib/quest1/meta
-src() { if [ -f "$M/$1.img" ]; then echo "-o loop $M/$1.img"; else echo "$(part ${1}_a)"; fi; }
+# The slot the bootloader booted (it appends androidboot.slot_suffix to the command line, also for `fastboot boot`).
+# It was hard-coded to _a, which is wrong on a headset whose live slot is b: QuestStack (the usual way to unlock a
+# Quest 1) downgrades the *inactive* slot to v29 to run its exploit, then switches back to the original slot and
+# leaves the v29 images on the other one. On such a headset system_a/modem_a are the old v29 build and Meta's
+# tracking stack from build 49845030443200410 does not match them. Kept in /run for the other units.
+SLOT=$(sed -n 's/.*androidboot\.slot_suffix=\(_[ab]\).*/\1/p' /proc/cmdline)
+case "$SLOT" in _a | _b) ;; *) SLOT=_a ;; esac
+echo "$SLOT" > /run/quest1-slot-suffix
+src() { if [ -f "$M/$1.img" ]; then echo "-o loop $M/$1.img"; else echo "$(part ${1}${SLOT})"; fi; }
 
-# /android = system_a (system-as-root); /system, /vendor, /apex like on Android
+# /android = system of the booted slot (system-as-root); /system, /vendor, /apex like on Android
 # /system too: a fresh image has none (the development image got it from device/enter.sh, so this went unseen)
 mkdir -p /android /system /firmware /apex
 if [ -d $M/system/system ]; then
@@ -28,7 +36,7 @@ for a in /android/system/apex/*; do
 	mkdir -p "/apex/$n"; mountpoint -q "/apex/$n" || mount --bind "$a" "/apex/$n"
 done
 
-# /firmware = modem_a (NON-HLOS vfat: GPU zap shader, ADSP, venus, wlan...)
+# /firmware = modem of the booted slot (NON-HLOS vfat: GPU zap shader, ADSP, venus, wlan...)
 # Android's options (fstab.monterey): world-readable, the modem's tftp_server (uid vendor_rfs) reads wlanmdsp.mbn
 mountpoint -q /firmware || mount -t vfat -o ro,shortname=lower,uid=1000,gid=1000,dmask=222,fmask=333 $(src modem) /firmware
 mountpoint -q /system/vendor/firmware_mnt || mount --bind /firmware /system/vendor/firmware_mnt
@@ -53,7 +61,7 @@ ln -sf gralloc.msm8998.so $H/gralloc.default.so
 python3 /usr/local/lib/holo/mkproparea.py /dev/__properties__.new \
 	-s ro.hardware=monterey -s ro.boot.hardware=monterey -s ro.board.platform=msm8998 \
 	-s hwservicemanager.ready=true -s service.sf.present_timestamp=0 \
-	-s ro.boot.slot_suffix=_a \
+	-s ro.boot.slot_suffix=$SLOT \
 	-s persist.ovr.skipctrlfwupdate=1 \
 	/android/system/build.prop /android/system/vendor/build.prop /android/system/etc/prop.default /android/default.prop
 chmod 0644 /dev/__properties__.new

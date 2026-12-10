@@ -87,7 +87,7 @@ setup() {
 	python3 /usr/local/lib/holo/mkproparea.py $R/__properties__.new \
 		-s ro.hardware=monterey -s ro.boot.hardware=monterey -s ro.board.platform=msm8998 \
 		-s hwservicemanager.ready=true -s service.sf.present_timestamp=0 \
-		-s ro.boot.slot_suffix=_a -s sys.boot_completed=1 \
+		-s ro.boot.slot_suffix=$(cat /run/quest1-slot-suffix 2>/dev/null || echo _a) -s sys.boot_completed=1 \
 		-s persist.ovr.skipctrlfwupdate=1 $(v72_on && echo -s persist.oculus.nrcversion=INPUT) 		-s vendor.syncbosshal.fw_update_complete=true \
 		/android/system/build.prop /android/system/vendor/build.prop \
 		/android/system/vendor/default.prop /android/system/product/build.prop \
