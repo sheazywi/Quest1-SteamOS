@@ -125,7 +125,14 @@ The user must not reinstall for each improvement. The system is split so that ea
   headset itself, later) compares it with `/usr/lib/quest1/version` on the headset over the USB network
   while SteamOS runs, pushes the changed components and runs their install scripts. A new kernel/initramfs
   is written to `boot_a`/`boot_b` the same way.
-  Until that exists, `tools/update-native.sh` (2026-12-10) does the binaries' part by hand on the headset: it takes
+  `device/q1-update.sh` (2026-12-10, installed as `q1-update`) is that updater, run on the headset over Wi-Fi:
+  `q1-update check | run | rollback | status`. `run` fetches the latest commit of the repository, adds missing Holo
+  packages, re-runs the base setup, our SteamVR edits, our binaries (the prebuilt branch when it was built from the
+  same commit, else built on the headset) and every install script, saves what it replaces in `/home/q1-update`,
+  then reboots; `q1-update-verify.service` rolls back by itself if Monado, SteamVR or Steam are not up 5 minutes
+  after the reboot, or if two boots do not get that far. Steam's library and the user's data are not touched.
+  Not run on a headset yet.
+  `tools/update-native.sh` is the smaller, binaries-only version of it, for an archive built elsewhere: it takes
   an archive from `tools/build-native.sh` (built from the same commit as the image's `/usr/lib/quest1/repo`), stops
   the stack, keeps a copy of what it replaces in `/home/q1-native-backup` and unpacks it (`--rollback` undoes it).
   Worth it right after an install: the `prebuilt` branch lags behind the scripts the image was built with.

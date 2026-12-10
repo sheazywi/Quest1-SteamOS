@@ -129,6 +129,8 @@ sh holo-flatpak-gpu.sh install
 sh holo-bootsplash.sh install
 # the flashed slot marked successful at each boot, or the bootloader falls back to the other slot after a few
 sh holo-bootslot.sh install
+# q1-update: the on-headset updater (no reinstall) and its check after the reboot
+bash q1-update.sh install
 
 # --- the SteamVR driver: registered for steamos like `vrpathreg adddriver` does ------------------------------
 H=/home/steamos/.config/openvr
