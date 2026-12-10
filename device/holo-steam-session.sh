@@ -3,7 +3,7 @@
 # shown in the headset by xscreen (an OpenXR quad layer on Monado) and controllable from the PC over VNC.
 #   xvfb.service      Xvfb :1, 1280x720 (the Frame's gamescope screen), framebuffer exported as an XWD file in /run/xvfb
 #   steam.service     steam-q1 -gamepadui -steamos3 -steamdeck -steamframe -skipinitialbootstrap (Frame identity: ON_FRAME, Frame OOBE; docs/frame-mode.md) as steamos (restarts itself after client self-updates)
-#   x11vnc.service    VNC on port 5900, password in /etc/x11vnc/passwd
+#   x11vnc.service    VNC on port 5900 of the USB link only (192.168.77.1), password in /etc/x11vnc/passwd
 #   steam-screen.service  shows the Steam screen in VR (xscreen); the Monado target keeps the
 #                     panels off while the proximity sensor says the headset is not worn
 # The webhelper's GPU process (Chromium) renders on the Adreno: ANGLE Vulkan through libhybris, with
@@ -482,10 +482,13 @@ cat > /etc/systemd/system/x11vnc.service <<'EOF'
 [Unit]
 Description=VNC access to the Steam screen (:1)
 Requires=xvfb.service
-After=xvfb.service
+After=xvfb.service systemd-networkd.service
 
 [Service]
-ExecStart=/usr/local/bin/x11vnc -display :1 -rfbauth /etc/x11vnc/passwd -forever -shared -rfbport 5900 -noxdamage -nowf -noscr
+# 2026-12-10: only on the USB link to the PC (192.168.77.1, the PC is .2). It listened on every interface, the Wi-Fi's
+# too, with the install's default password: anyone on the network could see and drive the Steam screen. The unit
+# restarts until usb0 has its address.
+ExecStart=/usr/local/bin/x11vnc -display :1 -rfbauth /etc/x11vnc/passwd -forever -shared -rfbport 5900 -listen 192.168.77.1 -allow 192.168.77.2 -noxdamage -nowf -noscr
 Restart=on-failure
 RestartSec=2
 
