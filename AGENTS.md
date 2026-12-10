@@ -173,11 +173,15 @@ this is the command sequence.
    The steps are `format holo setup pkgs frame steam meta hands native ours finish sparse`. `--only` resumes from a step.
 5. **Install.** Back to the bootloader, then exactly what the app does (`app/install.go`):
    ```sh
-   fastboot flash boot_a out/boot-native-holo.img && fastboot flash boot_b out/boot-native-holo.img
+   S=$(adb shell getprop ro.boot.slot_suffix | tr -d '\r_')   # in Android, before the reboot: a or b
+   fastboot getvar current-slot                                # must say the same
+   fastboot flash boot_$S out/boot-native-holo.img
    fastboot flash userdata userdata.simg
    fastboot erase system_a && fastboot erase system_b
-   fastboot set_active a && fastboot reboot
+   fastboot set_active $S && fastboot reboot
    ```
+   Stay on the slot Meta's last build runs from: QuestStack leaves v29 firmware (abl, tz, ovrtz, modem...) on the
+   other slot, and SteamOS booted there does not get its tracking up.
    `initrd/init` sees a system in `userdata` (`/usr/lib/systemd/systemd`) and boots it as the root, and the swap file
    is made at the first boot. This **wipes Android and all its data**. Going back to stock means the OTA's `boot.img`
    and `system.img` to both slots and `userdata` wiped. The boot chain, firmware, `modem`, `persist`, `private` and

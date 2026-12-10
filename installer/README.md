@@ -89,8 +89,11 @@ flashes from the PC, and the PC keeps the finished image: re-flashing or repairi
 
    Tested 2026-11-04 in WSL 2 (the arm64 chroot through qemu-user) on the files `prepare.py` staged.
 4. **Flash** from the PC (`adb`/`fastboot` reboot to the bootloader): `fastboot flash userdata` with the
-   sparse image (fastboot splits it to the bootloader's download size), our boot image to `boot_a` and
-   `boot_b`, `system_a`/`system_b` erased, slot `a` active. Cost of the round trip: ~8-10 GB back over
+   sparse image (fastboot splits it to the bootloader's download size), our boot image to the boot partition
+   of the slot Android runs Meta's last build from, `system_a`/`system_b` erased, that slot active (QuestStack
+   leaves v29 firmware on the other slot; booting SteamOS there was a failed install, 2026-12-10). SteamOS marks
+   its slot successful at each boot (`device/holo-bootslot.sh`): the bootloader otherwise counts the boots down
+   and falls back to the other slot. Cost of the round trip: ~8-10 GB back over
    USB and as much free space on the PC, about 10 more minutes. **Never touched:** the boot chain and firmware
    (`xbl`, `abl`, `tz`, `rpm`, `hyp`, `pmic`, `keymaster`, `cmnlib*`, `devcfg`, `ovrtz`, `modem`,
    `bluetooth`...) and the per-device data (`persist`, `private` = the calibration the tracking reads,

@@ -38,6 +38,7 @@ type App struct {
 	mu     sync.Mutex
 	busy   bool
 	serial string
+	slot   string // "a" or "b": the slot Android runs Meta's last build from (the one the install keeps)
 }
 
 // emit sends an event to the page: q1.on({type: ...}).
