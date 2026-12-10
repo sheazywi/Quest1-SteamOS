@@ -502,8 +502,9 @@ class Build:
         shutil.rmtree(tmp, ignore_errors=True)
         for sub in ("device", "tools"):
             copytree(os.path.join(self.repo, sub), os.path.join(tmp, sub), Progress("native", 1))
-        # holo-qam.sh installs ../src/q1qam/q1qamd: without it install-image.sh stopped there (2026-12-10)
-        copytree(os.path.join(self.repo, "src", "q1qam"), os.path.join(tmp, "src", "q1qam"), Progress("native", 1))
+        # the install scripts read ../src/<area>/ too (holo-qam.sh: q1qam, holo-steamvr.sh: steamvr-quest1): without it
+        # install-image.sh stopped there (2026-12-10)
+        copytree(os.path.join(self.repo, "src"), os.path.join(tmp, "src"), Progress("native", 1))
         self.chroot("/bin/sh", "-e", "/root/q1src/device/install-image.sh")
         shutil.rmtree(tmp)
         prog.add(prog.total // 2)
