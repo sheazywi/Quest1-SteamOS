@@ -262,7 +262,7 @@ while :; do
 		echo "vrdashboard-run: the dashboard's vrwebhelper is gone: ending vrdashboard $d (vrserver starts a new one)"
 		kill $d; sleep 3; kill -9 $d 2>/dev/null
 		seen=; d=
-		(sleep 30; LD_LIBRARY_PATH=/opt/steamvr/bin/linuxarm64 timeout 20 /usr/local/bin/vrdash show) &
+		(sleep 3; LD_LIBRARY_PATH=/opt/steamvr/bin/linuxarm64 timeout 50 /usr/local/bin/vrdash show --wait 45) &
 	fi
 done
 EOW
@@ -285,7 +285,9 @@ Nice=5
 ExecStartPre=/bin/sh -c 'for i in \$(seq 1 30); do pgrep -u steamos -x vrcompositor >/dev/null && exit 0; sleep 2; done; exit 1'
 ExecStartPre=/bin/sleep 5
 ExecStart=/usr/local/lib/holo/vrdashboard-run
-ExecStartPost=-/bin/sh -c 'sleep 25; LD_LIBRARY_PATH=/opt/steamvr/bin/linuxarm64 timeout 20 /usr/local/bin/vrdash show'
+# opened as soon as Steam's VR page has its overlay and the dashboard takes the call, at the latest 40 s after
+# vrdashboard started (was a fixed 25 s, then up to 20 s more; vrdash.cpp, 2026-12-10)
+ExecStartPost=-/bin/sh -c 'LD_LIBRARY_PATH=/opt/steamvr/bin/linuxarm64 timeout 45 /usr/local/bin/vrdash show --wait 40'
 Restart=on-failure
 RestartSec=3
 

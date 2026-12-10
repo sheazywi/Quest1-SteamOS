@@ -1753,6 +1753,40 @@ logs each change of the pictures' insets with the time of day ("the pictures' in
 dashboard opened and closed several times with the head moving: no jump any more (user). The game-freeze case was not
 tried again.
 
+### Settings on the PC (2026-12-10)
+
+The PC alone decides how heavy the stream is for the headset's decoder, and the development PC (Pascal) hid one case:
+with `driver_vrlink/automaticStreamFormatWidth` on, a PC whose NVIDIA GPU is Turing or newer streams the Steam Frame's
+1280 per view (the driver's cap by GPU generation, "Picture quality" above: Ampere and Ada up to 1344), beyond the
+~1088-1152 that venus decodes at 72 Hz. Every frame then comes "DecodeSlow", frames queue in venus, the PC counts them
+unacknowledged (vrlink acknowledges a frame once decoded, "Stalls with a lagging game") and throttles: stutter that
+looks like the network. Read from the code and the measurements above, not yet measured on such a PC.
+
+`tools/pc/quest1-stream-tune.ps1` (Windows PowerShell, run on the PC with SteamVR closed) shows the keys that matter,
+with Valve's defaults read from the installed SteamVR, and on request writes a preset, keeping a backup of
+`steamvr.vrsettings` (`-Restore` puts it back):
+
+| preset | width | 10-bit | bitrate (Mbit/s) | sharpening | inset (`preferredFoveatedAngle`) |
+| --- | --- | --- | --- | --- | --- |
+| smooth | 1024, automatic off | off | 130 | on | 0 |
+| balanced | 1024, automatic off | off | 160 | on | 0 |
+| quality | 1024, automatic off | on | 180 | on | +8 |
+
+Why these values: 8 bits skips venus's split mode (11.0 against 12.7 ms from packet to frame at ~140 KB, 2026-11-11),
+at the cost of some banding in dark gradients; a smaller bitrate makes smaller frames (venus: ~10 ms plus ~1.5 ms per
+100 kB, "The decoder's time, measured again") and shorter bursts on the Wi-Fi (a 630 KB frame takes 11.7-35 ms on air,
+"Stalls of 1-3 s worn"); `preferredFoveatedAngle` above 0 cost vrcompositor fps in the 2026-11-30 bench (+8: 62-66,
++16: 55-57), so only the quality preset widens it, a little. `maxVideoQueueLatencyUs` is shown, not set: its effect is
+not measured yet.
+
+The network, on the PC's side: the PC on Ethernet to the router, the headset alone on a 5 GHz network at 80 MHz
+(DFS channels can drop for a radar check: a fixed non-DFS channel such as 36-48 or 149-161), the router close and in
+sight. The headset's own side (power saving, interrupts on CPU 7) is set up by the device scripts.
+
+To check a preset (worn, one game, 10 min each, same scene): the PC's `vrlink_pa_*.json` counts (DecodeSlow,
+DegateSkipped, NotDisplayed, DisplayedLate), `vrlink_aftm_*.csv` decode p50/p99, and the shim's "no new picture" lines
+in `journalctl -u steam`.
+
 ## 3. PC overlays (desktop and windows in the headset)
 
 How the Frame does it: [H] Steam Link's own desktop streaming (the same `streaming_client` overlay, "Desktop mode", `--windowed`) and, during a VR link session,

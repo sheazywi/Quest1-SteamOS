@@ -3,6 +3,25 @@
 Where the frame time goes and what was tried. Current numbers and the direct scanout path:
 docs/direct-scanout.md; Steam's UI: docs/steam-gpu.md.
 
+## 2026-12-10: Valve's `:root:has()` accent rules rewritten in Steam's VR window
+
+The 2026-12-05 lead (below, "a click in Steam's VR window"): sp.css's 70 rules `:root:has(.<theme box> > div[data-accent-color=X]),
+:root [data-accent-color=X] {...}` (accent, dull and body-text colours) make Blink restyle from the root on any insertion
+or class change that might affect them. It was not shipped because rewriting the rules in every Steam window copies
+sp.css's rules in each (+5-9 MB a window, ~10 windows). Only the VR window (`SteamVR` target) restyles on clicks, so
+`q1-steamui-patch` now rewrites them there alone: each `:root:has(...)` part becomes `:root[data-q1h-accent-color=X]`,
+and the patch keeps those attributes on `<html>` equal to the theme box's child (MutationObserver on the box and its
+direct children only, plus a 1 s check for a new box). The rule list is read from the sheet, not hard-coded: hashed
+class names that change with Steam updates are found again; a build without such rules leaves the page alone ("none").
+
+Measured on the PC only (no headset that day), headless Chromium 1243 with the same 70 rules inside a generated
+21.5k-rule sheet and a 19k-node page: 200 nodes inserted then styled 73-75 ms -> 0.7 ms; 1.6k-node page 4.6-4.9 ->
+0.8-1.1 ms; class toggles on 100 elements 0.2 ms in both. Colours: an element outside the theme box followed an accent
+change (blue -> mauve -> blue) with and without the patch. End to end: the service's own CDP client patched a page
+titled `SteamVR` ("patched 70", then "ok"). **To check on the headset:** the click bench of 2026-12-05 (the renderer
+main thread's run and wait from `schedstat`, home -> library and back, 8 clicks A/B), Steam's renderer memory before
+and after (expect +5-9 MB), and the accent colours of menus and toasts in the VR window.
+
 ## 2026-12-04 (evening): the GPU per frame, with 90 Hz in mind
 
 At 90 Hz a frame has 11.1 ms instead of 13.9, so every fixed cost counts 1.25 times more.
@@ -679,6 +698,13 @@ The user (2026-11-12): power saving off only while a lot of data goes through (a
 it calms down. `q1-wifipower` (device/holo-wifi.sh) reads wlan0's byte counters every 2 s: off above 1 MB/s, on again
 after 30 s below 128 kB/s, set again every 30 s (a reconnection brings the driver's default back). Checked: 150 MB
 sent over SSH turned it off within 2 s, and it came back on ~45 s after the transfer.
+
+2026-12-10: every 0.5 s, and held off while Steam Link VR submits pictures (the submit count vrlink's shim keeps in
+`/dev/shm/quest1-vrlink-poses`), and for 30 s after the last one. With power saving on, the frame after an 80 ms
+pause lost 147 of its 180 datagrams (docs/streaming.md, "Stalls of 1-3 s worn"), the first burst of each stream came
+while it was still on, and a still scene under 128 kB/s for 30 s could turn it back on mid-stream. Checked off the
+headset only (the loop with stub counters and `iw`: off within one 0.5 s tick of a submit); to check on the headset:
+`journalctl -u q1-wifipower` shows "off" within a second of a stream's start, and no "on" until 30 s after it ends.
 
 ## 2026-11-11: heat: CPUs at top clock, the telemetry HAL in a loop, a fan with two speeds
 

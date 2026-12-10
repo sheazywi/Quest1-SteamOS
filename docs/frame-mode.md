@@ -192,3 +192,14 @@ itself now keeps only what is left ("Worn checks" and the area's section there).
   not prototyped): probe the QAM component through CDP on SharedJSContext (this Steam builds the tab list inside a plain
   function, not in the memo Decky patches), then a throwaway tab, then the injector service `q1qamd` + local HTTP
   service, and a `device/` script that creates `.cef-enable-remote-debugging` (today only a test leftover).
+
+## The dashboard opened when Steam's VR page is there, not after a fixed wait (2026-12-10)
+
+`quest1-frame-dashboard.service` opened the dashboard (Steam's VR UI as the main panel) with `vrdash show` a fixed
+25 s after vrdashboard started, and `vrdashboard-run` 30 s after it replaced a dashboard whose vrwebhelper had died:
+the time it took on the slowest boot, paid on every boot. `vrdash show --wait S` now checks once a second for the
+overlay of Steam's main VR page (`valve.steam.gamepadui.main`, the `SteamVR` CEF target), opens the dashboard as soon
+as it exists, asks again until `IsDashboardVisible()` says it shows, and at the latest after S seconds (40 at boot,
+45 after a dashboard restart) opens it whatever is there, as before. **Not yet checked on the headset:** the time
+from boot to the panel (the unit's journal prints "Steam's VR page found after N s"), and that the panel shows
+Steam's UI and not an empty dashboard when opened that early.
