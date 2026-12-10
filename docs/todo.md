@@ -163,6 +163,9 @@ Changes made and checked on the table, waiting for someone to wear the headset:
 - Updates (user, 2026-11-17): Steam's client updates itself; SteamOS and SteamVR only through this project, never
   deleting the user's data, and keeping our changes.
 - The install system's power LED: blink white <-> purple while it builds.
+- A/B slots (2026-12-10): run a full install on a QuestStack-unlocked headset whose live slot is b; check that the
+  install stays on b, that Meta's tracking starts, and that `quest1-boot-success.timer` marks the slot (survives
+  more than 7 reboots without falling back).
 
 ## Later
 

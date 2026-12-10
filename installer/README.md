@@ -190,6 +190,17 @@ again, one click), then the login and the library (`"CompletedOOBE" "1"` written
 The language list showed boxes for Chinese, Japanese and Korean: `noto-fonts-cjk` is now in `device/packages.txt`
 (the Frame has it too).
 
+2026-12-10, a failed install on a headset unlocked with QuestStack (back in the bootloader, the VR side closing):
+two causes found by reading the scripts, fixed, not yet run on a headset:
+- the app always ran `fastboot set_active a`, and `holo-android-blobs` always used `_a`. QuestStack leaves v29
+  firmware on the slot it was not booted from; with a live slot b, SteamOS booted on v29 firmware. The app now
+  stays on the slot Android runs Meta's last build from, and the scripts use the booted slot
+  (`androidboot.slot_suffix`).
+- nothing marked the flashed slot successful (Android's boot_control HAL does it at each boot), so the bootloader
+  counted the boots down and fell back to the other slot. `quest1-boot-success.timer` (`device/holo-bootslot.sh`,
+  qbootctl from `tools/build-native.sh`) marks it 2 minutes after each boot of a full install. To check on the
+  headset: `holo-bootslot status` after a boot, then `fastboot getvar slot-successful:<slot>` = yes.
+
 ## The app
 
 [`app/`](../app/README.md): Go, one exe (~20 MB with adb/fastboot), Edge WebView2 for the window. Its install

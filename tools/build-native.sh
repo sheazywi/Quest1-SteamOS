@@ -19,6 +19,7 @@
 #   /usr/local/share/quest1/chromium-hwvideo   the Flatpak Chromium's extension (src/chromium-hwvideo)
 #   /usr/local/sbin/q1-memguard (src/memguard), /usr/local/sbin/q1-led (src/q1led)
 #   /usr/local/sbin/mount.exfat-fuse (fuse-exfat), /usr/local/bin/ntfs-3g   USB drives in exFAT and NTFS
+#   /usr/local/sbin/qbootctl   marks the booted A/B slot successful (device/holo-bootslot.sh)
 #   /usr/local/lib/quest1-vk, quest1-vk-steam   the Vulkan shim (vrcompositor; Steam's webhelper + vkredirect)
 #   /usr/local/lib/q1track/q1trackd, /data/local/tmp/libq1camtap.so   bionic tools (src/q1track, src/camtap)
 #   /usr/local/lib/q1track/q1engines.so, q1hexagon.so                   the v72 hands (src/q1track)
@@ -41,6 +42,9 @@ EXFAT_VER=1.4.0; EXFAT=https://github.com/relan/exfat/releases/download/v$EXFAT_
 EXFAT_SHA256=a1cfedc55e0e7a12c184605aa0f0bf44b24a3fb272449b20b2c8bbe6edb3001e
 NTFS3G_VER=2022.10.3; NTFS3G=https://download.tuxera.com/opensource/ntfs-3g_ntfsprogs-$NTFS3G_VER.tgz
 NTFS3G_SHA256=f20e36ee68074b845e3629e6bced4706ad053804cbaf062fbae60738f854170c
+# qbootctl: AOSP's Qualcomm bootctrl HAL for Linux (GPL-3.0), marks the booted A/B slot successful
+# (device/holo-bootslot.sh); without it the bootloader falls back to the other slot after a few boots
+QBOOTCTL=https://github.com/linux-msm/qbootctl;          QBOOTCTL_COMMIT=39a6e6daaf029fb0a083777679a15ea2c18f72de
 
 step() { echo "@step {\"step\": \"$1\"}"; echo "== $1"; }
 fetch() { # url ref dir: a shallow checkout of one commit or tag
@@ -267,6 +271,13 @@ cd $S/ntfs-3g
 make -j$J >/dev/null
 install -Dm755 src/ntfs-3g $D/usr/local/bin/ntfs-3g
 
+step qbootctl
+fetch $QBOOTCTL $QBOOTCTL_COMMIT $S/qbootctl
+cd $S/qbootctl
+meson setup build --buildtype=release >/dev/null
+meson compile -C build >/dev/null
+install -Dm755 build/qbootctl $D/usr/local/sbin/qbootctl
+
 step package
 rm -rf $D/usr/local/include $D/usr/local/lib/pkgconfig $D/usr/local/lib/cmake $D/opt/monado/include
 find $D -name '*.a' -delete; find $D -name '*.la' -delete
@@ -277,7 +288,7 @@ cat >$D/usr/lib/quest1-native.json <<EOF
 {"repo": "$(git -c safe.directory='*' -C "$R" rev-parse HEAD 2>/dev/null || echo unknown)",
  "libhybris": "$HYBRIS_COMMIT", "android-headers": "$AHEADERS_COMMIT", "monado": "$MONADO_COMMIT",
  "openvr": "$OPENVR_TAG", "libvncserver": "$VNCSERVER_TAG", "x11vnc": "$X11VNC_TAG",
- "fuse-exfat": "$EXFAT_VER", "ntfs-3g": "$NTFS3G_VER"}
+ "fuse-exfat": "$EXFAT_VER", "ntfs-3g": "$NTFS3G_VER", "qbootctl": "$QBOOTCTL_COMMIT"}
 EOF
 mkdir -p "$(dirname "$OUT")"
 tar -C $D --numeric-owner --owner=0 --group=0 -cf - . | zstd -19 -T0 -q -f -o "$OUT"
