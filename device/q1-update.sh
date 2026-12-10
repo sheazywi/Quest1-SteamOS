@@ -31,6 +31,17 @@
 # enabled) and rolls back and reboots if they are not up within 5 minutes, or if the system did not get that far
 # twice. Packages pacman added stay (they are only additions).
 #
+# Safety nets added 2026-12-10 (after four failed runs on a headset):
+#  - the booted A/B slot is marked successful as soon as qbootctl is there (before anything risky, and again once
+#    the new version is checked): a rollback restores files, never the bootloader's retry count, and a slot that runs
+#    out of retries falls back to the other slot, whose system is erased (device/holo-bootslot.sh);
+#  - any exit between the backup and the end (a `die`, a failed step, Ctrl-C, SIGTERM) rolls back; SIGHUP (the ssh
+#    session dropping with the Wi-Fi) is ignored and the output goes to /home/q1-update/last-run.log;
+#  - `inprogress` in /var/lib/q1-update/pending: a power loss or freeze in the middle of an update is rolled back at
+#    the next boot by q1-update-verify.service;
+#  - the run first switches to the updater of the version it downloaded (so these fixes apply at once);
+#  - the Wi-Fi is watched and reconnected while the update runs.
+#
 # Needs: a network for downloads (Wi-Fi), unless --src and --native FILE|skip are given. Building our binaries
 # here takes a long time (Monado, the layer...): Steam and SteamVR are stopped while it runs (memory).
 set -eEo pipefail
@@ -43,7 +54,12 @@ TREES="etc usr/local opt/hybris opt/monado opt/quest1-steamvr usr/lib/quest1 usr
 # what holo-steamvr.sh edits in Valve's SteamVR (it keeps .orig copies itself; these are its results)
 STEAMVR_FILES="opt/steamvr/bin/linuxarm64/vrcompositor-launcher.sh opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper.sh
 opt/steamvr/resources/safe_mode_driver_whitelist.json"
-EXCLUDE="usr/lib/quest1/meta usr/lib/quest1/hands-v72"   # Meta's files: never written by an update, large
+# Meta's files (large, never written by an update), and the user's own state that an update neither makes nor needs
+# back: a rollback (also a manual one weeks later) must not delete the Wi-Fi networks saved since, nor put an old
+# machine id, user database or ssh host key back
+EXCLUDE="usr/lib/quest1/meta usr/lib/quest1/hands-v72 etc/NetworkManager/system-connections etc/machine-id
+etc/ssh/ssh_host_* etc/passwd etc/passwd- etc/shadow etc/shadow- etc/group etc/group- etc/gshadow etc/gshadow- etc/subuid etc/subgid"
+SC=/usr/bin/systemctl   # the real one: run_update puts a shim first in PATH (it only enables), which must not catch these
 CHECK_UNITS="monado.service quest1-steamvr.service steam.service"
 
 say() { echo "q1-update: $*"; }
@@ -68,10 +84,41 @@ need_net() { # [seconds]
 	local i n=${1:-90}
 	for i in $(seq 1 "$n"); do
 		curl -fsS -m 4 -o /dev/null https://api.github.com && return 0
-		[ "$i" = 5 ] && systemctl is-active --quiet NetworkManager || systemctl start NetworkManager 2>/dev/null || true
+		# not before the 5th try, then every 5th: the old `A && B || C` started it at every try but the 5th, and the
+		# shim in PATH (run_update) turned `systemctl start` into nothing
+		if [ $((i % 5)) = 0 ]; then
+			$SC is-active --quiet NetworkManager || $SC start NetworkManager 2>/dev/null || true
+		fi
 		sleep 1
 	done
 	return 1
+}
+
+# While the update runs, a lost Wi-Fi (2026-12-10 run 4: gone in the middle of install-image.sh) is brought back:
+# NetworkManager started when it is not running, wlan0 connected again when it is not connected for 15 s.
+wifi_watch() {
+	local bad=0 st
+	set +e
+	while sleep 5; do
+		st=$(nmcli -t -g STATE general 2>/dev/null || echo down)
+		case "$st" in connected*) bad=0; continue ;; esac
+		bad=$((bad + 1))
+		[ $bad -ge 3 ] || continue
+		echo "q1-update: the Wi-Fi is $st: reconnecting"
+		$SC is-active --quiet NetworkManager || $SC start NetworkManager 2>/dev/null || true
+		nmcli -w 25 device connect wlan0 >/dev/null 2>&1 || true
+		bad=0
+	done
+}
+
+# The booted A/B slot is marked successful (device/holo-bootslot.sh, needs qbootctl from our binaries): the retry count
+# is the bootloader's, no rollback of files gives it back.
+confirm_slot() {
+	local b=/usr/local/sbin/holo-bootslot
+	[ -x /usr/local/sbin/qbootctl ] || { say "qbootctl is not installed yet: the slot is marked at the next step or boot"; return 0; }
+	[ -x $b ] || b=${1:-}
+	[ -n "$b" ] && [ -f "$b" ] || return 0
+	sh "$b" mark || say "warning: the slot could not be marked successful (sh $b status)"
 }
 
 stop_stack() {
@@ -85,7 +132,7 @@ stop_stack() {
 backup() {
 	rm -rf $B.new; mkdir -p $B.new
 	local t list=$B.new/files ex=()
-	for t in $EXCLUDE; do ex+=(-path "./$t" -prune -o); done
+	set -f; for t in $EXCLUDE; do ex+=(-path "./$t" -prune -o); done; set +f   # no globbing here: find does it
 	: > "$list"
 	cd /
 	for t in $TREES; do [ -e "$t" ] && find "./$t" "${ex[@]}" -print >> "$list"; done
@@ -103,15 +150,15 @@ rollback() {
 	[ -f $B/files.tar.zst ] || die "no backup in $B"
 	say "rolling back to $(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("repo"))' $B/version 2>/dev/null || echo 'the previous version')"
 	local t ex=()
-	for t in $EXCLUDE; do ex+=(-path "./$t" -prune -o); done
+	set -f; for t in $EXCLUDE; do ex+=(-path "./$t" -prune -o); done; set +f   # no globbing here: find does it
 	cd /
 	# files the update added: removed (directories last, only when empty)
 	for t in $TREES; do [ -e "$t" ] && find "./$t" "${ex[@]}" -print; done | grep -v -x -F -f $B/files | sort -r |
 		while IFS= read -r f; do if [ -d "$f" ] && [ ! -L "$f" ]; then rmdir "$f" 2>/dev/null || true; else rm -f "$f"; fi; done
 	zstd -dc $B/files.tar.zst | tar -C / -xp --numeric-owner
 	ldconfig
-	systemctl daemon-reload 2>/dev/null || true
-	systemctl is-active --quiet NetworkManager || systemctl start NetworkManager 2>/dev/null || true
+	$SC daemon-reload 2>/dev/null || true
+	$SC is-active --quiet NetworkManager || $SC start NetworkManager 2>/dev/null || true
 	echo "rolled-back $(date -Is)" >> $V/history
 }
 
@@ -162,6 +209,26 @@ get_native() { # mode src commit -> path of the archive ("" for skip)
 	esac
 }
 
+UPDATING=
+WATCHPID=
+TAILPID=
+# ERR, EXIT, INT and TERM while an update is half done: everything goes back (a `die` after the traps were set used to
+# end the script with the system half updated and nothing to check it at the next boot)
+abort_update() {
+	local rc=$?
+	# set -E gives the ERR trap to subshells ($(...), background jobs): they only fail, the main shell rolls back
+	[ "$BASHPID" = "$$" ] || return 0
+	trap - ERR EXIT INT TERM
+	[ -n "$UPDATING" ] || return 0
+	UPDATING=
+	[ -n "$WATCHPID" ] && kill "$WATCHPID" 2>/dev/null
+	echo; say "the update failed or was interrupted (status $rc): rolling back"
+	rm -f $V/pending
+	if rollback; then say "rolled back: reboot to be safe (systemctl reboot)"; else say "THE ROLLBACK FAILED: see $B and /root/q1src"; fi
+	[ -n "$TAILPID" ] && { sleep 1; kill "$TAILPID" 2>/dev/null; }
+	exit 1
+}
+
 run_update() {
 	local src="" native=auto reboot=1 yes=""
 	REPO=$(conf REPO); REPO=${REPO:-nicolas-riera/Quest1-SteamOS}
@@ -180,13 +247,13 @@ run_update() {
 	done
 	full_install || die "this is not a flashed install (the development image is updated from the repository by hand)"
 	[ -e /run/q1-user-testing ] && die "someone is wearing the headset (/run/q1-user-testing)"
-	[ -f $V/pending ] && die "the last update was not checked yet: reboot first (or q1-update rollback)"
+	[ -f $V/pending ] && die "the last update was not checked yet (or did not finish): reboot first, or q1-update rollback"
 	mkdir -p $V $H
 
-	local commit dl=""
+	local commit dl=${Q1_UPDATE_DL:-}
 	if [ -n "$src" ]; then
 		[ -f "$src/device/install-image.sh" ] || die "$src is not a copy of this repository"
-		commit=$(git -c safe.directory='*' -C "$src" rev-parse HEAD 2>/dev/null || echo "local-$(date +%Y%m%d%H%M)")
+		commit=${Q1_UPDATE_COMMIT:-$(git -c safe.directory='*' -C "$src" rev-parse HEAD 2>/dev/null || echo "local-$(date +%Y%m%d%H%M)")}
 	else
 		commit=$(latest "$REPO" "$REF") || die "cannot reach GitHub for $REPO $REF (Wi-Fi?)"
 	fi
@@ -210,6 +277,14 @@ run_update() {
 			|| die "download failed"
 		src=$H/src; dl=1
 	fi
+	# The updater of the new version runs the update: what this one cannot do (fixes of its own, 2026-12-10) is not
+	# waited for until the run after. Same options, the download and the commit passed on, no second question.
+	if [ -z "${Q1_UPDATE_REEXEC:-}" ] && [ -f "$src/device/q1-update.sh" ] && ! cmp -s "$src/device/q1-update.sh" "$0"; then
+		say "continuing with the updater of the new version"
+		export Q1_UPDATE_REEXEC=1 Q1_UPDATE_COMMIT=$commit Q1_UPDATE_DL=$dl
+		local more=(); [ -z "$reboot" ] && more+=(--no-reboot)
+		exec bash "$src/device/q1-update.sh" run --yes --src "$src" --repo "$REPO" --ref "$REF" --native "$native" "${more[@]}"
+	fi
 	# packages first: an addition that needs the network, before anything of ours changes
 	need_net 60 || die "no network (the update downloads packages): connect the Wi-Fi first (nothing was changed)"
 	local pkgs; pkgs=$(sed 's/#.*//' "$src/device/packages.txt" | tr -s ' \n' ' ')
@@ -219,9 +294,25 @@ run_update() {
 		pacman -Sy --needed --noconfirm $missing || die "pacman failed (nothing of ours was changed)"
 	fi
 
+	confirm_slot "$src/device/holo-bootslot.sh"
+	# From here on the output goes to a file (and is followed on the terminal): the ssh session dropping with the Wi-Fi
+	# (SIGHUP) must not end a half-done update
+	trap '' HUP
+	exec 3>&1
+	: > $H/last-run.log
+	exec >> $H/last-run.log 2>&1
+	tail -n 0 -F $H/last-run.log >&3 2>/dev/null &
+	TAILPID=$!
+	say "log: $H/last-run.log"
 	stop_stack
 	backup
-	trap 'echo; say "a step failed: rolling back"; rollback; say "rolled back: reboot to be safe (systemctl reboot)"; exit 1' ERR
+	# a power loss or a freeze from here to the end is rolled back at the next boot (q1-update-verify)
+	echo inprogress > $V/pending; sync
+	UPDATING=1
+	trap abort_update ERR EXIT
+	trap 'exit 130' INT TERM
+	wifi_watch &
+	WATCHPID=$!
 	local arc; arc=$(get_native "$native" "$src" "$commit")
 	local oobe=""; [ -e /etc/steamos-oobe-image ] && oobe=1
 	shim
@@ -235,6 +326,7 @@ run_update() {
 		say "our binaries ($(basename "$arc"))"
 		zstd -dc "$arc" | tar -C / -xp --numeric-owner --no-overwrite-dir
 		ldconfig
+		confirm_slot "$src/device/holo-bootslot.sh"   # qbootctl may only be here now
 	fi
 	say "our units and settings (device/install-image.sh)"
 	need_net 90 || die "the network is gone"
@@ -259,7 +351,9 @@ run_update() {
 		> /usr/lib/quest1/version
 	# this script itself, from the new version when it has one
 	if [ -f "$src/device/q1-update.sh" ]; then bash "$src/device/q1-update.sh" install; else install_self; fi
-	trap - ERR
+	trap - ERR EXIT INT TERM
+	UPDATING=
+	kill "$WATCHPID" 2>/dev/null || true
 	echo 0 > $V/pending
 	echo "updated $(date -Is) $commit" >> $V/history
 	[ -n "$dl" ] && rm -rf $H/src
@@ -267,15 +361,21 @@ run_update() {
 	sync
 	if [ -n "$reboot" ]; then
 		say "done: restarting into the new version (it is checked after the reboot)"
-		systemctl reboot
+		sleep 1; kill "$TAILPID" 2>/dev/null || true
+		$SC reboot
 	else
 		say "done: reboot to start the new version (it is checked after the reboot)"
+		sleep 1; kill "$TAILPID" 2>/dev/null || true
 	fi
 }
 
 # --- the check after the reboot --------------------------------------------------------------------------------
 verify() {
 	[ -f $V/pending ] || exit 0
+	if [ "$(cat $V/pending 2>/dev/null)" = inprogress ]; then # the update itself never reached its end
+		say "the last update did not finish (power loss, freeze or a crash): rolling back"
+		rm -f $V/pending; rollback; sync; $SC reboot; exit 0
+	fi
 	local n; n=$(($(cat $V/pending 2>/dev/null || echo 0) + 1))
 	echo $n > $V/pending; sync
 	if [ $n -gt 2 ]; then # two boots without getting to the end of this check
@@ -295,6 +395,7 @@ verify() {
 	if [ -z "$bad" ]; then
 		say "the new version is up ($units ): update kept"
 		rm -f $V/pending; echo "verified $(date -Is)" >> $V/history
+		confirm_slot
 		exit 0
 	fi
 	say "not up after 5 minutes:$bad: rolling back"
@@ -334,7 +435,9 @@ rollback) need_root; rm -f $V/pending; stop_stack; rollback; say "done: reboot n
 verify) need_root; verify ;;
 status)
 	echo "installed: $(installed)"
-	if [ -f $V/pending ]; then echo "an update is waiting for its check (boot $(cat $V/pending))"; fi
+	if [ "$(cat $V/pending 2>/dev/null)" = inprogress ]; then echo "an update did not finish: the next boot rolls it back (or q1-update rollback)"
+	elif [ -f $V/pending ]; then echo "an update is waiting for its check (boot $(cat $V/pending))"; fi
+	command -v holo-bootslot >/dev/null && holo-bootslot status 2>/dev/null | sed 's/^/slot: /'
 	if [ -f $B/version ]; then echo "backup:    $(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("repo"))' $B/version 2>/dev/null)"; fi
 	if [ -f $V/history ]; then echo "history:"; tail -5 $V/history; fi ;;
 install) need_root; install_self ;;

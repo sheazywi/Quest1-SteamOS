@@ -163,6 +163,10 @@ Changes made and checked on the table, waiting for someone to wear the headset:
 - Updates (user, 2026-11-17): Steam's client updates itself; SteamOS and SteamVR only through this project, never
   deleting the user's data, and keeping our changes.
 - The install system's power LED: blink white <-> purple while it builds.
+- q1-update safety nets (2026-12-10, branch boot-reliability, not run on a headset): on a flashed headset run
+  `holo-bootslot status` (retries, successful), then `q1-update run` with Wi-Fi cut during it (the log
+  `/home/q1-update/last-run.log` must show the reconnect, a kill of the ssh session must not stop it), a `kill -9` of the
+  updater then a reboot (must roll back: `inprogress`), and check the slot is `successful=1` afterwards.
 - A/B slots (2026-12-10): run a full install on a QuestStack-unlocked headset whose live slot is b; check that the
   install stays on b, that Meta's tracking starts, and that `quest1-boot-success.timer` marks the slot (survives
   more than 7 reboots without falling back).

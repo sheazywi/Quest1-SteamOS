@@ -212,6 +212,23 @@ two causes found by reading the scripts, fixed, not yet run on a headset:
   qbootctl from `tools/build-native.sh`) marks it 2 minutes after each boot of a full install. To check on the
   headset: `holo-bootslot status` after a boot, then `fastboot getvar slot-successful:<slot>` = yes.
 
+2026-12-10, `q1-update` made safer after four failed runs on a headset (code read, not yet run on the headset; branch
+`boot-reliability`):
+- A rollback gives files back, never the bootloader's retry count: a slot not marked successful loses one retry at each
+  boot, and the slot the PC installer flashed falls back to the other one (system erased: fastboot) at zero. The
+  update now marks the booted slot successful before it changes anything (when qbootctl is there), right after
+  unpacking our binaries (the older archives lack it) and when the new version is checked. `holo-bootslot status` reads
+  the bootloader's bits (retries, successful, unbootable) from the GPT, read-only, without qbootctl.
+- `die`, Ctrl-C and SIGTERM after the backup now roll back (before, only a failing command did: "the network is gone"
+  left a half-updated system); SIGHUP is ignored and the output is in `/home/q1-update/last-run.log` (an ssh session
+  lost with the Wi-Fi ended run 4's updater); `inprogress` in the pending file makes the next boot roll back an
+  update that never reached its end (power loss, freeze).
+- The shim that makes `systemctl start` a no-op during an update also caught the "restart NetworkManager" calls: they
+  use `/usr/bin/systemctl` now, and a watcher reconnects the Wi-Fi while the update runs.
+- A run first switches to the updater of the version it downloaded, so a fix to `q1-update` applies at once.
+- A rollback no longer deletes or restores the Wi-Fi networks saved since, the machine id, the user database or
+  the ssh host keys.
+
 ## The app
 
 [`app/`](../app/README.md): Go, one exe (~20 MB with adb/fastboot), Edge WebView2 for the window. Its install
