@@ -62,6 +62,18 @@ latest() { # repo ref -> commit sha
 	curl -fsSL --retry 3 -H 'Accept: application/vnd.github.sha' "https://api.github.com/repos/$1/commits/$2"
 }
 
+# The update downloads packages (holo-wifi.sh and others call pacman): wait for the Wi-Fi, and bring NetworkManager back
+# when it is down. The 2026-12-10 run 4 lost the Wi-Fi in the middle of install-image.sh and rolled back.
+need_net() { # [seconds]
+	local i n=${1:-90}
+	for i in $(seq 1 "$n"); do
+		curl -fsS -m 4 -o /dev/null https://api.github.com && return 0
+		[ "$i" = 5 ] && systemctl is-active --quiet NetworkManager || systemctl start NetworkManager 2>/dev/null || true
+		sleep 1
+	done
+	return 1
+}
+
 stop_stack() {
 	say "stopping SteamVR, Steam and Monado"
 	command -v quest1-frame >/dev/null && quest1-frame stop || true
@@ -99,6 +111,7 @@ rollback() {
 	zstd -dc $B/files.tar.zst | tar -C / -xp --numeric-owner
 	ldconfig
 	systemctl daemon-reload 2>/dev/null || true
+	systemctl is-active --quiet NetworkManager || systemctl start NetworkManager 2>/dev/null || true
 	echo "rolled-back $(date -Is)" >> $V/history
 }
 
@@ -198,6 +211,7 @@ run_update() {
 		src=$H/src; dl=1
 	fi
 	# packages first: an addition that needs the network, before anything of ours changes
+	need_net 60 || die "no network (the update downloads packages): connect the Wi-Fi first (nothing was changed)"
 	local pkgs; pkgs=$(sed 's/#.*//' "$src/device/packages.txt" | tr -s ' \n' ' ')
 	local missing; missing=$(pacman -T $pkgs 2>/dev/null || true)
 	if [ -n "$missing" ]; then
@@ -223,6 +237,7 @@ run_update() {
 		ldconfig
 	fi
 	say "our units and settings (device/install-image.sh)"
+	need_net 90 || die "the network is gone"
 	rm -rf /root/q1src; mkdir -p /root/q1src
 	cp -a "$src/device" "$src/tools" /root/q1src/
 	# the install scripts also read ../src/<area>/ (holo-qam.sh: q1qam, holo-steamvr.sh: steamvr-quest1's render model
