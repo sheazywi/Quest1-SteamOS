@@ -34,35 +34,54 @@ systemctl disable NetworkManager-wait-online.service
 
 # Wi-Fi power saving only while little goes through (user, 2026-11-12): the chip sleeps between beacons when idle
 # (battery), and stays awake while a stream or a download runs, where its wake-ups would delay packets. q1-wifipower
-# looks at wlan0's byte counters every 2 s: power saving off above 1 MB/s, back on after 30 s below 128 kB/s. It sets
+# looks at wlan0's byte counters every 0.5 s: power saving off above 1 MB/s, back on after 30 s below 128 kB/s. It sets
 # the state again every 30 s, since a reconnection gives the driver's default (on) back.
+# 2026-12-10: every 0.5 s instead of 2 s, and held off while Steam Link VR submits pictures. With power saving on, the
+# frame after an 80 ms pause lost 147 of its 180 datagrams (udpburst.py, docs/streaming.md "Stalls of 1-3 s worn"), the
+# kind of loss vrlink aborts its stream on, and the first burst of each stream came while it was still on (it took up
+# to 2 s to go off). A stream whose traffic falls below 128 kB/s for 30 s (a still loading screen) could also have
+# turned it back on in the middle of a session. vrlink's shim counts its submits in /dev/shm/quest1-vrlink-poses (the
+# first u32, src/vklayer-steamvr/quest1_views.h q1_poses.n): while that count moves the stream runs, whatever its rate.
 mkdir -p /usr/local/sbin
 cat > /usr/local/sbin/q1-wifipower <<'EOF2'
-#!/bin/sh
-D=wlan0 S=/sys/class/net/wlan0/statistics
-want=on cur= calm=0 tick=0 last=
-bytes() { echo $(( $(cat $S/rx_bytes 2>/dev/null || echo 0) + $(cat $S/tx_bytes 2>/dev/null || echo 0) )); }
+#!/bin/bash
+D=wlan0 S=/sys/class/net/wlan0/statistics P=/dev/shm/quest1-vrlink-poses
+want=on cur= calm=0 tick=0 last= sub= subcalm=0
+bytes() {
+	local r=0 t=0
+	read -r r < $S/rx_bytes 2>/dev/null || r=0
+	read -r t < $S/tx_bytes 2>/dev/null || t=0
+	echo $(( r + t ))
+}
 while :; do
 	now=$(bytes)
+	# the stream's submits: off at once when they move, and for 30 s after the last one
+	n=$(od -An -tu4 -N4 $P 2>/dev/null) n=${n// /}
+	if [ -n "$n" ] && [ -n "$sub" ] && [ "$n" != "$sub" ]; then
+		subcalm=60
+	elif [ $subcalm -gt 0 ]; then
+		subcalm=$((subcalm - 1))
+	fi
+	sub=$n
 	if [ -n "$last" ] && [ "$now" -ge "$last" ]; then
-		rate=$(( (now - last) / 2 ))
-		if [ $rate -gt 1048576 ]; then
+		rate=$(( (now - last) * 2 ))
+		if [ $rate -gt 1048576 ] || [ $subcalm -gt 0 ]; then
 			want=off calm=0
 		elif [ $rate -lt 131072 ]; then
-			calm=$((calm + 2))
-			[ $calm -ge 30 ] && want=on
+			calm=$((calm + 1))
+			[ $calm -ge 60 ] && want=on
 		else
 			calm=0
 		fi
 	fi
 	last=$now
-	tick=$((tick + 2))
-	if [ "$want" != "$cur" ] || [ $tick -ge 30 ]; then
+	tick=$((tick + 1))
+	if [ "$want" != "$cur" ] || [ $tick -ge 60 ]; then
 		[ -d /sys/class/net/$D ] && iw dev $D set power_save $want 2>/dev/null &&
 			{ [ "$want" != "$cur" ] && echo "q1-wifipower: power saving $want"; cur=$want; }
 		tick=0
 	fi
-	sleep 2
+	sleep 0.5
 done
 EOF2
 chmod 755 /usr/local/sbin/q1-wifipower

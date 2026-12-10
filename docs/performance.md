@@ -680,6 +680,13 @@ it calms down. `q1-wifipower` (device/holo-wifi.sh) reads wlan0's byte counters 
 after 30 s below 128 kB/s, set again every 30 s (a reconnection brings the driver's default back). Checked: 150 MB
 sent over SSH turned it off within 2 s, and it came back on ~45 s after the transfer.
 
+2026-12-10: every 0.5 s, and held off while Steam Link VR submits pictures (the submit count vrlink's shim keeps in
+`/dev/shm/quest1-vrlink-poses`), and for 30 s after the last one. With power saving on, the frame after an 80 ms
+pause lost 147 of its 180 datagrams (docs/streaming.md, "Stalls of 1-3 s worn"), the first burst of each stream came
+while it was still on, and a still scene under 128 kB/s for 30 s could turn it back on mid-stream. Checked off the
+headset only (the loop with stub counters and `iw`: off within one 0.5 s tick of a submit); to check on the headset:
+`journalctl -u q1-wifipower` shows "off" within a second of a stream's start, and no "on" until 30 s after it ends.
+
 ## 2026-11-11: heat: CPUs at top clock, the telemetry HAL in a loop, a fan with two speeds
 
 The headset got very hot and the fan jumped to full now and then (user). Measured with Steam Link VR streaming:
