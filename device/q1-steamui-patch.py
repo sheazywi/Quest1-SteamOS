@@ -24,11 +24,25 @@ Here Steam's X display is an Xvfb with no window manager and Steam's VR pages ar
 None and the keys are dropped (seen with a test window that took the focus: it got them). The second patch wraps
 `SteamClient.Input.ControllerKeyboardSendText`: while the VR keyboard is open and dispatches to SteamVR (its status
 from `SteamClient.OpenVR.Keyboard.RegisterForStatus`, the same callback Steam's VR store gets), the key goes to
-`OpenVR.Keyboard.SendText`, mapped as `I()` maps it without IN_GAMESCOPE; otherwise to the original."""
+`OpenVR.Keyboard.SendText`, mapped as `I()` maps it without IN_GAMESCOPE; otherwise to the original.
+
+`:root:has()` in Steam's VR window (2026-12-10). sp.css carries 70 accent rules of the form
+`:root:has(.<theme box> > div[data-accent-color=X]), :root [data-accent-color=X] {--color-accent-N: ...}` (and the dull and
+body-text colours). Blink re-checks `:root:has()` on every insertion or class change anywhere in the page, and when
+it may match, it restyles from the root: measured on the headset 2026-12-05, every recalc of Steam's VR page, even of
+7-70 elements, cost 15-75 ms (4-8 ms with the rules rewritten), ~30 % of a click's style time (docs/performance.md).
+The third patch, in the `SteamVR` page only (the VR window: the only Steam window that restyles on clicks), rewrites
+each such selector as `:root[data-q1h-accent-color=X]` and keeps those attributes on <html> equal to the theme box's
+child's (a MutationObserver on the box and its children, no subtree, and a 1 s check for a new box). Valve's file is
+not changed; Blink copies sp.css's rules for that one window when they are edited (+5-9 MB measured 2026-12-05),
+which is why it is not done in Steam's ~10 other windows, which hardly restyle. Measured in Chromium on the PC with
+the same 70 rules in a 21.5k-rule sheet and a 19k-node page (2026-12-10): 200 nodes inserted cost 73 ms -> 0.7 ms,
+the colours outside the box still followed an accent change."""
 import base64, json, os, socket, struct, sys, time, urllib.request
 
 PORT = 8080
 TARGET = 'SharedJSContext'
+VR_TARGET = 'SteamVR'
 PATCH = r'''(() => {
   const state = [];
   const o = window.overlayStore;
@@ -66,6 +80,72 @@ PATCH = r'''(() => {
     state.push('patched');
   }
   return state.join(' ');
+})()'''
+
+HAS_PATCH = r'''(() => {
+  const root = document.documentElement;
+  if (root.__q1Has) return root.__q1Has.n ? 'ok' : 'none';
+  const ATTR = /^:root:has\((\.[\w-]+)\s*>\s*div\[(data-[\w-]+)="?([\w-]+)"?\]\)$/;
+  const want = new Map();            // attribute -> box selectors
+  let n = 0, sheets = 0;
+  for (const sheet of document.styleSheets) {
+    let rules;
+    try { rules = sheet.cssRules; } catch (e) { continue; }
+    if (!rules) continue;
+    let hit = false;
+    for (let i = 0; i < rules.length; i++) {
+      const r = rules[i];
+      if (r.type !== 1 || r.selectorText.indexOf(':root:has(') < 0) continue;
+      const parts = r.selectorText.split(/,\s*/);
+      let changed = false;
+      for (let k = 0; k < parts.length; k++) {
+        const m = ATTR.exec(parts[k]);
+        if (!m) continue;
+        if (!want.has(m[2])) want.set(m[2], new Set());
+        want.get(m[2]).add(m[1]);
+        parts[k] = ':root[data-q1h-' + m[2].slice(5) + '="' + m[3] + '"]';
+        changed = true;
+      }
+      if (changed) { r.selectorText = parts.join(', '); n++; hit = true; }
+    }
+    if (hit) sheets++;
+  }
+  const st = { n, sheets, attrs: [...want.keys()] };
+  root.__q1Has = st;
+  if (!n) return 'none';
+  const boxSel = [...new Set([...want.values()].flatMap(s => [...s]))];
+  let watched = [], mo = null;
+  const sync = () => {
+    for (const [attr, boxes] of want) {
+      let v = null;
+      for (const b of boxes) {
+        const el = document.querySelector(b + '>div[' + attr + ']');
+        if (el) { v = el.getAttribute(attr); break; }
+      }
+      const ra = 'data-q1h-' + attr.slice(5);
+      if (v === null) { if (root.hasAttribute(ra)) root.removeAttribute(ra); }
+      else if (root.getAttribute(ra) !== v) root.setAttribute(ra, v);
+    }
+  };
+  const attach = () => {
+    const boxes = boxSel.flatMap(b => [...document.querySelectorAll(b)]);
+    if (boxes.length === watched.length && boxes.every((b, i) => b === watched[i] && b.isConnected)) return;
+    if (mo) mo.disconnect();
+    mo = new MutationObserver(() => { attachKids(); sync(); });
+    watched = boxes;
+    attachKids();
+  };
+  const attachKids = () => {
+    for (const b of watched) {
+      mo.observe(b, { childList: true });
+      for (const c of b.children)
+        mo.observe(c, { attributes: true, attributeFilter: st.attrs });
+    }
+  };
+  const tick = () => { attach(); sync(); };
+  tick();
+  setInterval(tick, 1000);
+  return 'patched ' + n;
 })()'''
 
 
@@ -130,9 +210,12 @@ def main():
             t = next((t for t in targets if t.get('title') == TARGET and t.get('webSocketDebuggerUrl')), None)
             if t:
                 state = evaluate(t['webSocketDebuggerUrl'], PATCH)
+                v = next((t for t in targets if t.get('title') == VR_TARGET and t.get('webSocketDebuggerUrl')), None)
+                if v:
+                    state = '%s %s' % (state, evaluate(v['webSocketDebuggerUrl'], HAS_PATCH))
         except (OSError, ValueError) as e:
             state = 'no Steam UI' if isinstance(e, (ConnectionError, urllib.error.URLError)) else 'error: %s' % e
-        if state != last and state != 'ok ok':
+        if state != last and state not in ('ok ok', 'ok ok ok'):
             print('q1-steamui-patch: %s' % state, flush=True)
         last = state
         time.sleep(1 if state == 'no Steam UI' or 'wait' in str(state) else 5)

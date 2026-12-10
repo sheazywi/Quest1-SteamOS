@@ -3,6 +3,25 @@
 Where the frame time goes and what was tried. Current numbers and the direct scanout path:
 docs/direct-scanout.md; Steam's UI: docs/steam-gpu.md.
 
+## 2026-12-10: Valve's `:root:has()` accent rules rewritten in Steam's VR window
+
+The 2026-12-05 lead (below, "a click in Steam's VR window"): sp.css's 70 rules `:root:has(.<theme box> > div[data-accent-color=X]),
+:root [data-accent-color=X] {...}` (accent, dull and body-text colours) make Blink restyle from the root on any insertion
+or class change that might affect them. It was not shipped because rewriting the rules in every Steam window copies
+sp.css's rules in each (+5-9 MB a window, ~10 windows). Only the VR window (`SteamVR` target) restyles on clicks, so
+`q1-steamui-patch` now rewrites them there alone: each `:root:has(...)` part becomes `:root[data-q1h-accent-color=X]`,
+and the patch keeps those attributes on `<html>` equal to the theme box's child (MutationObserver on the box and its
+direct children only, plus a 1 s check for a new box). The rule list is read from the sheet, not hard-coded: hashed
+class names that change with Steam updates are found again; a build without such rules leaves the page alone ("none").
+
+Measured on the PC only (no headset that day), headless Chromium 1243 with the same 70 rules inside a generated
+21.5k-rule sheet and a 19k-node page: 200 nodes inserted then styled 73-75 ms -> 0.7 ms; 1.6k-node page 4.6-4.9 ->
+0.8-1.1 ms; class toggles on 100 elements 0.2 ms in both. Colours: an element outside the theme box followed an accent
+change (blue -> mauve -> blue) with and without the patch. End to end: the service's own CDP client patched a page
+titled `SteamVR` ("patched 70", then "ok"). **To check on the headset:** the click bench of 2026-12-05 (the renderer
+main thread's run and wait from `schedstat`, home -> library and back, 8 clicks A/B), Steam's renderer memory before
+and after (expect +5-9 MB), and the accent colours of menus and toasts in the VR window.
+
 ## 2026-12-04 (evening): the GPU per frame, with 90 Hz in mind
 
 At 90 Hz a frame has 11.1 ms instead of 13.9, so every fixed cost counts 1.25 times more.

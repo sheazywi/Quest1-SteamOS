@@ -108,7 +108,8 @@ Changes made and checked on the table, waiting for someone to wear the headset:
 - Steam's VR UI (user, 2026-12-02: twice as fast, as instant as possible, no visual concession). Leads left
   (docs/performance.md, docs/steam-gpu.md): the page's readback and the browser's copy into llvmpipe (Steam's browser
   process on ANGLE works but brought GPU page faults: find them); the 1920x1080 pass of each page frame in the GPU
-  process; the top bar's blur(100px); Valve's `:root:has(...)` accent rules rewritten once in sp.css; clicks spending
+  process; the top bar's blur(100px); Valve's `:root:has(...)` accent rules: rewritten in the VR window since 2026-12-10
+  (device/q1-steamui-patch.py; measure a click on the headset, docs/performance.md); clicks spending
   1.5-2.3 s of CPU in Valve's JS. Steam's "Low Performance Mode" and "Reduce motion": the user's call.
 - GPU per frame during a stream (docs/performance.md, docs/streaming.md): the dashboard's curved panels (1.15 ms),
   the controllers' cost worn (~2 ms), sRGB conversions in hardware.
