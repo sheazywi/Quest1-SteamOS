@@ -26,7 +26,7 @@ ConfigureWithoutCarrier=yes
 IPv6AcceptRA=no
 IPv6SendRA=no
 EOF2
-networkctl reload
+networkctl reload || true   # 2026-12-10: times out while systemd is busy; the config is picked up at the next boot
 # android-modem.service is enabled by holo-android-modem.sh install, which runs after this script
 systemctl enable NetworkManager.service
 # no 30 s boot stall when no Wi-Fi network is around
