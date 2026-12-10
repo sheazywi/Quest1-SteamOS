@@ -55,7 +55,7 @@ full_install() { # the root file system is the userdata partition (the PC instal
 	[ -b "$src" ] && grep -q '^PARTNAME=userdata$' "/sys/class/block/$(basename "$(readlink -f "$src")")/uevent" 2>/dev/null
 }
 
-conf() { [ -f $CONF ] && sed -n "s/^$1=//p" $CONF | tail -1; }
+conf() { if [ -f $CONF ]; then sed -n "s/^$1=//p" $CONF | tail -1; fi; }  # always 0: set -e would end the script on an assignment
 installed() { python3 -c 'import json; print(json.load(open("/usr/lib/quest1/version")).get("repo") or "unknown")' 2>/dev/null || echo unknown; }
 
 latest() { # repo ref -> commit sha
@@ -316,9 +316,9 @@ rollback) need_root; rm -f $V/pending; stop_stack; rollback; say "done: reboot n
 verify) need_root; verify ;;
 status)
 	echo "installed: $(installed)"
-	[ -f $V/pending ] && echo "an update is waiting for its check (boot $(cat $V/pending))"
-	[ -f $B/version ] && echo "backup:    $(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("repo"))' $B/version 2>/dev/null)"
-	[ -f $V/history ] && { echo "history:"; tail -5 $V/history; } ;;
+	if [ -f $V/pending ]; then echo "an update is waiting for its check (boot $(cat $V/pending))"; fi
+	if [ -f $B/version ]; then echo "backup:    $(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("repo"))' $B/version 2>/dev/null)"; fi
+	if [ -f $V/history ]; then echo "history:"; tail -5 $V/history; fi ;;
 install) need_root; install_self ;;
 *) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
