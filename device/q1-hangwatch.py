@@ -121,6 +121,37 @@ def vm():
     return v
 
 
+def meminfo():
+    """The few /proc/meminfo fields that tell a memory freeze's story, in MB."""
+    m = {}
+    for line in read("/proc/meminfo").splitlines():
+        k, _, rest = line.partition(":")
+        if k in ("MemAvailable", "MemFree", "Cached", "Dirty", "Writeback", "Shmem", "SwapTotal", "SwapFree"):
+            m[k] = int(rest.split()[0]) // 1024
+    return m
+
+
+def top_rss(n=4):
+    """The n processes with the most resident memory (pages from /proc/<pid>/statm; names from comm)."""
+    page = os.sysconf("SC_PAGE_SIZE")
+    big = []
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        f = read("/proc/%s/statm" % pid).split()
+        if len(f) >= 2:
+            big.append((int(f[1]) * page // 1048576, pid))
+    big.sort(reverse=True)
+    return ", ".join("%s %d MB" % (read("/proc/%s/comm" % p).strip(), mb) for mb, p in big[:n])
+
+
+# Below this much available memory the one-minute heartbeat is too slow to tell how a freeze came (2026-12-08: Steam
+# staging 1.1 GB of a compatibility tool and a game's download, the headset went down within minutes and nothing
+# survived to say which process grew): every beat then, with the numbers that matter and the biggest processes.
+PRESSURE_MB = 500
+PRESSURE_BEAT = 5.0
+last_pressure = 0.0
+
 prev, prev_t, prev_vm = threads(), time.monotonic(), vm()
 reported = {}
 last_beat = 0.0
@@ -151,5 +182,11 @@ while True:
              (v.get("pswpout", 0) - prev_vm.get("pswpout", 0)) / max(now - last_beat, 1)) if last_beat else
             "load %s, available %d MB" % (" ".join(read("/proc/loadavg").split()[:3]), v.get("avail", 0)))
         prev_vm, last_beat = v, now
+    m = meminfo()
+    if m.get("MemAvailable", 1 << 30) < PRESSURE_MB and now - last_pressure >= PRESSURE_BEAT:
+        last_pressure = now
+        log("MEMORY avail %d MB free %d cached %d dirty %d writeback %d shmem %d swap used %d MB | %s" %
+            (m.get("MemAvailable", 0), m.get("MemFree", 0), m.get("Cached", 0), m.get("Dirty", 0),
+             m.get("Writeback", 0), m.get("Shmem", 0), m.get("SwapTotal", 0) - m.get("SwapFree", 0), top_rss()))
     reported = {t: r for t, r in reported.items() if t in cur}
     prev, prev_t = cur, now
