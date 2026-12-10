@@ -225,6 +225,9 @@ run_update() {
 	say "our units and settings (device/install-image.sh)"
 	rm -rf /root/q1src; mkdir -p /root/q1src
 	cp -a "$src/device" "$src/tools" /root/q1src/
+	# holo-qam.sh installs ../src/q1qam/q1qamd (a Python daemon and its injected script): the update's first real run
+	# stopped there, "cannot stat /root/q1src/device/../src/q1qam/q1qamd" (2026-12-10)
+	mkdir -p /root/q1src/src && cp -a "$src/src/q1qam" /root/q1src/src/
 	sh -e /root/q1src/device/install-image.sh
 	rm -rf /root/q1src
 	# the Steam setup is not shown again, and units the user turned off stay off
