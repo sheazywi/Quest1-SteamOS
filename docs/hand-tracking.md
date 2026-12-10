@@ -774,3 +774,26 @@ Resumed on 2026-12-04 (section 13). Open:
   with that second window.
 - Optional (user): "multimodal" toggle (Quest 1's cameras cannot track both: docs/hand-tracking.md section 2), the
   Quest 2's hand tracking model; the vrlink hand path (controller inputs only today).
+
+## 2026-12-10: the v72 binds and `nrcversion=INPUT` decided together (branch tracking-fixes, not run on a headset)
+
+After `q1-update` brought `q1engines.so` to a headset installed without it, tracking broke (the daemon's log
+`q1trackd: 0/500 head samples valid` where the old build gave 5000/5000; 500 in 10 s is the 50 Hz of the unworn
+throttle of 2026-12-05, not a lost rate: the zero is the fault), the v72 engine logged "Failed to open
+NimbleReleaseConfig", and going back to Meta's hands did not help. The code explains all three:
+
+- the property `persist.oculus.nrcversion=INPUT` was decided at every boot (`setup`), the binds that go with it
+  (our engine library over `libtrackingengines.so`, the v72 engine and models, `libhexagon`) once, at install, from the
+  same test (`v72_on`). Whenever the files or `/etc/quest1-hands-engine` changed in between, the two disagreed: INPUT
+  with Meta's own engine, which has no `nimble_release_config_input.json` (it stops on it, with no hand and no head
+  poses), or the v72 engine bound without INPUT (same message). Writing `meta` to the file changed the property at the
+  next boot but left the binds: still a mixed state, "switching back did not fix it";
+- `v72_on` did not check the file INPUT reads, nor `q1hexagon.so`.
+
+Now `setup()` writes the property and a volatile drop-in (`/run/systemd/system/android-trackingservice.service.d/
+hands-v72.conf`) from one test, which also needs the config file and `q1hexagon.so`; the install only removes the old
+persistent drop-in. `holo-android-tracking hands-engine v72|meta|status` flips it and runs `setup` (then restart the
+stack: `holo-android-tracking restart`). To check on the headset: after a reboot `holo-android-tracking hands-engine
+status`, `q1trackd: N/N head samples valid` (put the headset on, or compare at the same state as the old build), and
+in v72 mode `q1engines: v72 engine: second registry made`.
+

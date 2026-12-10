@@ -44,9 +44,43 @@ E="ANDROID_ROOT=/system ANDROID_DATA=/data ANDROID_RUNTIME_ROOT=/apex/com.androi
 # rest, the v72 one for the hands). /etc/quest1-hands-engine "meta" keeps Meta's Quest 1 hands (install again after a
 # change).
 V72=/usr/lib/quest1/hands-v72
+# The v72 hands need FIVE things together: our engine library bound over libtrackingengines.so, the v72 engine and its
+# models bound in, our libhexagon, and persist.oculus.nrcversion=INPUT in the property area (the engine then reads
+# nimble_release_config_input.json; without it the v72 engine stops with "Failed to open NimbleReleaseConfig", and
+# Meta's own Quest 1 engine, given INPUT, stops the same way: no hand and no head poses either, "0/500 head samples
+# valid", 2026-12-09, after q1-update brought q1engines.so to a headset installed without it). The binds were written
+# at install time and the property at every boot, from the same test, so the two parted whenever the files or
+# /etc/quest1-hands-engine changed in between. Both come from setup() now, at every boot and before trackingservice.
 v72_on() {
 	[ -e $V72/lib64/libtrackingengines.so ] && [ -e /usr/local/lib/q1track/q1engines.so ] &&
+		[ -e /usr/local/lib/q1track/q1hexagon.so ] && [ -e $V72/etc/handtracking/runtime/nimble_release_config_input.json ] &&
 		[ "$(cat /etc/quest1-hands-engine 2>/dev/null)" != meta ]
+}
+
+# trackingservice's drop-in for the v72 hands, volatile (/run): written (or removed) by setup() from v72_on, never
+# left over from an earlier install
+v72_dropin() {
+	local D=/run/systemd/system/android-trackingservice.service.d/hands-v72.conf
+	local Q=/android/system/etc/handtracking/runtime/quest H=/system/etc/handtracking/runtime/hollywood n x
+	rm -f /etc/systemd/system/android-trackingservice.service.d/hands-v72.conf # the install-time copy of older versions
+	if v72_on; then
+		mkdir -p /run/systemd/system/android-trackingservice.service.d /data/quest1/engines /data/quest1/hexagon72
+		{
+			echo "[Service]"
+			echo "BindReadOnlyPaths=/usr/local/lib/q1track/q1engines.so:/system/lib64/libtrackingengines.so"
+			echo "BindReadOnlyPaths=/android/system/lib64/libtrackingengines.so:/data/quest1/engines/libtrackingengines_q1.so"
+			echo "BindReadOnlyPaths=$V72/lib64/libtrackingengines.so:/data/quest1/engines/libtrackingengines_v72.so"
+			echo "BindReadOnlyPaths=/usr/local/lib/q1track/q1hexagon.so:/data/quest1/hexagon72/libhexagon.so"
+			echo "BindReadOnlyPaths=$V72/etc/handtracking:/system/etc/handtracking"
+			for n in release/release_jlp/release_jlp release_candidate/release_candidate_jlp/release_candidate_jlp \
+				stable/fallback_jlp/fallback_jlp; do
+				for x in bin json; do echo "BindReadOnlyPaths=$Q/$n.$x:$H/$n.$x"; done
+			done
+		} > $D
+	else
+		rm -f $D
+	fi
+	systemctl daemon-reload
 }
 
 setup() {
@@ -94,6 +128,7 @@ setup() {
 		/android/system/etc/prop.default /android/default.prop
 	chmod 0644 $R/__properties__.new
 	mv -f $R/__properties__.new $R/__properties__
+	v72_dropin   # the binds that go with the property just written
 
 	# powerhint.json for the power HAL: the same hint names, all mapped to one dummy file node,
 	# so libperfmgr never writes (nor retries writing) a real CPU/GPU/bus frequency node
@@ -303,29 +338,9 @@ ExecStart=/usr/local/sbin/holo-android-tracking boot
 [Install]
 WantedBy=multi-user.target
 EOF
-	# the v72 hands: trackingservice's engine library is ours (Meta's Quest 1 engine and the v72 one under /data, a path
-	# trackingservice's linker namespace permits), the v72 engine's own libhexagon.so (src/q1track/q1hexagon.c), the
-	# v72 models over /system/etc/handtracking with the Quest 1's own JLP networks in runtime/hollywood (as the
-	# community port places them), persist.oculus.nrcversion=INPUT in the property area (setup)
-	D=$U/android-trackingservice.service.d/hands-v72.conf
-	if v72_on; then
-		Q=/android/system/etc/handtracking/runtime/quest H=/system/etc/handtracking/runtime/hollywood
-		mkdir -p $U/android-trackingservice.service.d /data/quest1/engines /data/quest1/hexagon72
-		{
-			echo "[Service]"
-			echo "BindReadOnlyPaths=/usr/local/lib/q1track/q1engines.so:/system/lib64/libtrackingengines.so"
-			echo "BindReadOnlyPaths=/android/system/lib64/libtrackingengines.so:/data/quest1/engines/libtrackingengines_q1.so"
-			echo "BindReadOnlyPaths=$V72/lib64/libtrackingengines.so:/data/quest1/engines/libtrackingengines_v72.so"
-			echo "BindReadOnlyPaths=/usr/local/lib/q1track/q1hexagon.so:/data/quest1/hexagon72/libhexagon.so"
-			echo "BindReadOnlyPaths=$V72/etc/handtracking:/system/etc/handtracking"
-			for n in release/release_jlp/release_jlp release_candidate/release_candidate_jlp/release_candidate_jlp \
-				stable/fallback_jlp/fallback_jlp; do
-				for x in bin json; do echo "BindReadOnlyPaths=$Q/$n.$x:$H/$n.$x"; done
-			done
-		} > $D
-	else
-		rm -f $D
-	fi
+	# the v72 hands' binds and property are decided at every boot by setup() (v72_dropin); the install only drops the
+	# copy older versions wrote here
+	rm -f $U/android-trackingservice.service.d/hands-v72.conf
 	systemctl daemon-reload
 	systemctl enable android-tracking-boot.service
 	echo "units written; only android-tracking-boot is enabled (Meta's stack at boot in meta mode)." \
@@ -479,6 +494,15 @@ meta_off() {
 
 case "$1" in
 setup) setup ;;
+hands-engine) # v72 | meta | status: the hands' engine; takes effect when trackingservice restarts (holo-android-tracking restart)
+	case "${2:-status}" in
+	v72) rm -f /etc/quest1-hands-engine ;;
+	meta) echo meta > /etc/quest1-hands-engine ;;
+	status) ;;
+	*) echo "usage: $0 hands-engine v72|meta|status" >&2; exit 2 ;;
+	esac
+	[ "${2:-status}" = status ] || setup
+	echo "hands engine: $(v72_on && echo "v72 (binds and nrcversion=INPUT set)" || echo "Meta's Quest 1 engine (no binds, no INPUT)")" ;;
 install) install_units ;;
 base) systemctl start $BASE ;;
 trial) trial ;;
@@ -490,5 +514,5 @@ sb-free) sb_free ;;
 stop) systemctl stop $SB $BASE ;;
 restart) meta_restart ;;
 cli) shift; cli "$@" ;;
-*) echo "usage: $0 setup|install|base|trial|monado-trial|meta-on|meta-off|boot|sb-free|stop|cli <trackinginterface_cli args>" >&2; exit 2 ;;
+*) echo "usage: $0 setup|install|hands-engine|base|trial|monado-trial|meta-on|meta-off|boot|sb-free|stop|cli <trackinginterface_cli args>" >&2; exit 2 ;;
 esac

@@ -1303,3 +1303,12 @@ itself now keeps only what is left ("Worn checks" and the area's section there).
 - A GPU page fault in a steamwebhelper (2026-11-12 20:28, during a stream) took vrcompositor's device with it
   (`vkQueueSubmit` -4): SteamVR restarted by itself. Again at 21:48, same fault address: the layer's "q1 display
   done" thread spun at 93 % in its fence wait for 5 s, then VK_ERROR_DEVICE_LOST and vrcompositor aborted.
+
+## 2026-12-10: q1-hangwatch logs memory every 5 s under pressure (branch perf-power, not run on a headset)
+
+The freezes of 2026-12-05 and 2026-12-08 left nothing to read: q1-hangwatch's heartbeat is once a minute, and Steam
+staging 1.1 GB of a compatibility tool plus a game's download took the headset down within minutes. Below 500 MB of
+available memory it now logs every 5 s a `q1hang: MEMORY avail ... free ... cached ... dirty ... writeback ... shmem ...
+swap used ... | <the four biggest processes by resident memory>` line to the kernel log (pstore keeps it across the
+reboot). Read it first after the next freeze: `dmesg | grep 'q1hang: MEMORY'` or the console-ramoops from Android.
+It tells whether the growth is a process (which one), the file cache and dirty pages (writeback), or shmem.
