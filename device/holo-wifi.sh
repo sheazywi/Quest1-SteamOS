@@ -29,6 +29,15 @@ EOF2
 networkctl reload || true   # 2026-12-10: times out while systemd is busy; the config is picked up at the next boot
 # android-modem.service is enabled by holo-android-modem.sh install, which runs after this script
 systemctl enable NetworkManager.service
+# 2026-12-11: after a reboot NetworkManager listed wlan0 as "unmanaged" and the Wi-Fi stayed down until NetworkManager was
+# restarted: wlan0 was created by android-modem.service 12 s after NetworkManager had started (it was there first, with
+# no device to manage). NetworkManager now starts once the modem and its Wi-Fi firmware are up.
+mkdir -p /etc/systemd/system/NetworkManager.service.d
+cat > /etc/systemd/system/NetworkManager.service.d/quest1-after-modem.conf <<'EOF3'
+[Unit]
+After=android-modem.service
+Wants=android-modem.service
+EOF3
 # no 30 s boot stall when no Wi-Fi network is around
 systemctl disable NetworkManager-wait-online.service
 
