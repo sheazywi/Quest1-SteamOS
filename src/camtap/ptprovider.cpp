@@ -1082,9 +1082,18 @@ int main()
 		sleep(3);
 	if (g_quit)
 		return 0;
-	sleep(10);
+	// 2026-12-10: a fixed 10 s here (since the first experiments, 2026-11-02) kept the room view unavailable for that long
+	// after every SteamVR start. vrserver and vrcompositor are running; give them 3 s to take clients and try VR_Init
+	// again (once a second, up to 12 times) instead of waiting blind. A failed VR_Init starts nothing: both are up.
+	sleep(3);
 	EVRInitError err = VRInitError_None;
-	VR_Init(&err, VRApplication_Overlay);
+	for (int attempt = 0; attempt < 12 && !g_quit; attempt++) {
+		VR_Init(&err, VRApplication_Overlay);
+		if (err == VRInitError_None)
+			break;
+		fprintf(stderr, "ptprovider: VR_Init: %s (try %d)\n", VR_GetVRInitErrorAsEnglishDescription(err), attempt + 1);
+		sleep(1);
+	}
 	if (err != VRInitError_None) {
 		fprintf(stderr, "ptprovider: VR_Init: %s\n", VR_GetVRInitErrorAsEnglishDescription(err));
 		return 1;
