@@ -797,3 +797,16 @@ stack: `holo-android-tracking restart`). To check on the headset: after a reboot
 status`, `q1trackd: N/N head samples valid` (put the headset on, or compare at the same state as the old build), and
 in v72 mode `q1engines: v72 engine: second registry made`.
 
+
+## 2026-12-11: head-pose recovery in the v72 fallback
+
+The normal v72 path uses the Quest 1 engine's history at exposure. Its fallback mapped the
+q1trackd file once even though each new writer renames a fresh inode over it. The fallback
+now checks the inode once a second, validates the layout version and applies the same 100 ms
+sensor age limit as the bridges. Readers serialize mapping changes and shared-memory copies.
+The hand camera's own sample limit and prediction remain unchanged.
+
+The Linux host test `src/q1track/q1head_test.c` simulated a frozen timestamp, atomic file
+replacement, an unknown version and removal. All passed. On the Quest check hand acquisition,
+pinch release and controller return after standby. Wrist drift while moving the fingers
+is still a separate worn test.

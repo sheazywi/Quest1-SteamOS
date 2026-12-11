@@ -571,3 +571,15 @@ itself now keeps only what is left ("Worn checks" and the area's section there).
   and whether the room's floor comes from the relocalization above.
 - Dark blue while Meta's tracking is stopped (done 2026-11-21, docs/tracking-6dof.md): to see worn, the colour
   against Meta's own, and whether a fade back to the scene is wanted (it comes back at once today).
+
+## 2026-12-11: check sensor time before room correction
+
+A prediction can still have both valid bytes set while the underlying head sample is frozen.
+The bridge now checks the sample time at offset 0x60 against CLOCK_MONOTONIC before updating
+room correction or reporting the sample as valid. The hand bridge uses the same check.
+The 100 ms limit comes from Monado above. Missing and future timestamps are rejected.
+This does not restart the sensors HAL or change the ownership of SyncBoss.
+
+The Linux host tests in `src/q1track/q1head_test.c` and `q1room_test.c` passed with synthetic data.
+On hardware compare valid sample counts and position tracking before and after standby, worn
+and unworn separately. The previous sensors HAL abort still needs a hardware diagnosis.

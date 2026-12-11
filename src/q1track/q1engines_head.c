@@ -24,6 +24,7 @@
 #include <unistd.h>
 
 #include "q1track_shm.h"
+#include "q1head_sample.h"
 
 /* the engine's classes, as vtable addresses in the v72 engine (address points) */
 #define V72_VT_HTENGINE 0x2515478
@@ -46,28 +47,35 @@ struct statictf {
 	double d[7];
 };
 
-static const struct q1track_shm *head_shm;
-
-static const struct q1track_shm *head_map(void)
+/* q1trackd publishes a new inode on every start. Keep the mapping only
+ * while it still names the published file. The caller serializes map and copy. */
+static const struct q1track_shm *head_map(int64_t now)
 {
-	static int64_t tried;
-	struct timespec ts;
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	int64_t now = ts.tv_sec * 1000000000LL + ts.tv_nsec;
-	if (head_shm || now - tried < 2000000000LL)
-		return head_shm;
-	tried = now;
+	static const struct q1track_shm *mapped;
+	static int64_t next_check;
+	static ino_t ino;
+	struct stat st;
+	if (now < next_check)
+		return mapped;
+	next_check = now + 1000000000LL;
+	if (mapped) {
+		if (stat(Q1TRACK_SHM_PATH, &st) == 0 && st.st_ino == ino && st.st_size >= (off_t)sizeof(*mapped))
+			return mapped;
+		munmap((void *)mapped, sizeof(*mapped));
+		mapped = NULL;
+	}
 	int fd = open(Q1TRACK_SHM_PATH, O_RDONLY | O_CLOEXEC);
 	if (fd < 0)
 		return NULL;
-	struct stat st;
-	if (fstat(fd, &st) == 0 && (size_t)st.st_size >= sizeof(struct q1track_shm)) {
-		void *m = mmap(NULL, sizeof(struct q1track_shm), PROT_READ, MAP_SHARED, fd, 0);
-		if (m != MAP_FAILED)
-			head_shm = m;
+	if (fstat(fd, &st) == 0 && st.st_size >= (off_t)sizeof(*mapped)) {
+		void *m = mmap(NULL, sizeof(*mapped), PROT_READ, MAP_SHARED, fd, 0);
+		if (m != MAP_FAILED) {
+			mapped = m;
+			ino = st.st_ino;
+		}
 	}
 	close(fd);
-	return head_shm;
+	return mapped;
 }
 
 static void qmul(const float *a, const float *b, float *o) /* x y z w */
@@ -90,9 +98,17 @@ static void qrot(const float *q, const float *v, float *o)
 /* The raw head pose (libossdk's tracking space) at t_ns; false if q1trackd has none. */
 static int head_at(int64_t t_ns, float *q, float *p)
 {
-	const struct q1track_shm *m = head_map();
-	if (!m || m->magic != Q1TRACK_MAGIC)
+	static unsigned char reading;
+	if (__atomic_test_and_set(&reading, __ATOMIC_ACQUIRE))
+		return 0; /* another camera worker is copying or replacing the mapping */
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	int64_t now = ts.tv_sec * 1000000000LL + ts.tv_nsec;
+	const struct q1track_shm *m = head_map(now);
+	if (!m || m->magic != Q1TRACK_MAGIC || m->version != Q1TRACK_VERSION) {
+		__atomic_clear(&reading, __ATOMIC_RELEASE);
 		return 0;
+	}
 	struct q1track_pose h;
 	float rq[4], rp[3];
 	int ok = 0;
@@ -106,7 +122,8 @@ static int head_at(int64_t t_ns, float *q, float *p)
 		__atomic_thread_fence(__ATOMIC_ACQUIRE);
 		ok = __atomic_load_n(&m->seq, __ATOMIC_RELAXED) == s;
 	}
-	if (!ok || !h.valid)
+	__atomic_clear(&reading, __ATOMIC_RELEASE);
+	if (!ok || !h.valid || !q1_head_fresh(now, h.sample_ns))
 		return 0;
 	/* q1trackd publishes T_room * pose (q1room.h room_apply): back to the raw pose, velocities included */
 	float n = rq[0] * rq[0] + rq[1] * rq[1] + rq[2] * rq[2] + rq[3] * rq[3];

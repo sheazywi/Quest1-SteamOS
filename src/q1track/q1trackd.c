@@ -38,6 +38,7 @@
 #include <unistd.h>
 
 #include "q1track_shm.h"
+#include "q1head_sample.h"
 #include "q1room.h"
 
 /* ---- bionic process start (crtbegin_dynamic without the NDK) ---- */
@@ -179,7 +180,7 @@ static void get_head(int64_t t, struct q1track_pose *out)
 	memset(&s, 0, sizeof(s));
 	s = ((head_get_state_fn)vt[0])(head, &t);
 	memset(out, 0, sizeof(*out));
-	if (!s.b[0xA0] || !s.b[0x00])
+	if (!q1_head_state_valid(s.b, now_ns()))
 		return;
 	out->valid = 1;
 	memcpy(&out->status, s.b + 0x04, 4);
