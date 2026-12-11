@@ -488,6 +488,9 @@ After=xvfb.service systemd-networkd.service
 # 2026-12-10: only on the USB link to the PC (192.168.77.1, the PC is .2). It listened on every interface, the Wi-Fi's
 # too, with the install's default password: anyone on the network could see and drive the Steam screen. The unit
 # restarts until usb0 has its address.
+# this x11vnc build ignores -no6, -listen6 and -rfbportv6 and still opens :::5900 (checked 2026-12-11): the Wi-Fi gets no
+# IPv6 address for it to answer on, which keeps the port off the network
+ExecStartPre=-/bin/sh -c 'echo 1 > /proc/sys/net/ipv6/conf/wlan0/disable_ipv6'
 ExecStart=/usr/local/bin/x11vnc -display :1 -rfbauth /etc/x11vnc/passwd -forever -shared -rfbport 5900 -listen 192.168.77.1 -no6 -allow 192.168.77.2 -noxdamage -nowf -noscr
 Restart=on-failure
 RestartSec=2
