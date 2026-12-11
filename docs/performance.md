@@ -1356,3 +1356,16 @@ links, a mock udev command and the invoking account. On hardware compare three b
 using `systemd-analyze critical-chain steam.service` and the dashboard visibility timestamp.
 Check both aliases with `setpriv --reuid=steamos --regid=steamos --init-groups -- /usr/local/bin/q1-video-nodes check`,
 then confirm a real Steam Link stream decodes and Remote Play encodes. Hardware comparison pending.
+
+## 2026-12-11: Wi-Fi quiet time after a stream
+
+The two 30-second counters ran consecutively after the final submission. The same 60 quiet
+half-second intervals now cover both traffic and submissions. A new nonzero submission count
+turns off power saving even on the first poll. Reads of the network counters no longer fork
+a subshell, and the script skips od until the stream counter exists.
+
+The mock iw trace in `tools/test-power.py` switched off at tick 1, saw another submission at 31,
+reapplied off at 61 and switched on at 91. A burst at 92 held it off to 152. On the headset
+verify with `iw dev wlan0 get power_save` during a stream and after disconnect. For a battery
+comparison use the same unplugged standby interval, charge range, Wi-Fi and room temperature
+before and after. Compare charge consumed per hour and check for lost tracking on wake.

@@ -67,3 +67,20 @@ No UI yet. Lasting settings: edit `/etc/quest1/led.conf` (lost at image build un
   runs `sudo -n q1-led set k=v ...` as an argument list, no shell (tested by posting `{"effect":"x;rm"}`: refused).
   Checked on the headset: `sudo -n q1-led set override=0` as steamos works, `sudo -n id` asks for a password,
   `q1-led set bogus=1` is refused.
+
+## 2026-12-11: idle work and standby
+
+The LED daemon now stops its own PipeWire monitor and skips load and temperature reads while
+standby or a low-battery alert hides the selected effect. The explicit standby effect setting
+still works. The host build passed with warnings treated as errors. Check audio effect stop
+and resume on the Quest with the user's permission before playing sound.
+
+The separate Steam battery publisher now reads the gauge every five seconds, matching the existing
+publication interval. It uses Bash builtins for sysfs reads, comparisons and the fallback estimate,
+asks UPower only for the applicable time and bounds that query to one second. Invalid gauge readings
+leave the last sample in place. A zero shutdown timer is reserved for an empty, discharging battery.
+
+In WSL a simulated minute at 48% discharging with a constant estimate had 293 helper calls before
+and 29 after (cat, grep, awk, busctl, sleep and mv, counting simulated calls). All five final files
+matched byte for byte. These counts measure work, not energy. Run `python3 tools/test-power.py`
+for accelerated fixtures. Check both charge directions against sysfs and Steam on hardware.

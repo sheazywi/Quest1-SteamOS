@@ -55,34 +55,36 @@ mkdir -p /usr/local/sbin
 cat > /usr/local/sbin/q1-wifipower <<'EOF2'
 #!/bin/bash
 D=wlan0 S=/sys/class/net/wlan0/statistics P=/dev/shm/quest1-vrlink-poses
-want=on cur= calm=0 tick=0 last= sub= subcalm=0
-bytes() {
-	local r=0 t=0
-	read -r r < $S/rx_bytes 2>/dev/null || r=0
-	read -r t < $S/tx_bytes 2>/dev/null || t=0
-	echo $(( r + t ))
-}
+want=on cur='' calm=0 tick=0 last='' sub=''
 while :; do
-	now=$(bytes)
-	# the stream's submits: off at once when they move, and for 30 s after the last one
-	n=$(od -An -tu4 -N4 $P 2>/dev/null) n=${n// /}
-	if [ -n "$n" ] && [ -n "$sub" ] && [ "$n" != "$sub" ]; then
-		subcalm=60
-	elif [ $subcalm -gt 0 ]; then
-		subcalm=$((subcalm - 1))
+	# Bash reads sysfs directly. Avoid a subshell and an od process every
+	# half second when the headset has not started a Steam Link session.
+	read -r r 2>/dev/null < "$S/rx_bytes" || r=0
+	read -r t 2>/dev/null < "$S/tx_bytes" || t=0
+	now=$((r + t))
+	n=
+	if [[ -r $P ]]; then
+		n=$(od -An -tu4 -N4 "$P" 2>/dev/null)
+		n=${n// /}
 	fi
-	sub=$n
-	if [ -n "$last" ] && [ "$now" -ge "$last" ]; then
-		rate=$(( (now - last) * 2 ))
-		if [ $rate -gt 1048576 ] || [ $subcalm -gt 0 ]; then
+	# 2026-12-11: count silence once. Previously the submit hold and the
+	# quiet-traffic timer ran consecutively, leaving power saving off for 60 s.
+	if [[ -n $n && $n != 0 && $n != "$sub" ]]; then
+		want=off calm=0
+	elif [[ -n $last ]] && (( now >= last )); then
+		rate=$(((now - last) * 2))
+		if (( rate > 1048576 )); then
 			want=off calm=0
-		elif [ $rate -lt 131072 ]; then
+		elif (( rate < 131072 )); then
 			calm=$((calm + 1))
-			[ $calm -ge 60 ] && want=on
+			(( calm >= 60 )) && want=on
 		else
 			calm=0
 		fi
+	else
+		calm=0
 	fi
+	sub=$n
 	last=$now
 	tick=$((tick + 1))
 	if [ "$want" != "$cur" ] || [ $tick -ge 60 ]; then
