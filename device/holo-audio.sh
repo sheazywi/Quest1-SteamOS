@@ -86,7 +86,7 @@ start() {
 	done
 	# routing: WirePlumber does not drive the card (install_pipewire_nodes), so the UCM verb and
 	# devices are applied here; the mixer keeps them after alsaucm exits
-	output speaker
+	output speaker || echo "holo-audio: quest1-jack will retry the route" >&2
 	# The ADSP's messages (q6asm write done -> period elapsed, which PipeWire waits for) arrive in the LPASS glink
 	# receive thread, which the kernel makes SCHED_FIFO 1: below Meta's tracking (FIFO 48-49), SteamVR (50) and
 	# Monado. Just below PipeWire's data loop (88); it works < 1 ms at a time.
@@ -107,7 +107,7 @@ output() {
 	*) echo "usage: holo-audio output speaker|headphones"; exit 1 ;;
 	esac
 	alsaucm -c "hw:$c" set _verb HiFi set _disdev "$off" set _enadev "$on" set _enadev Mic ||
-		echo "holo-audio: alsaucm failed"
+		{ echo "holo-audio: alsaucm failed" >&2; return 1; }
 }
 
 status() {
@@ -357,7 +357,10 @@ def find_device():
 
 def apply(plugged, why):
     out = "headphones" if plugged else "speaker"
-    r = subprocess.run(["/usr/local/sbin/holo-audio", "output", out], capture_output=True, text=True, timeout=10)
+    # A failed route must be retried even when the switch stays in the same position.
+    # systemd reopens the device and samples its current state on failure.
+    r = subprocess.run(["/usr/local/sbin/holo-audio", "output", out], stdout=subprocess.PIPE,
+                       text=True, timeout=10, check=True)
     print(f"quest1-jack: {why}: {out}{' (' + r.stdout.strip() + ')' if r.stdout.strip() else ''}", flush=True)
 
 
@@ -367,15 +370,28 @@ def main():
         time.sleep(5)
         path = find_device()
     fd = os.open(path, os.O_RDONLY)
-    sw = bytearray(8)
-    fcntl.ioctl(fd, EVIOCGSW, sw)
-    plugged = bool(sw[0] & (1 << SW_HEADPHONE_INSERT))
+    def current():
+        sw = bytearray(8)
+        fcntl.ioctl(fd, EVIOCGSW, sw)
+        return bool(sw[0] & (1 << SW_HEADPHONE_INSERT))
+
+    plugged = current()
     apply(plugged, f"{path} at start")
+    dropped = False
     while True:
         data = os.read(fd, EVENT.size * 64)
+        if not data:
+            return 1
         for off in range(0, len(data) - EVENT.size + 1, EVENT.size):
             _, _, etype, code, value = EVENT.unpack_from(data, off)
-            if etype == EV_SW and code == SW_HEADPHONE_INSERT and bool(value) != plugged:
+            if etype == 0 and code == 3:  # SYN_DROPPED: discard through the next SYN_REPORT
+                dropped = True
+            elif dropped:
+                if etype == 0 and code == 0:
+                    dropped = False
+                    plugged = current()
+                    apply(plugged, "resync")
+            elif etype == EV_SW and code == SW_HEADPHONE_INSERT and bool(value) != plugged:
                 plugged = bool(value)
                 apply(plugged, "plugged" if plugged else "unplugged")
 
@@ -585,12 +601,11 @@ import sys
 import time
 
 SOURCE = "quest1-mic-aec:"  # the processed microphone's output ports
-SINK = "echo-cancel-sink:"  # the module's reference input ports
 REF = [("quest1-output:monitor_FL", "echo-cancel-sink:input_FL"), ("quest1-output:monitor_FR", "echo-cancel-sink:input_FR")]
 
 
 def links():
-    out = subprocess.run(["pw-link", "-l"], capture_output=True, text=True, timeout=10).stdout
+    out = subprocess.run(["pw-link", "-l"], capture_output=True, text=True, timeout=10, check=True).stdout
     res, port = [], None
     for line in out.splitlines():
         if not line.startswith(" "):
@@ -600,44 +615,51 @@ def links():
     return res
 
 
-def apply(log=True):
+def apply(force=False):
     ls = links()
-    want = any(o.startswith(SOURCE) for o, _ in ls)
-    have = [(o, i) for o, i in ls if i.startswith(SINK)]
-    if want and not have:
-        for o, i in REF:
-            subprocess.run(["pw-link", o, i], capture_output=True, timeout=10)
-        log and print("quest1-aecgate: recording: reference linked", flush=True)
-    elif not want and have:
-        for o, i in have:
-            subprocess.run(["pw-link", "-d", o, i], capture_output=True, timeout=10)
-        log and print("quest1-aecgate: nothing records: reference unlinked", flush=True)
+    want = force or any(o.startswith(SOURCE) for o, _ in ls)
+    # A graph change can leave just one reference connected. Repair each
+    # channel separately and leave links owned by other applications alone.
+    ok = True
+    for pair in REF:
+        if (pair in ls) == want:
+            continue
+        cmd = ["pw-link"] if want else ["pw-link", "-d"]
+        if subprocess.run(cmd + list(pair), capture_output=True, timeout=3).returncode:
+            ok = False
+    return ok
 
 
 def relink(*_):
     try:
-        if not any(i.startswith(SINK) for _, i in links()):
-            for o, i in REF:
-                subprocess.run(["pw-link", o, i], capture_output=True, timeout=10)
+        apply(force=True)
     finally:
         sys.exit(0)
+
+
+def monitor(fd):
+    retry = not apply()
+    while True:
+        # Retry a failed link even if no further port event arrives.
+        if select.select([fd], [], [], 1 if retry else None)[0]:
+            if not os.read(fd, 65536):
+                return
+            while select.select([fd], [], [], 0.05)[0]:
+                if not os.read(fd, 65536):
+                    return
+        retry = not apply()
 
 
 def main():
     signal.signal(signal.SIGTERM, relink)
     while True:
         try:
-            # one line per link or port change: the state is read again whole at each (they are rare)
-            mon = subprocess.Popen(["pw-link", "-l", "-m"], stdout=subprocess.PIPE)
-            fd = mon.stdout.fileno()
-            while True:
-                if not os.read(fd, 65536):
-                    break  # PipeWire went away
-                while select.select([fd], [], [], 0.05)[0]:  # a burst (its first listing, a stream's ports) at once
-                    if not os.read(fd, 65536):
-                        break
-                apply()
-            mon.wait()
+            with subprocess.Popen(["pw-link", "-l", "-m"], stdout=subprocess.PIPE) as mon:
+                try:
+                    monitor(mon.stdout.fileno())
+                finally:
+                    if mon.poll() is None:
+                        mon.terminate()
         except (OSError, subprocess.SubprocessError) as e:
             print(f"quest1-aecgate: {e}", flush=True)
         time.sleep(2)  # PipeWire restarted, or not up yet
@@ -688,6 +710,8 @@ do_install() {
 Description=Quest 1 audio: boot the ADSP, sound card setup (CM7104 codec)
 Requires=holo-android-blobs.service
 After=holo-android-blobs.service android-modem.service
+# Steam loses its Pulse connection if it races the initial PipeWire restart.
+Before=steam.service
 
 [Service]
 Type=oneshot

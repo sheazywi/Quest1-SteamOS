@@ -582,3 +582,20 @@ module's output and the output's monitor recorded together (deleted after the an
   analog gain control exposed). A second loud-voice recording at 17 (no playback) peaked at 0.43 with no pile-up at
   0.51, where the ceiling would sit if it came before this volume; the voice in it was quieter, so this is not yet
   proof. To judge by ear in a call.
+
+## 2026-12-11: audio routing after graph and jack changes
+
+Steam did not reconnect after a PipeWire restart (above). Order the initial audio setup before
+Steam so its card discovery and PipeWire restart finish first. No restart is added at wake.
+
+A single surviving reference link used to count as a complete pair. The echo cancellation gate
+now reconciles each of the two monitor links independently, retries a failed change after a second
+even without a port event, and leaves unrelated links alone. A failed graph listing is an error.
+The jack listener reads the switch again after lost input events. Mixer failures now reach the
+listener so its existing service restart can retry the current route.
+
+Linux host test `python3 tools/test-audio.py` simulated partial links, idle, exit, retry, lost
+jack events, EOF and mixer failure. No audio was captured or played. On hardware check both
+jacks at startup and after standby, then verify both reference links appear during microphone
+use and disappear at idle. Ask before playing sound. Deep suspend and the startup click remain
+unverified.
