@@ -247,7 +247,7 @@ mkdir -p /usr/local/lib/holo
 cat > /usr/local/lib/holo/vrdashboard-run <<'EOW'
 #!/bin/sh
 /usr/local/bin/steamvr-q1 vrdashboard &
-alive() { [ -n "$1" ] && [ "$(cat /proc/$1/comm 2>/dev/null)" = "$2" ]; }
+alive() { [ -n "$1" ] && read -r comm 2>/dev/null < "/proc/$1/comm" && [ "$comm" = "$2" ]; }
 seen=; d=; w=
 while :; do
 	sleep 5
@@ -260,7 +260,7 @@ while :; do
 		seen=$d
 	elif [ "$seen" = "$d" ]; then
 		echo "vrdashboard-run: the dashboard's vrwebhelper is gone: ending vrdashboard $d (vrserver starts a new one)"
-		kill $d; sleep 3; kill -9 $d 2>/dev/null
+		kill "$d"; sleep 3; alive "$d" vrdashboard && kill -9 "$d" 2>/dev/null
 		seen=; d=
 		(sleep 3; LD_LIBRARY_PATH=/opt/steamvr/bin/linuxarm64 timeout 50 /usr/local/bin/vrdash show --wait 45) &
 	fi
@@ -281,6 +281,8 @@ StartLimitBurst=5
 User=steamos
 $ENV
 Nice=5
+# Allow the 60 s compositor wait, 5 s settling and 45 s overlay wait on a slow boot.
+TimeoutStartSec=120
 # vrcompositor must be up first
 ExecStartPre=/bin/sh -c 'for i in \$(seq 1 30); do pgrep -u steamos -x vrcompositor >/dev/null && exit 0; sleep 2; done; exit 1'
 ExecStartPre=/bin/sleep 5
@@ -403,6 +405,8 @@ def power_pressed(fds, t0, timeout):
             data = os.read(fd, EVENT.size * 64)
         except BlockingIOError:
             continue
+        if not data:
+            return True  # input disappeared: leave standby instead of spinning
         for off in range(0, len(data) - EVENT.size + 1, EVENT.size):
             _, _, t, code, value = EVENT.unpack_from(data, off)
             # ignore the press that put us to sleep: only presses 1 s after start count
@@ -413,14 +417,18 @@ def power_pressed(fds, t0, timeout):
 def main():
     t0 = boottime()
     limit = float(os.environ.get("QUEST1_STANDBY_MAX", "0") or 0)
+    # Never put tracking to sleep without an open power key to wake it.
+    fds = [os.open(p, os.O_RDONLY | os.O_NONBLOCK) for p in devices()]
+    if not fds:
+        print("quest1-standby: no wake button", flush=True)
+        return 1
     with open(FLAG, "w") as f:
         f.write(f"{int(time.time())}\n")
-    tracking("SIGUSR2")
     print("quest1-standby: sleeping until the power button is pressed", flush=True)
-    fds = [os.open(p, os.O_RDONLY | os.O_NONBLOCK) for p in devices()]
     next_try = t0 + SETTLE
     held_logged = None
     try:
+        tracking("SIGUSR2")
         while True:
             now = boottime()
             if limit > 0 and now - t0 >= limit:
@@ -453,11 +461,15 @@ def main():
             next_try = boottime() + 1.0
         print("quest1-standby: power button, waking up", flush=True)
     finally:
-        tracking("SIGUSR1")
         try:
-            os.unlink(FLAG)
-        except OSError:
-            pass
+            tracking("SIGUSR1")
+        finally:
+            # The power button daemon may see the wake event after the flag is gone.
+            try:
+                with open(FLAG + "-wake", "w") as f:
+                    f.write(str(time.monotonic()))
+            finally:
+                os.unlink(FLAG)
     return 0
 
 if __name__ == "__main__":
@@ -516,6 +528,15 @@ def steam(url):
     print(f"quest1-powerbutton: {url}", flush=True)
     subprocess.Popen(["/usr/bin/steam", "-ifrunning", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
+def waking(now):
+    if os.path.exists(STANDBY):
+        return True
+    try:
+        with open(STANDBY + "-wake") as f:
+            return now - float(f.read()) < 1.0
+    except (OSError, ValueError):
+        return False
+
 def main():
     fds = [os.open(p, os.O_RDONLY | os.O_NONBLOCK) for p in devices()]
     if not fds:
@@ -523,20 +544,22 @@ def main():
         return 1
     down = None        # monotonic time of the current press, None when released
     skip = False       # the current press woke the headset, or already sent its long press
-    standby_seen = 0.0 # last time the standby flag was seen
     while True:
-        now = time.monotonic()
-        if os.path.exists(STANDBY):
-            standby_seen = now
-        if down is not None and not skip and now - down >= LONG:
+        # 2026-12-11: no periodic wakeups while idle. Only a held press has a deadline.
+        wait = None
+        if down is not None and not skip:
+            wait = max(0.0, LONG - (time.monotonic() - down))
+        ready, _, _ = select.select(fds, [], [], wait)
+        if not ready:
             steam("steam://longpowerpress")
             skip = True
-        ready, _, _ = select.select(fds, [], [], 0.1)
         for fd in ready:
             try:
                 data = os.read(fd, EVENT.size * 64)
             except BlockingIOError:
                 continue
+            if not data:
+                return 1
             for off in range(0, len(data) - EVENT.size + 1, EVENT.size):
                 _, _, t, code, value = EVENT.unpack_from(data, off)
                 if t != EV_KEY or code != KEY_POWER:
@@ -544,10 +567,10 @@ def main():
                 now = time.monotonic()
                 if value == 1:
                     down = now
-                    skip = os.path.exists(STANDBY) or now - standby_seen < 1.0
+                    skip = waking(now)
                 elif value == 0 and down is not None:
-                    if not skip and now - down < LONG:
-                        steam("steam://shortpowerpress")
+                    if not skip:
+                        steam("steam://shortpowerpress" if now - down < LONG else "steam://longpowerpress")
                     down = None
 
 if __name__ == "__main__":

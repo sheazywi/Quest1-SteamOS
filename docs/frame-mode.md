@@ -203,3 +203,21 @@ as it exists, asks again until `IsDashboardVisible()` says it shows, and at the 
 45 after a dashboard restart) opens it whatever is there, as before. **Not yet checked on the headset:** the time
 from boot to the panel (the unit's journal prints "Steam's VR page found after N s"), and that the panel shows
 Steam's UI and not an empty dashboard when opened that early.
+
+## 2026-12-11: startup and the power key
+
+The dashboard startup budget now covers its existing waits (60 s for the compositor, 5 s settling,
+45 s for the overlay, 10 s margin). This ceiling only applies while starting. Its watcher reads
+the two cached process names without launching cat and checks the dashboard name again before
+escalating a stop. For decoder startup see docs/performance.md.
+
+The power-key reader now blocks until input arrives, with a one-second deadline only during a press.
+Previously it woke ten times a second to watch standby. Standby now opens the wake button before
+putting tracking to sleep and records the monotonic wake time before clearing the flag. The reader
+ignores the wake press even if scheduled after the flag disappears. Loss of the input exits standby.
+Kernel suspend remains opt-in because of the tracking and audio losses documented above.
+
+Offline tests covered short, long and wake presses, a missing wake key and the tracking signals
+around standby. On the headset check three sleep/wake cycles, recheck tracking after each, verify
+the dashboard remains available after boot and test audio only with permission. The charger-mode
+branch and short commit named in todo.md were unavailable on the public upstream on 2026-12-11.
