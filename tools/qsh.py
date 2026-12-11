@@ -29,6 +29,13 @@ def strip_telnet(data: bytes) -> bytes:
     return bytes(out)
 
 
+def emit(text: str) -> None:
+    # 2026-12-11: on Windows the console's code page (cp1252) can't encode systemctl's bullets and box lines, and
+    # sys.stdout.write raised UnicodeEncodeError after the command had run: write UTF-8 bytes instead.
+    sys.stdout.buffer.write(text.encode("utf-8", errors="replace"))
+    sys.stdout.flush()
+
+
 def run(cmd: str, timeout: float = 600) -> int:
     s = socket.create_connection((HOST, 23), timeout=10)
     tag = uuid.uuid4().hex[:8]
@@ -56,11 +63,11 @@ def run(cmd: str, timeout: float = 600) -> int:
             text = buf[: m.start()].decode(errors="replace").replace("\r", "")
             # drop the stty line's leftovers
             text = re.sub(r"^.*?PS1.*?\n", "", text, count=1, flags=re.S) if "PS1=''" in text else text
-            sys.stdout.write(text)
+            emit(text)
             s.sendall(b"exit\n")
             s.close()
             return int(m.group(1))
-    sys.stdout.write(buf.decode(errors="replace"))
+    emit(buf.decode(errors="replace"))
     return 124
 
 
