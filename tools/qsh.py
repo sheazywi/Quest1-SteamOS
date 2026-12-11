@@ -7,6 +7,7 @@
 Runs from WSL (the USB NCM link is reachable through Windows' NAT)."""
 import os
 import re
+import shlex
 import socket
 import sys
 import time
@@ -73,34 +74,31 @@ def run(cmd: str, timeout: float = 600) -> int:
 
 def put(local: str, remote: str) -> int:
     size = os.path.getsize(local)
-    ctl = socket.create_connection((HOST, 23), timeout=10)
-    time.sleep(0.3)
-    ctl.recv(65536)
-    ctl.sendall(f"nc -l -p 9000 > '{remote}'\n".encode())
-    # the listener can take seconds to come up on a loaded headset (load 10 while SteamVR starts): a fixed 0.7 s
-    # wait got "connection refused" (2026-12-11), so retry for up to 15 s
-    d = None
-    for _ in range(30):
-        time.sleep(0.5)
-        try:
-            d = socket.create_connection((HOST, 9000), timeout=30)
-            break
-        except ConnectionRefusedError:
-            continue
-    if d is None:
-        print("qsh: the headset's nc listener did not come up", file=sys.stderr)
-        return 1
-    with d, open(local, "rb") as f:
+    dest = shlex.quote(remote)
+    with open(local, "rb") as f, socket.create_connection((HOST, 23), timeout=10) as ctl:
+        time.sleep(0.3)
+        ctl.recv(65536)
+        ctl.sendall(f"nc -l -p 9000 > {dest}\n".encode())
+        # 2026-12-11: SteamVR startup can delay nc. Include connect time in the budget.
+        deadline = time.monotonic() + 15
         while True:
-            b = f.read(1 << 20)
-            if not b:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                print("qsh: the headset's nc listener did not come up", file=sys.stderr)
+                return 1
+            try:
+                d = socket.create_connection((HOST, 9000), timeout=min(2, remaining))
                 break
-            d.sendall(b)
-        d.shutdown(socket.SHUT_WR)
-        time.sleep(0.5)
-    ctl.close()
+            except (ConnectionRefusedError, socket.timeout):
+                time.sleep(min(0.5, remaining))
+        with d:
+            d.settimeout(30)
+            while chunk := f.read(1 << 20):
+                d.sendall(chunk)
+            d.shutdown(socket.SHUT_WR)
+            time.sleep(0.5)
     time.sleep(0.5)
-    return run(f"[ $(wc -c < '{remote}') -eq {size} ] && echo 'put ok {remote} ({size} bytes)'")
+    return run(f"[ $(wc -c < {dest}) -eq {size} ] && echo 'put ok' {dest} '({size} bytes)'")
 
 
 if __name__ == "__main__":

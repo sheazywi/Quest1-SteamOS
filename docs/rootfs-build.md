@@ -93,3 +93,15 @@ mode in `initrd/init` could do the rest without any Android tool:
 
 This writes one file into the data partition and nothing else. A factory reset still
 removes it.
+
+## Full installs and the USB debug shell (2026-12-11)
+
+Full installs now put the shared restart helper at `/root/q1restart.sh`. The updater tracks that
+single file for backup and rollback. With pipefail enabled, an empty list of added files previously
+stopped rollback before extraction. Treat grep's no-match result as success and keep errors fatal.
+Temporary-directory tests checked the list with and without an existing helper.
+
+The USB shell writes UTF-8 and waits up to 15 seconds for the upload listener, including connection
+attempts. Tested three temporary uploads on the Quest, checked the shell syntax there and compared
+the installed helper byte for byte. A simulated refusal followed by a timeout checked the deadline.
+No full install or live rollback was run.

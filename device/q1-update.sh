@@ -50,7 +50,7 @@ H=/home/q1-update
 B=$H/backup
 CONF=/etc/quest1-update.conf
 SELF=/usr/local/sbin/q1-update
-TREES="etc usr/local opt/hybris opt/monado opt/quest1-steamvr usr/lib/quest1 usr/lib/quest1-native.json"
+TREES="etc root/q1restart.sh usr/local opt/hybris opt/monado opt/quest1-steamvr usr/lib/quest1 usr/lib/quest1-native.json"
 # what holo-steamvr.sh edits in Valve's SteamVR (it keeps .orig copies itself; these are its results)
 STEAMVR_FILES="opt/steamvr/bin/linuxarm64/vrcompositor-launcher.sh opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper.sh
 opt/steamvr/resources/safe_mode_driver_whitelist.json"
@@ -153,7 +153,8 @@ rollback() {
 	set -f; for t in $EXCLUDE; do ex+=(-path "./$t" -prune -o); done; set +f   # no globbing here: find does it
 	cd /
 	# files the update added: removed (directories last, only when empty)
-	for t in $TREES; do [ -e "$t" ] && find "./$t" "${ex[@]}" -print; done | grep -v -x -F -f $B/files | sort -r |
+	for t in $TREES; do if [ -e "$t" ]; then find "./$t" "${ex[@]}" -print; fi; done |
+		{ grep -v -x -F -f "$B/files" || [ "$?" -eq 1 ]; } | sort -r |
 		while IFS= read -r f; do if [ -d "$f" ] && [ ! -L "$f" ]; then rmdir "$f" 2>/dev/null || true; else rm -f "$f"; fi; done
 	zstd -dc $B/files.tar.zst | tar -C / -xp --numeric-owner
 	ldconfig
