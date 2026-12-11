@@ -131,6 +131,9 @@ sh holo-bootsplash.sh install
 sh holo-bootslot.sh install
 # q1-update: the on-headset updater (no reinstall) and its check after the reboot
 bash q1-update.sh install
+# the shared restart lock that the device/ scripts and AGENTS.md send every restart through: a full install had
+# none (2026-12-11, `/root/q1restart.sh: No such file`), so no worker could follow that rule
+install -Dm755 q1restart.sh /root/q1restart.sh
 
 # --- the SteamVR driver: registered for steamos like `vrpathreg adddriver` does ------------------------------
 H=/home/steamos/.config/openvr

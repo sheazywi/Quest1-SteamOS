@@ -77,8 +77,20 @@ def put(local: str, remote: str) -> int:
     time.sleep(0.3)
     ctl.recv(65536)
     ctl.sendall(f"nc -l -p 9000 > '{remote}'\n".encode())
-    time.sleep(0.7)
-    with socket.create_connection((HOST, 9000), timeout=30) as d, open(local, "rb") as f:
+    # the listener can take seconds to come up on a loaded headset (load 10 while SteamVR starts): a fixed 0.7 s
+    # wait got "connection refused" (2026-12-11), so retry for up to 15 s
+    d = None
+    for _ in range(30):
+        time.sleep(0.5)
+        try:
+            d = socket.create_connection((HOST, 9000), timeout=30)
+            break
+        except ConnectionRefusedError:
+            continue
+    if d is None:
+        print("qsh: the headset's nc listener did not come up", file=sys.stderr)
+        return 1
+    with d, open(local, "rb") as f:
         while True:
             b = f.read(1 << 20)
             if not b:
