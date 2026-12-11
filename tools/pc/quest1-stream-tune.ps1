@@ -20,26 +20,28 @@
 # touched; every other setting is kept as it is.
 param(
     [ValidateSet('smooth', 'balanced', 'quality')] [string]$Preset = '',
+    [ValidateSet(960, 1024)] [int]$Width = 1024,
     [switch]$Restore,
     [string]$SteamPath = ''
 )
 $ErrorActionPreference = 'Stop'
+if ($Restore -and $Preset) { throw 'Choose either -Restore or -Preset' }
+if ($PSBoundParameters.ContainsKey('Width') -and !$Preset) { throw '-Width requires -Preset' }
 
-# Each profile: driver_vrlink keys, then steamvr keys. streamFormatWidth stays at 1024, which venus decodes at 72 Hz
-# with room (the stream's atlas is 4 x 1024 rows: ~13 ms a frame worn); 960 is the fallback if DecodeSlow stays high.
+# Change one variable at a time. Use -Width 960 with the same preset if DecodeSlow stays high.
 $profiles = @{
-    smooth   = @{ vrlink = [ordered]@{ automaticStreamFormatWidth = $false; streamFormatWidth = 1024; '10bit' = $false
+    smooth   = @{ vrlink = [ordered]@{ automaticStreamFormatWidth = $false; streamFormatWidth = $Width; '10bit' = $false
                                        targetBandwidth = 130; useSharpening = $true }
                   steamvr = [ordered]@{ preferredFoveatedAngle = 0 } }
-    balanced = @{ vrlink = [ordered]@{ automaticStreamFormatWidth = $false; streamFormatWidth = 1024; '10bit' = $false
+    balanced = @{ vrlink = [ordered]@{ automaticStreamFormatWidth = $false; streamFormatWidth = $Width; '10bit' = $false
                                        targetBandwidth = 160; useSharpening = $true }
                   steamvr = [ordered]@{ preferredFoveatedAngle = 0 } }
-    quality  = @{ vrlink = [ordered]@{ automaticStreamFormatWidth = $false; streamFormatWidth = 1024; '10bit' = $true
+    quality  = @{ vrlink = [ordered]@{ automaticStreamFormatWidth = $false; streamFormatWidth = $Width; '10bit' = $true
                                        targetBandwidth = 180; useSharpening = $true }
                   steamvr = [ordered]@{ preferredFoveatedAngle = 8 } }
 }
 # Shown whether set or not: the keys above, and those worth knowing when reading a session's logs.
-$showVrlink = @('automaticStreamFormatWidth', 'streamFormatWidth', '10bit', 'targetBandwidth', 'useSharpening',
+$showVrlink = @('automaticStreamFormatWidth', 'streamFormatWidth', '10bit', 'automaticBandwidth', 'targetBandwidth', 'useSharpening',
                 'maxVideoQueueLatencyUs', 'foveationMode')
 $showSteamvr = @('preferredFoveatedAngle', 'enableLinuxVulkanAsync', 'motionSmoothing')
 
@@ -77,7 +79,7 @@ function Show-Section($cfg, [string]$section, [string[]]$keys, $defaults) {
 }
 
 $steam = Find-Steam
-$file = Join-Path $steam 'config\steamvr.vrsettings'
+$file = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath((Join-Path $steam 'config\steamvr.vrsettings'))
 if (-not (Test-Path $file)) { throw "No ${file}: start SteamVR once on this PC first" }
 
 # Valve's defaults for driver_vrlink, read from the installed SteamVR (shown for comparison, never changed)
@@ -92,7 +94,7 @@ foreach ($lib in @(Join-Path $steam 'steamapps\common\SteamVR')) {
 
 if ($Restore) {
     $bak = Get-ChildItem -Path (Split-Path $file) -Filter 'steamvr.vrsettings.quest1-*.bak' |
-           Sort-Object LastWriteTime -Descending | Select-Object -First 1
+           Sort-Object Name -Descending | Select-Object -First 1
     if (-not $bak) { throw 'No backup made by this script was found' }
 }
 
@@ -106,12 +108,13 @@ if ($Restore) {
     "Restored $($bak.Name)"
 }
 
-$cfg = Get-Content $file -Raw | ConvertFrom-Json
+$cfg = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json
 
 if ($Preset) {
-    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-    Copy-Item -LiteralPath $file -Destination "$file.quest1-$stamp.bak"
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmssfffffff'
     $p = $profiles[$Preset]
+    # SteamVR defaults to automatic bandwidth even when targetBandwidth is present.
+    $p.vrlink['automaticBandwidth'] = $false
     $sections = [ordered]@{ driver_vrlink = $p.vrlink; steamvr = $p.steamvr }
     foreach ($name in $sections.Keys) {
         $sec = Get-Prop $cfg $name
@@ -121,7 +124,9 @@ if ($Preset) {
     }
     # SteamVR reads the file as UTF-8 without a byte order mark
     $json = $cfg | ConvertTo-Json -Depth 32
-    [System.IO.File]::WriteAllText($file, $json, (New-Object System.Text.UTF8Encoding $false))
+    $tmp = "$file.quest1-$stamp.tmp"
+    [System.IO.File]::WriteAllText($tmp, $json, (New-Object System.Text.UTF8Encoding $false))
+    [System.IO.File]::Replace($tmp, $file, "$file.quest1-$stamp.bak")
     "Profile '$Preset' written to $file (backup: steamvr.vrsettings.quest1-$stamp.bak)"
     ''
 }

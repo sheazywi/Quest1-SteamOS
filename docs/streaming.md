@@ -1787,6 +1787,48 @@ To check a preset (worn, one game, 10 min each, same scene): the PC's `vrlink_pa
 DegateSkipped, NotDisplayed, DisplayedLate), `vrlink_aftm_*.csv` decode p50/p99, and the shim's "no new picture" lines
 in `journalctl -u steam`.
 
+### Manual bandwidth and a width trial (2026-12-11)
+
+The installed Windows driver defaults to `automaticBandwidth=true`. The PC had 1024, 8-bit and a 160 Mbit/s
+target but no override for that switch. All three presets now explicitly select manual bandwidth. A target
+is not a measurement of throughput. Reapply a preset with SteamVR closed to pick up this change.
+
+For a decoder comparison, run `-Preset balanced` and then `-Preset balanced -Width 960` in separate trials.
+The second atlas has 12.1% fewer pixels and may soften detail. Keep 1024 as the default pending worn tests.
+Each write saves the previous settings. Keep the first backup to return to the initial state after several trials.
+The Windows test checks the stored settings and restoration. Headset performance remains unverified.
+
+### Comparing PC sessions with room view on and off (2026-12-11)
+
+Run `python tools/pc/quest1-stream-report.py --last 6` on Windows after ending a stream. It reads only
+Steam's performance summaries and timing CSVs. Use `--logs DIR` for a different Steam logs folder.
+App, Decode, Net and RxLoss are AppSlow, DecodeSlow, NetworkSlow and ClientRxLoss as percentages of
+all frames. Skip, NoDisp and Late are DegateSkipped, NotDisplayed and DisplayedLate on the same denominator.
+A dash means missing data. Causes can overlap. Do not add the percentages. Decode times use positive
+Decode End minus Decode Start samples in microseconds, converted to milliseconds. Files are listed
+independently by modification time because a session can lack a matching timing file.
+
+Across six Windows summaries, the latest 27,206 frames had 9.54% AppSlow, 5.23% DecodeSlow and 2.80%
+NotDisplayed. Two longer sessions had 35.65-36.51% NotDisplayed despite only 3.14-8.45% DecodeSlow.
+Room view, wear state and game workload were unknown. These counts alone cannot identify the cause.
+
+#### Worn hardware test
+
+1. Record the current settings with `powershell -ExecutionPolicy Bypass -File tools/pc/quest1-stream-tune.ps1`.
+   Keep the PC game, scene, headset position relative to the router, lighting and render scale fixed.
+   Use separate 10-minute streams with room view off and on. Record start and end times for each.
+2. After each stream, run the report. Compare NoDisp and Late with headset vrcompositor display fps
+   and Monado's warped/kept rate (target 72 Hz). Check the room remains visible through the keyed area,
+   edges stay aligned through head turns, and text stays sharp. A simulator cannot verify the PC key.
+3. With SteamVR closed, append `-Preset balanced` to the tuning command and repeat with room view on.
+   Check manual bandwidth in SteamVR. Compare Net and RxLoss against the baseline. Try `-Preset smooth`
+   for a separate 130 Mbit/s trial if network stalls persist. Fixed targets may perform worse on busy Wi-Fi.
+4. If DecodeSlow remains high, compare balanced at 1024 and 960 with room view on. Look for fewer
+   delayed or missing frames and lower decode p99 without losing readable detail. If AppSlow dominates,
+   test PC render scale separately. Repeat promising comparisons three times, reversing order.
+5. Close SteamVR and use `-Restore` after each preset trial to recover the previous settings before the
+   next trial. Reject a change if it increases stalls, harms room view or costs visible sharpness.
+
 ## 3. PC overlays (desktop and windows in the headset)
 
 How the Frame does it: [H] Steam Link's own desktop streaming (the same `streaming_client` overlay, "Desktop mode", `--windowed`) and, during a VR link session,
