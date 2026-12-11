@@ -1787,6 +1787,17 @@ To check a preset (worn, one game, 10 min each, same scene): the PC's `vrlink_pa
 DegateSkipped, NotDisplayed, DisplayedLate), `vrlink_aftm_*.csv` decode p50/p99, and the shim's "no new picture" lines
 in `journalctl -u steam`.
 
+### Manual bandwidth and a width trial (2026-12-11)
+
+The installed Windows driver defaults to `automaticBandwidth=true`. The PC had 1024, 8-bit and a 160 Mbit/s
+target but no override for that switch. All three presets now explicitly select manual bandwidth. A target
+is not a measurement of throughput. Reapply a preset with SteamVR closed to pick up this change.
+
+For a decoder comparison, run `-Preset balanced` and then `-Preset balanced -Width 960` in separate trials.
+The second atlas has 12.1% fewer pixels and may soften detail. Keep 1024 as the default pending worn tests.
+Each write saves the previous settings. Keep the first backup to return to the initial state after several trials.
+The Windows test checks the stored settings and restoration. Headset performance remains unverified.
+
 ## 3. PC overlays (desktop and windows in the headset)
 
 How the Frame does it: [H] Steam Link's own desktop streaming (the same `streaming_client` overlay, "Desktop mode", `--windowed`) and, during a VR link session,
