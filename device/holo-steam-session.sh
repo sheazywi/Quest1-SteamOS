@@ -488,7 +488,7 @@ After=xvfb.service systemd-networkd.service
 # 2026-12-10: only on the USB link to the PC (192.168.77.1, the PC is .2). It listened on every interface, the Wi-Fi's
 # too, with the install's default password: anyone on the network could see and drive the Steam screen. The unit
 # restarts until usb0 has its address.
-ExecStart=/usr/local/bin/x11vnc -display :1 -rfbauth /etc/x11vnc/passwd -forever -shared -rfbport 5900 -listen 192.168.77.1 -allow 192.168.77.2 -noxdamage -nowf -noscr
+ExecStart=/usr/local/bin/x11vnc -display :1 -rfbauth /etc/x11vnc/passwd -forever -shared -rfbport 5900 -listen 192.168.77.1 -no6 -allow 192.168.77.2 -noxdamage -nowf -noscr
 Restart=on-failure
 RestartSec=2
 
