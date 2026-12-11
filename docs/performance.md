@@ -1338,3 +1338,21 @@ available memory it now logs every 5 s a `q1hang: MEMORY avail ... free ... cach
 swap used ... | <the four biggest processes by resident memory>` line to the kernel log (pstore keeps it across the
 reboot). Read it first after the next freeze: `dmesg | grep 'q1hang: MEMORY'` or the console-ramoops from Android.
 It tells whether the growth is a process (which one), the file cache and dirty pages (writeback), or shmem.
+
+## 2026-12-11: let Steam start once the video nodes are usable
+
+At 62.6 s uptime, `quest1-video-nodes.service` was the only running startup job, with Steam,
+SteamVR and 12 other jobs waiting. Both video aliases existed by 74.7 s. We did not measure
+when the nodes first became usable, so this does not establish how much of the wait was avoidable.
+
+The service now checks both Frame device names as steamos, including their targets, character
+device type and read/write access. If either fails it requests udev processing of just video32
+and video33 and rechecks every 250 ms. This avoids waiting for the retriggered events to finish
+if the initial events already provided both nodes. The 60 s timeout still allows one final
+non-blocking trigger, bounded to 3 s. The check does not open or decode on either device.
+
+Run `python3 tools/test-video-nodes.py` on Linux. The offline test substitutes temporary device
+links, a mock udev command and the invoking account. On hardware compare three boots per version
+using `systemd-analyze critical-chain steam.service` and the dashboard visibility timestamp.
+Check both aliases with `setpriv --reuid=steamos --regid=steamos --init-groups -- /usr/local/bin/q1-video-nodes check`,
+then confirm a real Steam Link stream decodes and Remote Play encodes. Hardware comparison pending.

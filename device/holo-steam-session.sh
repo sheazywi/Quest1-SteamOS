@@ -254,7 +254,33 @@ ln -sfn video33 /dev/video-enc0
 ln -sfn video32 /dev/video-dec0
 # At boot udev's v4l_id opens the nodes before holo-android-blobs has made the venus firmware reachable: the open
 # waits for it, udev kills the worker after 3 min and the rule above is never applied (no video-dec0, video32 root
-# only: no stream decoded, 2026-11-11). Once the firmware is there, the nodes go through udev again.
+# only: no stream decoded, 2026-11-11). Retry after firmware setup only if Steam still needs it.
+cat > /usr/local/bin/q1-video-nodes <<'EOF'
+#!/bin/bash
+# 2026-12-11: Steam was still waiting at 62 s into boot. A completed udev event
+# is neither required nor sufficient: check both aliases with Steam's access.
+ready() {
+	for pair in dec0:32 enc0:33; do
+		node=/dev/video-${pair%:*}
+		[[ -c "$node" && "$node" -ef "/dev/video${pair#*:}" &&
+		   -r "$node" && -w "$node" ]] || return 1
+	done
+}
+case $1 in
+check) ready; exit $? ;;
+wait)
+	while ! ready; do sleep 0.25; done
+	exit 0 ;;
+esac
+as_steam() {
+	setpriv --reuid=steamos --regid=steamos --init-groups -- "$0" "$1"
+}
+as_steam check && exit 0
+udevadm trigger --action=add /sys/class/video4linux/video32 /sys/class/video4linux/video33 ||
+	echo "q1-video-nodes: initial trigger failed" >&2
+as_steam wait
+EOF
+chmod 755 /usr/local/bin/q1-video-nodes
 cat > /etc/systemd/system/quest1-video-nodes.service <<'EOF'
 [Unit]
 Description=Video decoder and encoder nodes under their Frame names (udev again, once the firmware is reachable)
@@ -265,11 +291,8 @@ Before=steam.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-# (these two only: v4l_id on the camera nodes takes minutes too). --settle waits for the events udev is still on: at
-# one boot the first v4l_id's were left zombies and it waited forever, with Steam and SteamVR behind it (2026-11-11);
-# 60 s, then again without waiting.
-ExecStart=-/usr/bin/timeout 60 /usr/bin/udevadm trigger --action=add --settle /sys/class/video4linux/video32 /sys/class/video4linux/video33
-ExecStart=/bin/sh -c '[ -e /dev/video-dec0 ] || /usr/bin/udevadm trigger --action=add /sys/class/video4linux/video32 /sys/class/video4linux/video33'
+# Keep the 60 s ceiling and one asynchronous retry if permissions or either alias never arrived.
+ExecStart=/bin/sh -c '/usr/bin/timeout -k 2 60 /usr/local/bin/q1-video-nodes || /usr/bin/timeout -k 2 3 /usr/bin/udevadm trigger --action=add /sys/class/video4linux/video32 /sys/class/video4linux/video33'
 
 [Install]
 WantedBy=multi-user.target
