@@ -213,6 +213,18 @@ keep the panel small, no animation, no polling faster than 1 Hz and only while o
 If step 1 shows the QAM is not reachable in VR (for example, the VR menu is built from a different bundle), the fallback is
 our own SteamVR overlay with a UI of ours (the `q1perfhud` / `q1marker` pattern), without Steam's look.
 
+### 2026-12-12 — Rust menu daemon
+
+The menu mode of src/ui-services keeps the existing inject.js and reads
+the icon at injection time. It serves only loopback, checks origin and a
+per-run token, and validates hand mode and LED arguments before dispatch.
+The Quest tab mounted and the live state, LED and color endpoints responded.
+Wrong tokens, foreign origins, invalid modes and malformed colors failed.
+No live LED or hand mode changes were requested. PSS fell from 6,211 KiB
+(7,264 KiB swapped) to 476 KiB (zero swapped). Use
+`sh device/holo-native-services.sh fallback menu` and a locked restart of
+q1-qam to revert. A worn check and a Steam restart are still outstanding.
+
 ## 5. First tab built, 2026-12-04 (src/q1qam, device/holo-qam.sh)
 
 An "Oculus Quest" tab (Oculus logo icon; panel: one button "Hand tracking" / "Controllers" and a "Now: ..." line) is

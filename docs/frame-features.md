@@ -47,6 +47,20 @@ menu checks were performed. To revert, run
 `sh device/holo-native-services.sh fallback manager` and restart
 q1-steamos-manager under the shared restart lock.
 
+### 2026-12-12 — Rust Steam UI patch service
+
+The patch and menu modes share the local DevTools transport in src/ui-services.
+Set Q1_UI_BIN to an absolute ARM64 q1-ui build or use Cargo in the native build.
+The build reads both existing patch expressions from q1-steamui-patch.py.
+The first trial rolled back after discovery failed. HTTP/1.1 and reading
+Content-Length allowed both pages to respond. The four ARM64 tests included
+an opt-in live page check. On the same boot the Python service used 5,913 KiB
+PSS with 5,140 KiB swapped before trials and 14,860 KiB with no swap immediately
+after rollback. Rust used 460 KiB with no swap. The existing patches were
+already loaded. Fresh UI injection and worn keyboard use remain to test.
+Use `sh device/holo-native-services.sh fallback patch` and a locked
+q1-steamui-patch restart to revert.
+
 ## The Performance tab itself: a gamescope spoof
 
 - [H] In VR the quick menu shows its Performance tab only when the web UI's `IN_GAMESCOPE` is true (steamui.js:
