@@ -526,7 +526,9 @@ def devices():
 
 def steam(url):
     print(f"quest1-powerbutton: {url}", flush=True)
-    subprocess.Popen(["/usr/bin/steam", "-ifrunning", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    client = "/home/steamos/.local/share/Steam/steamrtarm64"
+    subprocess.Popen([client + "/steam", "-ifrunning", url], env=dict(os.environ, DISPLAY=":1", LD_LIBRARY_PATH=client),
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 def waking(now):
     if os.path.exists(STANDBY):

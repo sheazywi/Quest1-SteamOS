@@ -105,3 +105,11 @@ Synthetic tests covered the shutdown estimate, stream activity and quiet
 period, wake suppression and short and long presses. Physical button actions,
 discharge and a live stream still need checking. See [performance](performance.md)
 for measurements and rollback.
+
+### 2026-12-12 — Power command path
+
+The development image lacks /usr/bin/steam. The script and Rust listener
+now use Steam's installed ARM64 client with its library directory.
+An argument-free -ifrunning probe returned success with one unchanged
+Steam process. The five ARM64 helper tests passed and the restarted listener
+held one input device. No sleep or power action was triggered.

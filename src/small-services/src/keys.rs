@@ -92,8 +92,11 @@ fn apply(action: Action) -> io::Result<()> {
         ),
         Action::Power(long) => run(
             5,
-            "/usr/bin/steam",
+            "/usr/bin/env",
             &[
+                "DISPLAY=:1",
+                "LD_LIBRARY_PATH=/home/steamos/.local/share/Steam/steamrtarm64",
+                "/home/steamos/.local/share/Steam/steamrtarm64/steam",
                 "-ifrunning",
                 if long {
                     "steam://longpowerpress"
