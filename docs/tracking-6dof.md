@@ -595,3 +595,11 @@ The media node, CSID, CSIPHY and VFE nodes were present. SyncBoss woke and shut
 down again after the abort. The log does not determine why enumeration failed.
 Keep automatic sensor retries off. Check camera enumeration on a cold start before
 measuring head or hand tracking and room view.
+
+The failed boot had androidboot.mode=charger. A normal system reboot recovered
+the HAL and the following two normal reboots kept it working. This correlation
+does not establish the cause. On the last boot, off-head, 100 stable reads at
+20 ms intervals all had valid orientation and none had position tracking. Median
+sample age was 22.3 ms. The pose and hand bridges published at 50 and 2 Hz.
+Check position and hand tracking while worn before attributing any improvement
+to the camera path.

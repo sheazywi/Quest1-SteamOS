@@ -221,3 +221,28 @@ Offline tests covered short, long and wake presses, a missing wake key and the t
 around standby. On the headset check three sleep/wake cycles, recheck tracking after each, verify
 the dashboard remains available after boot and test audio only with permission. The charger-mode
 branch and short commit named in todo.md were unavailable on the public upstream on 2026-12-11.
+
+## Keeping the Steam user runtime across startup (2026-12-12)
+
+On a full install with lingering off, the first user manager started at 18.4 s.
+Logind stopped it at 28.8 s and removed /run/user/1000 at 29.1 s. Steam and
+SteamVR reported a missing Pulse directory, xrCreateInstance returned
+XR_ERROR_RUNTIME_UNAVAILABLE, and both services restarted. The dashboard unit
+reached active at 49.9 s. The Monado socket lives elsewhere but SteamVR uses
+a link inside this runtime directory.
+
+Enable lingering for steamos as assumed by the audio setup. The installer creates
+the same empty marker as loginctl enable-linger steamos, including in a chroot.
+The user manager then survived both test boots and the Pulse and Monado sockets
+were present. On an existing image use loginctl enable-linger steamos, verified
+with loginctl show-user steamos -p Linger. To undo that change on a machine
+where it was previously off, use loginctl disable-linger steamos.
+
+On the first test boot the old video unit waited from 8.2 to 68.3 s despite both
+aliases existing by 47.6 s. The dashboard service reached active at 85.1 s.
+With the repository's q1-video-nodes helper installed, the check took 1.7 s
+and completed at 10.0 s. Steam started at 19.0 s and SteamVR at 24.0 s. Steam
+exited cleanly once and restarted at 44.1 s. The dashboard became active at
+52.5 s. SteamVR did not restart and there were no new core dumps at two minutes.
+Both nodes passed the helper's check under the Steam account. These are individual
+systemd timestamps, not a repeatable speedup estimate or a measure of panel visibility.

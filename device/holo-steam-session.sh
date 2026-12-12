@@ -24,6 +24,12 @@
 #   SCSRC: build and install /usr/local/bin/q1screencast (src/q1screencast; same)
 set -e
 
+# 2026-12-12: logind removed /run/user/1000 between the splash session and
+# SteamVR, losing the Pulse socket and Monado link. Keep the UI user's manager
+# alive across that gap. The image builder has no running logind in its chroot.
+mkdir -p /var/lib/systemd/linger
+touch /var/lib/systemd/linger/steamos
+
 # --- Steam launcher -------------------------------------------------------------------------------
 cat > /usr/local/bin/steam-q1 <<'EOF'
 #!/bin/bash
