@@ -124,6 +124,7 @@ sh holo-frame-perf.sh install
 sh holo-pairing.sh install
 sh holo-hands.sh install
 sh holo-qam.sh install
+sh holo-native-services.sh install
 sh holo-bluetooth.sh install
 sh holo-desktop.sh install
 sh holo-flatpak-gpu.sh install

@@ -34,6 +34,19 @@ is in the **Advanced view**, in three groups:
   (user, 2026-11-17: on the Quest 1 the headset is best left in its performance profile). The daemon tells systemd it
   is ready once its name is on the bus (Type=notify) and steam.service is ordered after it.
 
+### 2026-12-12 — Rust manager
+
+The optional src/manager daemon replaces Python and PyGObject with zbus.
+Build with Cargo in the native build or supply an absolute Q1_MANAGER_BIN
+cross-build. The session bus exposes the same five properties at all three
+ObjectManager roots. The profile slider stays hidden. On the Quest, two tests
+exercised clock transitions and D-Bus setters on temporary files in a private
+session. Live reads returned auto and 710 MHz before and after switching.
+Main process PSS fell from 14,408 to 1,324 KiB. No live clock writes or worn
+menu checks were performed. To revert, run
+`sh device/holo-native-services.sh fallback manager` and restart
+q1-steamos-manager under the shared restart lock.
+
 ## The Performance tab itself: a gamescope spoof
 
 - [H] In VR the quick menu shows its Performance tab only when the web UI's `IN_GAMESCOPE` is true (steamui.js:
