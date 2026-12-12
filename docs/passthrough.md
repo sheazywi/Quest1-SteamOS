@@ -688,6 +688,31 @@ Headset check pending. Run the same harness on the Quest, then compare provider 
 frame cadence and late commits on the same scene with room view during a stream. Check the inside
 edge of each eye during turns. The PC measurement covers only this loop.
 
+## Skip zero-weight camera reads (2026-12-12)
+
+In DynRun the top share has a factor of one minus the bottom weight. If the minimum
+bottom weight is exactly one across the cell row, the output is the bottom sample
+and the denominator is one. Skip the top gathers and division in this case. Check
+all eight lanes in the overlap and all four distinct samples in the far region.
+
+Native Quest 1, GCC -O2, CPU 5, generated inputs only. First, the preceding far cache
+change against 43f31df reduced the median of three run medians from 671 to 519 us.
+Then, against 8c58d82, the zero-weight shortcut gave the following results. Run the
+generated test in tools/headset-dev/ptfar-test.py with no argument, band and edge.
+
+| 56 x 480 synthetic region | Before (us) | After (us) |
+| --- | ---: | ---: |
+| Far | 523 | 376 |
+| Full-resolution overlap | 2277 | 1905 |
+| Far with bottom weights forced below one | 488 | 490 |
+
+All 3,563,520 comparisons and the gain totals matched. A repeat with the combined
+test executable gave 521 to 377, 2258 to 1899 and 489 to 496 us respectively.
+The last case measures the extra weight check when no work can be skipped. Actual
+coverage depends on calibration and scene depth. The rebuilt provider started and
+the running executable matched the build. The sensors HAL reported zero cameras,
+so live frame timing, camera coverage and perceived quality remain unmeasured.
+
 ## The camera test (2026-11-17)
 
 SteamVR's dashboard (Settings > Camera > camera test) calls only the public `IVRTrackedCamera_006` from vrwebhelper:

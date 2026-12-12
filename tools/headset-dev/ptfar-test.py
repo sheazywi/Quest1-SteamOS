@@ -1,9 +1,10 @@
 """Emit a standalone ARM64 C++ test comparing the working tree with an older ptprovider.cpp.
 
-git show 43f31df:src/camtap/ptprovider.cpp > /tmp/before.cpp
+git show 8c58d82:src/camtap/ptprovider.cpp > /tmp/before.cpp
 python3 tools/headset-dev/ptfar-test.py /tmp/before.cpp > /tmp/ptfar.cpp
 g++ -O2 -std=c++17 /tmp/ptfar.cpp -o /tmp/ptfar && timeout 60 /tmp/ptfar
 Uses generated data only. Run on native ARM64 for meaningful timings.
+Pass band to time the full-resolution overlap or edge to force both cameras in the far test.
 """
 from pathlib import Path
 import sys
@@ -61,8 +62,11 @@ void render(const uint8_t *b, const uint8_t *t, int tg, int gain, const float *l
 }
 """)
 print(r"""
-int main()
+int main(int argc, char **argv)
 {
+    bool bandTest = argc == 2 && !strcmp(argv[1], "band");
+    bool edgeTest = argc == 2 && !strcmp(argv[1], "edge");
+    if (argc > 1 && !bandTest && !edgeTest) return 2;
     std::vector<uint8_t> b(kW*kH), t(kW*kH);
     std::vector<uint32_t> a(kW*kH), z(kW*kH);
     std::vector<float> lat(old::kLatW * old::kLatH * 4);
@@ -100,6 +104,9 @@ int main()
         }
     }
     printf("%zu synthetic pixels matched\n", compared);
+    if (edgeTest)
+        for (size_t j = 0; j < lat.size(); j += 4) lat[j] = 16 + (j/4 % 16);
+    double sums[2][3] = {};
     std::vector<double> times[2];
     for (int round = 0; round < 101; ++round) {
         for (int pass = 0; pass < 2; ++pass) {
@@ -107,14 +114,14 @@ int main()
             auto start = std::chrono::steady_clock::now();
             for (int rep = 0; rep < 8; rep++)
                 (i ? current::render : old::render)(b.data(), t.data(), 300, 278, lat.data(),
-                    lut, (i ? z : a).data(), 56, 64, nullptr);
+                    lut, (i ? z : a).data(), 56, 64, bandTest ? sums[i] : nullptr);
             auto elapsed = std::chrono::steady_clock::now() - start;
             if (round) times[i].push_back(std::chrono::duration<double, std::micro>(elapsed).count() / 8);
         }
     }
-    if (a != z) return 1;
+    if (a != z || !std::equal(sums[0], sums[0]+3, sums[1])) return 1;
     for (auto &v : times) std::sort(v.begin(), v.end());
-    printf("Far only, median us: old %.2f, current %.2f\n",
+    printf("%s, median us: old %.2f, current %.2f\n", bandTest ? "Band" : edgeTest ? "Edge" : "Far",
            (times[0][49]+times[0][50])/2, (times[1][49]+times[1][50])/2);
 }
 """)

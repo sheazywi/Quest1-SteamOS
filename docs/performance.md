@@ -1403,4 +1403,11 @@ and one under pressure. The actual trim calls took 14-29 ms on the host.
 On the headset compare the same Steam UI open/close sequence across builds three
 times. Check renderer PSS, MemAvailable, major faults and q1-memtrim timings before
 and after closing the page. Check dropped frames during a stream and idle CPU cost
-before drawing conclusions about headset performance. No hardware run yet.
+before drawing conclusions about headset performance.
+
+Native Quest 1 test (2026-12-12). The generated workload reclaimed 64 MiB twice
+in both modes, from 104 to 40 MiB, with the second release taking 7.4 ms. Pressure
+and elapsed seconds were simulated. After a Steam-only restart, nine web helpers
+mapped the new library and four trimmer threads were present. The decoder packet
+cache test also passed on-device with memfds. Both updated libraries were mapped
+by Steam. Live UI and ION savings have yet to be measured under the same workload.

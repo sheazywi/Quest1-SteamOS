@@ -745,7 +745,14 @@ static __attribute__((noinline)) void DynRun(const DynTables &t, bool band, size
 			const float fy = (float)(y - ly * kLat) * (1.0f / kLat);
 			const float *c00 = df->lat + (ly * kLatW + lx) * 4, *c01 = c00 + 4, *c10 = c00 + kLatW * 4, *c11 = c10 + 4;
 			float32x4_t v[2][2], w[2][2]; // camera, lanes 0-3 / 4-7
+			bool bottomOnly = false;
 			for (int k = 0; k < 2; k++) {
+				// The top share contains (1 - w0). Skip its gathers and the divide only
+				// when every sampled lane is fully covered by the bottom camera.
+				if (k == 1 && vminvq_f32(far ? w[0][0] : vminq_f32(w[0][0], w[0][1])) == 1.0f) {
+					bottomOnly = true;
+					break;
+				}
 				const uint8_t *img = k ? df->top : df->bottom;
 				if (!img || c00[2 * k] < -1e5f || c01[2 * k] < -1e5f || c10[2 * k] < -1e5f || c11[2 * k] < -1e5f) {
 					v[k][0] = v[k][1] = w[k][0] = w[k][1] = vdupq_n_f32(0);
@@ -767,6 +774,11 @@ static __attribute__((noinline)) void DynRun(const DynTables &t, bool band, size
 			}
 			// Far samples represent pairs. Blend the four distinct values before expanding them.
 			for (int h = 0; h < (far ? 1 : 2); h++) {
+				if (bottomOnly) {
+					vst1q_f32(oth + 4 * h, v[0][h]);
+					vst1q_f32(any + 4 * h, w[0][h]);
+					continue;
+				}
 				// the top camera's share where both see: w1 (1 - w0) / (w1 (1 - w0) + w0), as the own composite blends
 				const float32x4_t vt = vminq_f32(vmulq_n_f32(v[1][h], gTop), vdupq_n_f32(255));
 				const float32x4_t a = vmulq_f32(w[1][h], vsubq_f32(vdupq_n_f32(1), w[0][h])), den = vaddq_f32(a, w[0][h]);

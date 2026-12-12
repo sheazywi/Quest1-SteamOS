@@ -582,4 +582,16 @@ This does not restart the sensors HAL or change the ownership of SyncBoss.
 
 The Linux host tests in `src/q1track/q1head_test.c` and `q1room_test.c` passed with synthetic data.
 On hardware compare valid sample counts and position tracking before and after standby, worn
-and unworn separately. The previous sensors HAL abort still needs a hardware diagnosis.
+and unworn separately.
+
+### Sensors HAL abort with zero cameras (2026-12-12)
+
+The HAL exited with SIGABRT about 19 seconds after boot. The tracking bridge kept
+publishing at about 500 Hz with head validity and status both zero. An active
+trackingservice or a changing sequence number alone cannot establish tracking.
+With Meta mode selected and no other SyncBoss owner, a single locked tracking
+restart reproduced QCameraDriver's "unsupported camera config (0 cams)".
+The media node, CSID, CSIPHY and VFE nodes were present. SyncBoss woke and shut
+down again after the abort. The log does not determine why enumeration failed.
+Keep automatic sensor retries off. Check camera enumeration on a cold start before
+measuring head or hand tracking and room view.
