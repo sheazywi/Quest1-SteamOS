@@ -100,6 +100,12 @@ q1-steamui-patch restart to revert.
 
 ## Performance overlay
 
+2026-12-12. The hidden HUD now waits for a config change before connecting
+to OpenVR. Once connected it also waits while hidden. A parent-directory
+watch catches Steam replacing the file. An on-device fixture woke on rename,
+in-place write and deletion. With no_display, PSS fell from 1,772 to 927 KiB
+and main-thread CPU time from 2.05 ms to zero in five seconds. No worn checks.
+
 - [H] The Non-VR overlay level makes Steam (`systemperfmanager_linux.cpp`) write `<Steam>/config/mangohud.conf`
   (`preset=<level>` when `STEAM_MANGOAPP_PRESETS_SUPPORTED` is set) and run `mangohudctl`; mangoapp is a gamescope
   client (`--mangoapp` in the Frame's `gamescope-session`). It only works when the client's environment has

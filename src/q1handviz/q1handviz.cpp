@@ -36,6 +36,7 @@
 #include <vector>
 
 #include <openvr.h>
+#include "../overlay_wait.h"
 
 #include "../q1track/q1hands_shm.h"
 #include "../steamvr-quest1/handviz_shm.h"
@@ -677,6 +678,16 @@ int main()
 	// starts it again. Connected first, this tool created its overlays before the keep-alive vrcmd and became the client
 	// that starts vrcompositor, whose thread in vrserver then spins (docs/performance.md, 2026-11-20).
 	sleep(10);
+	const char *mode = "/tmp/quest1-hands-mode";
+	OverlayWait(mode).until([mode]() {
+		FILE *f = fopen(mode, "r");
+		if (!f)
+			return true;
+		char value[24] = {};
+		bool disabled = fgets(value, sizeof(value), f) && !strcmp(value, "off\n");
+		fclose(f);
+		return !disabled;
+	});
 	EVRInitError err = VRInitError_None;
 	VR_Init(&err, VRApplication_Background);
 	if (err != VRInitError_None) {
@@ -732,7 +743,9 @@ int main()
 				continue;
 		}
 		const double now = Now();
-		if (now - ctrlsAsked > 0.2) {
+		const bool fresh = now - m->updateNs * 1e-9 < 0.5 && m->magic == Q1HANDVIZ_MAGIC;
+		idle = !fresh || (!m->hand[0].tracked && !m->hand[1].tracked);
+		if (!idle && now - ctrlsAsked > 0.2) {
 			ctrlsAsked = now;
 			// SteamVR draws the controllers in its own home (Aurora: vrcompositor's environment, no scene application)
 			// and over an application while its dashboard is up; an application draws its own (user, 2026-12-04: the
@@ -745,8 +758,6 @@ int main()
 				        d ? "shown" : "hidden (the button only)");
 			drawingCtrls = d;
 		}
-		const bool fresh = now - m->updateNs * 1e-9 < 0.5 && m->magic == Q1HANDVIZ_MAGIC;
-		idle = !fresh || (!m->hand[0].tracked && !m->hand[1].tracked);
 		TrackedDevicePose_t poses[k_unMaxTrackedDeviceCount];
 		bool havePoses = false;
 		for (int h = 0; h < 2; h++) {

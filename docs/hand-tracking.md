@@ -365,7 +365,14 @@ hands; with hands-fake.py's fixed fake head and a moving real head it is not mea
 **Dark hands.** Hand: dark grey (0.05) and translucent (0.55), a lighter grey rim; button: a dark translucent disc
 (0.45) with a white mark, blue while pressed.
 
-**Shown as SteamVR shows controllers.** q1handviz asks `IVRSystem::IsSteamVRDrawingControllers()` (5 times a second):
+2026-12-12. With hand tracking explicitly off at startup, q1handviz now
+waits for a mode change before initializing OpenVR, Vulkan and the meshes.
+Controller mode still preloads the renderer for automatic hand switching.
+With hands off, PSS fell from 5,391 to 701 KiB and main-thread CPU time
+from 31.36 ms to zero in five seconds on Quest. Mode changes were tested
+with a synthetic file. A worn switch remains untested.
+
+**Shown as SteamVR shows controllers.** While hands are tracked, q1handviz asks `IVRSystem::IsSteamVRDrawingControllers()` (5 times a second):
 when SteamVR draws controllers (its dashboard, its home with no scene application) the hands are drawn; otherwise
 only the floating button, while the palm faces the user (the vertex shader puts the hand off the picture; the picture
 is fitted to the button only). Logged on each change; seen on the headset: "does not draw" while vrlink.client ran,
