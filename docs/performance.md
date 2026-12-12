@@ -1369,3 +1369,38 @@ reapplied off at 61 and switched on at 91. A burst at 92 held it off to 152. On 
 verify with `iw dev wlan0 get power_save` during a stream and after disconnect. For a battery
 comparison use the same unplugged standby interval, charge range, Wi-Fi and room temperature
 before and after. Compare charge consumed per hour and check for lost tracking on wake.
+
+## 2026-12-12: reclaim renderer memory after a page closes
+
+The renderer trimmer only checked for 32 MiB of resident growth since its last trim.
+A page could free a large heap allocation after that trim and leave RSS unchanged.
+The worker now checks for 32 MiB of additional free arena space too. Both baselines
+are refreshed after a trim. An atomic claim prevents two renderer threads from
+starting separate workers after a fork.
+
+The ordinary interval stays 15 seconds. The worker samples the first 512 bytes of
+/proc/meminfo once a second. Falling below 200 MiB available advances one heap
+check, with rearming at 232 MiB. The same heap thresholds apply. The existing
+memory guard and its thresholds are unchanged. A readable MemAvailable field is
+optional. This adds a once-per-second wakeup to each renderer with a trim thread.
+
+Linux host test, from src/memtrim:
+
+```sh
+gcc -std=gnu11 -O2 -Wall -Wextra -o /tmp/q1-trim-test quest1_memtrim_test.c -ldl -pthread
+/tmp/q1-trim-test
+/tmp/q1-trim-test pressure
+```
+
+The initial reproducer pinned a 1 MiB allocation and freed a 64 MiB page allocation
+after the startup trim. The old code stayed at 66 MiB resident and the fix reached
+2 MiB. The extended test keeps 40 MiB live. RSS went from 105 to 41 MiB twice,
+including reuse of the trimmed blocks. All touched live pages kept their values.
+Neither an unchanged interval nor an 8 MiB allocation triggered another trim.
+With simulated time and memory readings, the first release took 15 ticks normally
+and one under pressure. The actual trim calls took 14-29 ms on the host.
+
+On the headset compare the same Steam UI open/close sequence across builds three
+times. Check renderer PSS, MemAvailable, major faults and q1-memtrim timings before
+and after closing the page. Check dropped frames during a stream and idle CPU cost
+before drawing conclusions about headset performance. No hardware run yet.
