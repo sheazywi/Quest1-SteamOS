@@ -215,6 +215,7 @@ enum Comp
 {
 	C_SYSTEM_CLICK,
 	C_SYSTEM_TOUCH,
+	C_MENU_CLICK,
 	C_PRIMARY_CLICK, // a (right), x (left)
 	C_PRIMARY_TOUCH,
 	C_SECONDARY_CLICK, // b (right), y (left)
@@ -334,6 +335,8 @@ public:
 		char path[64];
 		in->CreateBooleanComponent(container, "/input/system/click", &comp[C_SYSTEM_CLICK]);
 		in->CreateBooleanComponent(container, "/input/system/touch", &comp[C_SYSTEM_TOUCH]);
+		if (left)
+			in->CreateBooleanComponent(container, "/input/menu/click", &comp[C_MENU_CLICK]);
 		snprintf(path, sizeof(path), "/input/%s/click", ab);
 		in->CreateBooleanComponent(container, path, &comp[C_PRIMARY_CLICK]);
 		snprintf(path, sizeof(path), "/input/%s/touch", ab);
@@ -412,6 +415,8 @@ public:
 	{
 		if (forced[c])
 			v = forcedValue[c];
+		if (left && c == C_SYSTEM_CLICK)
+			Set(C_MENU_CLICK, v);
 		if (!activated || last[c] == v)
 			return;
 		last[c] = v;

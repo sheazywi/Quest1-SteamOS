@@ -30,7 +30,10 @@ assert legacy["options"]["mirror_actions"] is False
 sources = legacy["bindings"]["/actions/legacy"]["sources"]
 menu = {s["path"] for s in sources if s["inputs"].get("click", {}).get("output")
         == "/actions/legacy/in/left_applicationmenu_press"}
-assert menu == {"/user/hand/left/input/system", "/user/hand/left/input/y"}
+assert menu == {"/user/hand/left/input/menu", "/user/hand/left/input/y"}
+profile = json.loads((inputs / "quest1_touch_profile.json").read_text())["input_source"]
+assert profile["/input/menu"]["side"] == "left"
+assert profile["/input/system"]["side"] == "right"
 if len(sys.argv) == 1:
     shim = (root / "src/v4l2shim/quest1_vrlink.c").read_text()
     assert '"/user/hand/left/input/dpad_left/click", "/user/hand/left/input/system/click"' in shim

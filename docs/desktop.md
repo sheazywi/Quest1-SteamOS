@@ -1,5 +1,15 @@
 # Desktop mode
 
+## 2026-12-12 — Touch bindings for local games
+
+SteamVR selected its stock Oculus binding even with the Quest input profile.
+At startup and on application list changes, q1apps selects the Quest legacy
+binding for registered applications with an unset or stock Oculus legacy URL.
+It skips system entries, templates, dashboard overlays and the Link client.
+It leaves custom URLs and modern action bindings alone. A temporary ARM64
+manifest on the headset picked up the Quest URL within four seconds and kept
+a custom URL in a second trial. See [controller tests](controllers-native.md).
+
 ## 2026-12-12 — Optional Quest Dashboard
 
 The GPUI app in src/dashboard runs on demand on Steam's X display. Build

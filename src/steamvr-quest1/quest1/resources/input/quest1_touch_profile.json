@@ -8,8 +8,15 @@
 	"input_bindingui_mode": "controller_handed",
 	"should_show_binding_errors": false,
 	"input_source": {
+		"/input/menu": {
+			"type": "button",
+			"side": "left",
+			"click": true,
+			"order": 0
+		},
 		"/input/system": {
 			"type": "button",
+			"side": "right",
 			"click": true,
 			"touch": false,
 			"order": 0

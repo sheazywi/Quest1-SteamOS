@@ -903,6 +903,35 @@ static void close_app(XID client, App &a)
 	a.close_at = now_s() + 5;
 }
 
+static void select_legacy_touch()
+{
+	auto apps = VRApplications();
+	auto settings = VRSettings();
+	const char *binding = "/opt/quest1-steamvr/quest1/resources/input/quest1_touch_legacy_bindings.json";
+	if (!apps || !settings || access(binding, R_OK) != 0)
+		return;
+	const std::string url = std::string("file://") + binding;
+	const char *key = "oculus_touch_250820_CurrentURL_legacy";
+	const uint32_t count = apps->GetApplicationCount();
+	for (uint32_t i = 0; i < count; ++i) {
+		char app[k_unMaxApplicationKeyLength] = {};
+		if (apps->GetApplicationKeyByIndex(i, app, sizeof(app)) != VRApplicationError_None ||
+		    !app[0] || !strcmp(app, "vrlink.client") || !strncmp(app, "openvr.", 7) ||
+		    !strncmp(app, "system.", 7) || !strncmp(app, "steamvr.", 8) ||
+		    apps->GetApplicationPropertyBool(app, VRApplicationProperty_IsDashboardOverlay_Bool) ||
+		    apps->GetApplicationPropertyBool(app, VRApplicationProperty_IsTemplate_Bool) ||
+		    apps->GetApplicationPropertyBool(app, VRApplicationProperty_IsInternal_Bool))
+			continue;
+		char current[4096] = {};
+		EVRSettingsError error = VRSettingsError_None;
+		settings->GetString(app, key, current, sizeof(current), &error);
+		if (error != VRSettingsError_None && error != VRSettingsError_UnsetSettingHasNoDefault)
+			continue;
+		if (!current[0] || strstr(current, "/drivers/oculus/resources/input/legacy_bindings_touch.json"))
+			settings->SetString(app, key, url.c_str());
+	}
+}
+
 int main()
 {
 	g_prog = "q1apps";
@@ -948,6 +977,7 @@ int main()
 		fprintf(stderr, "q1apps: VR_Init: %s\n", VR_GetVRInitErrorAsEnglishDescription(verr));
 		return 1;
 	}
+	select_legacy_touch();
 
 	// the cover: the streamed screen shows it, not the apps; input goes through it to them
 	XSetWindowAttributes sa{};
@@ -1134,7 +1164,9 @@ int main()
 
 		VREvent_t ev;
 		while (VRSystem()->PollNextEvent(&ev, sizeof(ev)))
-			if (ev.eventType == VREvent_Quit) {
+			if (ev.eventType == VREvent_ApplicationListUpdated)
+				select_legacy_touch();
+			else if (ev.eventType == VREvent_Quit) {
 				VRSystem()->AcknowledgeQuit_Exiting();
 				VR_Shutdown();
 				return 1;

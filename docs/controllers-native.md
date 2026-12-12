@@ -303,8 +303,15 @@ Run `python tools/headset-dev/check-touch-bindings.py` to check both routes.
 After reloading SteamVR and Steam on Quest, simulated left presses left the
 dashboard open when open and closed when closed. Right presses closed and
 reopened it with both simulated controllers kept connected. Some shorter
-connection trials missed the toggle. The background probe did not observe
-the legacy game bit. A physical long press and an actual game still need testing.
+connection trials missed the toggle.
+
+An OpenVR scene using GetControllerState received Y alone with SteamVR's
+stock Touch binding. The driver now also exposes left Menu as
+`/input/menu/click`. With the Quest legacy binding selected, the scene
+received ApplicationMenu (mask 0x2) for both Menu and Y in 11 and 12 samples
+respectively. Menu kept the dashboard closed. A separate registration test
+verified automatic selection by q1apps and preservation of a custom URL.
+Physical presses, recentering and a streamed PC game still need testing.
 
 ### The Oculus and Menu buttons while the controller moves (2026-11-16)
 
