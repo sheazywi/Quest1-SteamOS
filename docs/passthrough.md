@@ -670,6 +670,24 @@ Also measured that day, not levers (no image change allowed, user: the experienc
 vrcompositor's passes: its `KEYED` composite took the key per colour channel. Fixed in the shader (docs/streaming.md,
 "The keyed picture's cost, with a real stream"): vrcompositor 46-52 -> 69-72 fps with the room view on during a stream.
 
+## Reusing the far nose-side pixels (2026-12-12)
+
+The far edge already samples alternate pixels. DynRun used to duplicate the four samples into eight
+lanes before blending, then repeat the colour lookup on the next row. It now blends four lanes and
+caches the finished pixel pairs for the same two rows within one eye and frame. A split cell can use
+the cache again on the same row. The cache replaces the float array at the same size. The overlap
+still uses all eight samples.
+
+Compared with 43f31df using `tools/headset-dev/ptfar-test.py` on generated inputs. All 3,563,520
+pixels across both paths and the overlap gain sums and counts matched under ARM64 QEMU and on
+x86-64 with SIMDe. For the far path alone (56 x 480 pixels, alternating order, 100 timed batches of
+eight), the median of seven PC run medians fell from 228.54 to 201.71 microseconds with GCC -O2
+-march=native. All seven improved, though one differed by less than a microsecond.
+
+Headset check pending. Run the same harness on the Quest, then compare provider CPU time, camera
+frame cadence and late commits on the same scene with room view during a stream. Check the inside
+edge of each eye during turns. The PC measurement covers only this loop.
+
 ## The camera test (2026-11-17)
 
 SteamVR's dashboard (Settings > Camera > camera test) calls only the public `IVRTrackedCamera_006` from vrwebhelper:

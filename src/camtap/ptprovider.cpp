@@ -669,12 +669,21 @@ struct DynFrame
 	int n = 0;
 	//! Run::Far (the own cameras do not see it: the far nose side, on the panels only while the head turns) is made at
 	//! half resolution: every other pixel of every other row; a cell row's values are kept for the row below
-	float farVal[kW];
+	uint32_t farPixel[kW];
 	int farRow[kW / kLat];
 	DynFrame()
 	{
 		for (int &r : farRow)
 			r = -2;
+	}
+
+	void CopyFar(uint32_t *out, int x, size_t len) const
+	{
+		// Let the compiler inline the common whole-cell copy. Runs can split at a 64-pixel boundary.
+		if (len == kLat)
+			memcpy(out, farPixel + x, kLat * sizeof(*out));
+		else
+			memcpy(out, farPixel + x, len * sizeof(*out));
 	}
 };
 
@@ -726,9 +735,8 @@ static __attribute__((noinline)) void DynRun(const DynTables &t, bool band, size
 		const size_t len = std::min<size_t>(cnt - j, (size_t)(x0 + kLat - x)); // this run inside the cell row
 		alignas(16) float oth[8], any[8];
 		const bool far = !band && other;
-		if (far && (y & 1) && df->farRow[x0 / kLat] == y - 1) { // the row above made these
-			for (size_t m = 0; m < len; m++)
-				o[j + m] = GrayPixel(toSrgb[std::min(255, (int)(df->farVal[x + m] + 0.5f))]);
+		if (far && df->farRow[x0 / kLat] == (y & ~1)) {
+			df->CopyFar(o + j, x, len);
 			j += len;
 			continue;
 		}
@@ -752,14 +760,13 @@ static __attribute__((noinline)) void DynRun(const DynTables &t, bool band, size
 				if (far) { // pixels 0, 2, 4, 6, each standing for its pair
 					const float32x4_t ev = vaddq_f32(lane0, lane0);
 					Sample4(img, vmlaq_n_f32(vdupq_n_f32(l[0]), ev, s[0]), vmlaq_n_f32(vdupq_n_f32(l[1]), ev, s[1]), v[k][0], w[k][0]);
-					v[k][1] = vzip2q_f32(v[k][0], v[k][0]), w[k][1] = vzip2q_f32(w[k][0], w[k][0]);
-					v[k][0] = vzip1q_f32(v[k][0], v[k][0]), w[k][0] = vzip1q_f32(w[k][0], w[k][0]);
 					continue;
 				}
 				Sample4(img, vmlaq_n_f32(vdupq_n_f32(l[0]), lane0, s[0]), vmlaq_n_f32(vdupq_n_f32(l[1]), lane0, s[1]), v[k][0], w[k][0]);
 				Sample4(img, vmlaq_n_f32(vdupq_n_f32(l[0]), lane1, s[0]), vmlaq_n_f32(vdupq_n_f32(l[1]), lane1, s[1]), v[k][1], w[k][1]);
 			}
-			for (int h = 0; h < 2; h++) {
+			// Far samples represent pairs. Blend the four distinct values before expanding them.
+			for (int h = 0; h < (far ? 1 : 2); h++) {
 				// the top camera's share where both see: w1 (1 - w0) / (w1 (1 - w0) + w0), as the own composite blends
 				const float32x4_t vt = vminq_f32(vmulq_n_f32(v[1][h], gTop), vdupq_n_f32(255));
 				const float32x4_t a = vmulq_f32(w[1][h], vsubq_f32(vdupq_n_f32(1), w[0][h])), den = vaddq_f32(a, w[0][h]);
@@ -768,11 +775,14 @@ static __attribute__((noinline)) void DynRun(const DynTables &t, bool band, size
 				vst1q_f32(any + 4 * h, den);
 			}
 			if (far) {
-				for (int m = 0; m < kLat; m++)
-					df->farVal[x0 + m] = any[m] > 0 ? std::min(255.0f, oth[m] * gain) : 0.0f;
-				df->farRow[x0 / kLat] = y;
-				for (size_t m = 0; m < len; m++)
-					o[j + m] = GrayPixel(toSrgb[std::min(255, (int)(df->farVal[x + m] + 0.5f))]);
+				for (int m = 0; m < kLat / 2; m++) {
+					float val = any[m] > 0 ? std::min(255.0f, oth[m] * gain) : 0.0f;
+					uint32_t pixel = GrayPixel(toSrgb[(int)(val + 0.5f)]);
+					df->farPixel[x0 + 2 * m] = df->farPixel[x0 + 2 * m + 1] = pixel;
+				}
+				// Raster order lets an odd row fill a missing cell for the rest of that row too.
+				df->farRow[x0 / kLat] = y & ~1;
+				df->CopyFar(o + j, x, len);
 				j += len;
 				continue;
 			}
