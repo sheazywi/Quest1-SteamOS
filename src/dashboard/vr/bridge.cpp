@@ -57,7 +57,16 @@ extern "C" bool show(uint32_t w, uint32_t h)
 }
 
 extern "C" bool visible() { return VROverlay()->IsOverlayVisible(panel); }
-extern "C" void detach_panel() { VROverlay()->ClearOverlayTexture(panel); }
+static bool closed;
+extern "C" void detach_panel()
+{
+    auto ov = VROverlay();
+    ov->ClearOverlayTexture(panel);
+    ov->DestroyOverlay(panel);
+    ov->DestroyOverlay(icon);
+    VR_Shutdown();
+    closed = true;
+}
 
 extern "C" int next_event(float *x, float *y)
 {
@@ -93,9 +102,8 @@ int main()
         rc = 0;
     } else if (result == VROverlayError_None) {
         rc = panel_run();
-        ov->DestroyOverlay(panel);
-        ov->DestroyOverlay(icon);
+        if (!closed) detach_panel();
     }
-    VR_Shutdown();
+    if (!closed) VR_Shutdown();
     return rc;
 }

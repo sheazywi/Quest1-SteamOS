@@ -31,6 +31,14 @@ because SteamVR still considered the panel visible. The installed build
 also checks the display-off flag. The pilot predates the library and art
 cache. It is not a measurement of the final app or of worn performance.
 
+The first full build exited with SIGSEGV while closing the panel. Shutting
+down OpenVR while its Vulkan device is still alive fixed both repeat tests
+on the Quest. The installed launcher exited cleanly after the idle timeout
+and used 16,213 KiB PSS at five seconds with the displays off. A separate
+offscreen test drew Home, Library, PC games, Controls and Search, loaded
+five sampled covers and read 64 cached news entries. Worn visual stability
+and controller aiming still need a human check.
+
 ## 2026-12-12 — Touch bindings for local games
 
 SteamVR selected its stock Oculus binding even with the Quest input profile.
