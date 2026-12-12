@@ -572,18 +572,26 @@ static void ion_free(struct ionbuf *b)
 static struct ionbuf out_cache[MAXBUF + 1];
 static pthread_mutex_t out_cache_mu = PTHREAD_MUTEX_INITIALIZER;
 
-static int out_alloc(struct q1dec *e, size_t len, struct ionbuf *b)
+// Claim one queue under one lock. A smaller queue or a different packet size used to leave
+// the old buffers pinned alongside the new ones. Release those before asking ION for more.
+static uint32_t out_take(struct q1dec *e, uint32_t count)
 {
-	bool got = false;
+	struct ionbuf cached[MAXBUF + 1];
 	pthread_mutex_lock(&out_cache_mu);
-	for (uint32_t i = 0; i <= MAXBUF && !got; i++)
-		if (out_cache[i].size == AL(len, PAGE)) {
-			*b = out_cache[i];
-			memset(&out_cache[i], 0, sizeof(out_cache[i]));
-			got = true;
-		}
+	memcpy(cached, out_cache, sizeof(cached));
+	memset(out_cache, 0, sizeof(out_cache));
 	pthread_mutex_unlock(&out_cache_mu);
-	return got ? 0 : ion_alloc(e, len, b);
+
+	uint32_t taken = 0;
+	for (uint32_t i = 0; i <= MAXBUF; i++) {
+		if (!cached[i].size)
+			continue;
+		if (taken < count && cached[i].size == e->in_size)
+			e->b[OUT][taken++] = cached[i];
+		else
+			ion_free(&cached[i]);
+	}
+	return taken;
 }
 
 static void out_keep(struct q1dec *e)
@@ -1731,8 +1739,9 @@ static int reqbufs(struct q1dec *e, struct v4l2_requestbuffers *rb)
 		for (uint32_t i = 0; i < MAXBUF; i++)
 			e->cap_cfd[i] = -1;
 	}
-	for (uint32_t i = 0; i < n; i++)
-		if ((q == OUT && out_alloc(e, e->in_size, &e->b[q][i]) < 0) ||
+	uint32_t reused = q == OUT ? out_take(e, n) : 0;
+	for (uint32_t i = reused; i < n; i++)
+		if ((q == OUT && ion_alloc(e, e->in_size, &e->b[q][i]) < 0) ||
 		    (q == CAP && !dmabuf && ion_alloc(e, e->cap_size, &e->b[q][i]) < 0) ||
 		    (q == CAP && e->cap_planes > 1 && ion_alloc(e, e->extra_size, &e->x[i]) < 0)) {
 			logf_("ION buffer of %u bytes: %s", q == CAP ? e->cap_size : e->in_size, strerror(errno));

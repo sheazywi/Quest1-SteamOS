@@ -1829,6 +1829,25 @@ Room view, wear state and game workload were unknown. These counts alone cannot 
 5. Close SteamVR and use `-Restore` after each preset trial to recover the previous settings before the
    next trial. Reject a change if it increases stalls, harms room view or costs visible sharpness.
 
+### Decoder packet cache across queue changes (2026-12-12)
+
+The OUTPUT cache kept mismatched and excess packet buffers indefinitely in the process. The next
+queue now takes matching buffers in one lock acquisition, then releases unused mappings and fds
+outside the lock before allocating more. A same-size decoder reset still reuses the EOS carrier
+and all 16 packet buffers. CAPTURE and active queues are independent.
+
+A Linux test with memfds standing in for ION switched from 17 x 4 MiB packets to 1 MiB packets.
+The old cache (5149dd0) retained 71,303,168 bytes of mappings at the first allocation miss.
+The new cache retained zero. This measures mapped capacity, not resident RAM. A stream that
+keeps the same packet size and count has no expected memory saving from this change.
+`src/v4l2shim/test_packet_cache.c` also checks a mixed cache, shrinking, reuse, fd closure,
+unmapping and a separate live queue. Passed on Linux x86-64 with ASan and UBSan and under
+ARM64 QEMU. Both shim builds linked.
+
+On the headset, compare the shim's bitstream buffer sizes and counts across decoder resets
+in one process. Check available memory, dma-buf usage and first-frame delay at the same size
+and after a size change. A resolution change alone need not change the packet size.
+
 ## 3. PC overlays (desktop and windows in the headset)
 
 How the Frame does it: [H] Steam Link's own desktop streaming (the same `streaming_client` overlay, "Desktop mode", `--windowed`) and, during a VR link session,
