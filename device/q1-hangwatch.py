@@ -159,8 +159,6 @@ def top_rss(n=4):
 # staging 1.1 GB of a compatibility tool and a game's download, the headset went down within minutes and nothing
 # survived to say which process grew): every beat then, with the numbers that matter and the biggest processes.
 PRESSURE_MB = 500
-PRESSURE_BEAT = 5.0
-last_pressure = 0.0
 
 next_scan = time.monotonic() + INTERVAL
 prev, prev_t, prev_vm = threads(), time.monotonic(), vm()
@@ -195,8 +193,9 @@ while True:
             "load %s, available %d MB" % (" ".join(read("/proc/loadavg").split()[:3]), v.get("avail", 0)))
         prev_vm, last_beat = v, now
     m = meminfo()
-    if m.get("MemAvailable", 1 << 30) < PRESSURE_MB and now - last_pressure >= PRESSURE_BEAT:
-        last_pressure = now
+    # One check per scan. Comparing completion times to INTERVAL skipped every
+    # other sample when a scan finished even slightly sooner than its predecessor.
+    if m.get("MemAvailable", 1 << 30) < PRESSURE_MB:
         log("MEMORY avail %d MB free %d cached %d dirty %d writeback %d shmem %d swap used %d MB | %s" %
             (m.get("MemAvailable", 0), m.get("MemFree", 0), m.get("Cached", 0), m.get("Dirty", 0),
              m.get("Writeback", 0), m.get("Shmem", 0), m.get("SwapTotal", 0) - m.get("SwapFree", 0), top_rss()))

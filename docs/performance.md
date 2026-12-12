@@ -1428,3 +1428,24 @@ piece. Both returned a median 166 matching threads. The installed FIFO service's
 schedstat showed 14-15 runs per scan at about 60 ms total instead of one at about
 59 ms. Locked memory was 15,008 KiB against 14,996 before. This measures scheduling,
 not frame latency. Run python tools/test-hangwatch.py to check the selection logic.
+
+## Native watchdog (2026-12-12)
+
+The Rust watchdog in src/hangwatch and the Python fallback scan every five seconds.
+Report memory pressure on every scan below 500 MiB. An extra five-second test
+between completion times sometimes skipped a sample when scan duration varied.
+The native reader also checks thread start time before comparing reused IDs.
+
+On Quest 1 an optimized static ARM64 musl build passed three native tests.
+The first build stayed at normal priority. Using the Linux scheduler syscall
+restored FIFO 1, verified with sched_getscheduler and sched_getparam. In the
+same 30 seconds at FIFO 1, Python used 402.18 ms of CPU and locked 14,948 KiB.
+Rust used 271.28 ms and locked 708 KiB. The installed service locked 712 KiB
+and logged pressure at 543.79 and 548.79 seconds uptime. No freeze was induced.
+
+The native build uses Cargo when installed or accepts Q1_HANGWATCH_BIN as the
+absolute path to a cross-build. From src/hangwatch, set
+CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld and run
+`cargo build --locked --release --target aarch64-unknown-linux-musl`.
+The output is target/aarch64-unknown-linux-musl/release/q1-hangwatch.
+Without a native binary, holo-perf.sh uses the Python version.
