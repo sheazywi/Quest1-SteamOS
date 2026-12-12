@@ -810,3 +810,16 @@ The Linux host test `src/q1track/q1head_test.c` simulated a frozen timestamp, at
 replacement, an unknown version and removal. All passed. On the Quest check hand acquisition,
 pinch release and controller return after standby. Wrist drift while moving the fingers
 is still a separate worn test.
+
+## 2026-12-12: native bridge build and freshness check
+
+The headset recipe failed to link q1engines.so because the fallback lock generated
+an unresolved __aarch64_swp1_acq. Use -mno-outline-atomics for this library, as in
+tools/build-native.sh. The native build linked against the installed bionic runtime
+and the q1head_test freshness and inode replacement cases passed on the Quest.
+
+After a normal reboot both bridge executables matched the installed builds. Off-head,
+100 stable reads over two seconds all reported valid orientation. Median sample age
+was 17.4 ms and the maximum was 27.9 ms. The hand bridge published at 2 Hz. The
+selected engine remained the stock Quest 1 engine, so this did not exercise the v72
+fallback in a live session or verify hand gestures.

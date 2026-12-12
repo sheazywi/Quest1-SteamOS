@@ -599,3 +599,12 @@ jack events, EOF and mixer failure. No audio was captured or played. On hardware
 jacks at startup and after standby, then verify both reference links appear during microphone
 use and disappear at idle. Ask before playing sound. Deep suspend and the startup click remain
 unverified.
+
+## 2026-12-12: routing checks on the Quest
+
+The mock event suite passed on the headset. With the revised unit, audio setup
+finished at 18.55 seconds after boot and Steam started at 19.10 seconds. The
+jack listener selected the speaker route at startup. The updated echo gate
+started and neither reference remained connected at idle. These checks did
+not record or play a test signal, exercise physical jack changes or measure
+echo cancellation during a call.
