@@ -427,7 +427,6 @@ void State::UpdateHand(int h, double now, const XrPosef &headPose, bool headVali
 		gestureSystem = hd.pinchDown && hd.pinchKind == PK_SYSTEM ? 1.f : 0.f;
 		gestureTrigger = hd.pinchDown && hd.pinchKind == PK_TRIGGER ? 1.f : 0.f;
 	}
-	// each hand's own button (left Menu, right Oculus) is its "system": both are bound in our dashboard bindings
 	float system = std::max(bSystem, gestureSystem);
 	if (system > 0 && !hd.systemWasDown)
 		hd.systemIgnored = now < hd.movingUntil && IgnoreSystemWhileMoving(now);
