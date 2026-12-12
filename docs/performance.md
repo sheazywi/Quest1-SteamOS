@@ -1449,3 +1449,39 @@ CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld and run
 `cargo build --locked --release --target aarch64-unknown-linux-musl`.
 The output is target/aarch64-unknown-linux-musl/release/q1-hangwatch.
 Without a native binary, holo-perf.sh uses the Python version.
+
+## 2026-12-12 — Six small background services
+
+The battery and Wi-Fi loops spawned shell utilities. Four mostly idle input
+and audio listeners kept Python interpreters resident. One Rust executable
+now runs in six independent units, preserving privileges and restart policies.
+On the same Quest boot, two idle 20-second samples gave these results.
+
+| Main process | Old PSS KiB | Rust PSS KiB | Old CPU ms | Rust CPU ms |
+| --- | ---: | ---: | ---: | ---: |
+| quest1-battery | 749 | 95 | 16.69 | 4.72 |
+| q1-wifipower | 430 | 86 | 38.64 | 9.27 |
+| quest1-volkeys | 968 | 53 | 0 | 0 |
+| quest1-powerbutton | 1114 | 53 | 0 | 0 |
+| quest1-jack | 1000 | 72 | 0 | 0 |
+| quest1-aecgate | 3928 | 87 | 0 | 0 |
+| Total | 8189 | 446 | 55.33 | 13.99 |
+
+Repeat as root with `timeout 40 python tools/headset-dev/small-service-usage.py`
+on the idle headset. Sum Pss in smaps and take the schedstat runtime delta.
+Children such as pw-link and busctl are excluded. The older processes had
+15,268 KiB swapped out and the new ones had zero. Their ages differed, so
+compare swap again after prolonged use. No streaming or battery-life result
+can be inferred from these numbers.
+
+Build as for the watchdog above from `src/small-services` with Rust 1.88+
+and pass the absolute path of the resulting q1-small as Q1_SMALL_BIN to
+tools/build-native.sh, or build with Cargo in the ARM64 root. Without either
+the image keeps the scripts. Five ARM64 tests passed on the Quest. Each
+unit was switched individually and had zero restarts during observation.
+
+For rollback, run `sh device/holo-small.sh fallback wifi` from the checkout
+on the headset, then
+`sh /root/q1restart.sh perf "restore Wi-Fi helper" systemctl restart q1-wifipower`.
+Use `install` to reselect Rust. The modes in table order are battery, wifi,
+volume, power, jack and echo. Only the ExecStart drop-in changes.

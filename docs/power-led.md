@@ -94,3 +94,14 @@ button listener from 100 to zero. The LED daemon was essentially unchanged at
 40 and 39. These counts exclude children. The battery percentage and charging
 state matched sysfs and Wi-Fi stayed connected with power saving on. The listener
 held the input device open. No standby, discharge, speaker or battery-life test.
+
+## 2026-12-12 — Native power helpers
+
+The optional q1-small modes keep the five-second battery publication loop,
+half-second Wi-Fi samples and blocking power key listener. The Quest reported
+the expected battery percentage and AC state, Wi-Fi remained connected with
+idle power saving enabled and the power listener held one input device.
+Synthetic tests covered the shutdown estimate, stream activity and quiet
+period, wake suppression and short and long presses. Physical button actions,
+discharge and a live stream still need checking. See [performance](performance.md)
+for measurements and rollback.

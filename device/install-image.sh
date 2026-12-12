@@ -118,6 +118,7 @@ sh holo-passthrough.sh install
 sh holo-perf.sh
 sh holo-cpuset.sh
 sh holo-battery.sh install
+sh holo-small.sh install
 sh holo-chargesound.sh install
 sh holo-frame-perf.sh install
 sh holo-pairing.sh install

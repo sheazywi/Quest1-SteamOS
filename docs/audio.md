@@ -608,3 +608,13 @@ jack listener selected the speaker route at startup. The updated echo gate
 started and neither reference remained connected at idle. These checks did
 not record or play a test signal, exercise physical jack changes or measure
 echo cancellation during a call.
+
+## 2026-12-12 — Native input and echo listeners
+
+The optional q1-small volume and jack listeners block on input events. The
+echo listener watches pw-link and reconciles both reference channels after
+graph changes. On the Quest the volume listener held two input devices and
+the jack listener held one. Both echo references were disconnected at idle.
+Tests covered volume repeats, jack resync and partial stereo links. Physical
+controls and live audio remain untested. See [performance](performance.md)
+for measurements and per-unit rollback.

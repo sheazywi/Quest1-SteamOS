@@ -139,16 +139,22 @@ cc -std=gnu11 -O2 -fPIC -shared -fvisibility=hidden -Wall -Wextra -o $D/usr/loca
 # Ends the biggest app when memory runs out, before the headset freezes (device/holo-perf.sh)
 mkdir -p $D/usr/local/sbin
 cc -std=gnu11 -O2 -Wall -Wextra -o $D/usr/local/sbin/q1-memguard memguard/q1_memguard.c
-# Prefer the small native watchdog. Don't pull a Rust toolchain onto a space-limited
-# headset just for this build. A PC cross-build may be supplied by absolute path.
-if [ -n "${Q1_HANGWATCH_BIN:-}" ]; then
-	install -m 755 "$Q1_HANGWATCH_BIN" "$D/usr/local/sbin/q1-hangwatch-rs"
-elif command -v cargo >/dev/null; then
-	cargo build --locked --release --manifest-path hangwatch/Cargo.toml --target-dir "$W/hangwatch-target"
-	install -m 755 "$W/hangwatch-target/release/q1-hangwatch" "$D/usr/local/sbin/q1-hangwatch-rs"
-else
-	echo "No Cargo or Q1_HANGWATCH_BIN. The image will use the Python watchdog."
-fi
+# Don't pull a Rust toolchain onto a space-limited headset just for these builds.
+# PC cross-builds may be supplied by absolute path.
+rust_helper() {
+	local crate=$1 name=$2 dest=$3 binary=$4
+	if [ -z "$binary" ]; then
+		if ! command -v cargo >/dev/null; then
+			echo "No Cargo or prebuilt $name. Using the scripted fallback."
+			return 0
+		fi
+		cargo build --locked --release --manifest-path "$crate/Cargo.toml" --target-dir "$W/$crate-target"
+		binary="$W/$crate-target/release/$name"
+	fi
+	install -D -m 755 "$binary" "$D/usr/local/$dest"
+}
+rust_helper hangwatch q1-hangwatch sbin/q1-hangwatch-rs "${Q1_HANGWATCH_BIN:-}"
+rust_helper small-services q1-small bin/q1-small "${Q1_SMALL_BIN:-}"
 # The power LED and its effects (device/holo-battery.sh installs its unit)
 cc -std=gnu11 -O2 -Wall -Wextra -o $D/usr/local/sbin/q1-led q1led/q1led.c -lm
 # Remote Play's capture: the ScreenCast portal backend for Steam's X screen (device/holo-steam-session.sh installs
