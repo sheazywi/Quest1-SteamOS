@@ -1411,3 +1411,20 @@ and elapsed seconds were simulated. After a Steam-only restart, nine web helpers
 mapped the new library and four trimmer threads were present. The decoder packet
 cache test also passed on-device with memfds. Both updated libraries were mapped
 by Steam. Live UI and ION savings have yet to be measured under the same workload.
+
+## Shorter real-time watchdog bursts (2026-12-12)
+
+The five-second thread scan ran at FIFO priority in one burst of 58-60 ms on the
+idle Quest. Normal tasks on that CPU cannot run during it. Check elapsed time
+between stat reads and sleep for 50 microseconds after about 4 ms. Schedule the
+next scan from the start of the current one. No threads or pressure checks are
+skipped. The slice is a target, since individual directory operations can take longer.
+
+The first experiment (2 ms slices and 1 ms sleeps) raised median CPU time from
+52 to 122 ms per scan. With the shorter sleep and 4 ms target, twelve alternating
+pairs of scans on the Quest, timed with thread_time between sleeps at normal
+priority, gave 62.1 to 58.5 ms CPU per scan and 62.1 to 10.2 ms median longest
+piece. Both returned a median 166 matching threads. The installed FIFO service's
+schedstat showed 14-15 runs per scan at about 60 ms total instead of one at about
+59 ms. Locked memory was 15,008 KiB against 14,996 before. This measures scheduling,
+not frame latency. Run python tools/test-hangwatch.py to check the selection logic.

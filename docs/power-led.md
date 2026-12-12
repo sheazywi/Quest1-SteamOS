@@ -84,3 +84,13 @@ In WSL a simulated minute at 48% discharging with a constant estimate had 293 he
 and 29 after (cat, grep, awk, busctl, sleep and mv, counting simulated calls). All five final files
 matched byte for byte. These counts measure work, not energy. Run `python3 tools/test-power.py`
 for accelerated fixtures. Check both charge directions against sysfs and Steam on hardware.
+
+## Quest idle measurements (2026-12-12)
+
+The accelerated fixtures passed on the headset. In two ten-second charging-idle
+windows before and after installing the helpers, /proc/PID/schedstat runs for the
+battery publisher fell from 84 to 18, Wi-Fi power helper from 88 to 27, and power
+button listener from 100 to zero. The LED daemon was essentially unchanged at
+40 and 39. These counts exclude children. The battery percentage and charging
+state matched sysfs and Wi-Fi stayed connected with power saving on. The listener
+held the input device open. No standby, discharge, speaker or battery-life test.

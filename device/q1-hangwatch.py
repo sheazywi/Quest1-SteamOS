@@ -18,6 +18,7 @@ import ctypes, os, threading, time
 
 INTERVAL = 5.0
 HZ = os.sysconf("SC_CLK_TCK")
+SCAN_SLICE = 0.004
 
 libc = ctypes.CDLL(None, use_errno=True)
 # Locked memory stays in RAM for good, so keep it small (2026-12-04: 48 MB locked, measured in /proc/<pid>/smaps): the
@@ -76,6 +77,10 @@ def threads():
     (schedstat, 60 s each, same boot; 50 -> 28-31 ms a scan in a loop on a busy big core), time this
     real-time thread takes from everything else at once every INTERVAL."""
     out = {}
+    # A FIFO task cannot yield to normal work with sched_yield(). Sleep briefly
+    # between chunks instead. Keep every thread in the scan, including the
+    # per-thread stat path for process leaders (the process total differs).
+    deadline = time.monotonic() + SCAN_SLICE
     for pid in os.listdir("/proc"):
         if not pid.isdigit():
             continue
@@ -85,6 +90,11 @@ def threads():
         except OSError:
             continue
         for tid in tids:
+            if time.monotonic() >= deadline:
+                # 2026-12-12: a 1 ms pause more than doubled scan CPU time
+                # on the Quest at idle. A 50 us pause kept it near baseline.
+                time.sleep(0.00005)
+                deadline = time.monotonic() + SCAN_SLICE
             try:
                 fd = os.open(base + tid + "/stat", os.O_RDONLY)
                 try:
@@ -152,12 +162,14 @@ PRESSURE_MB = 500
 PRESSURE_BEAT = 5.0
 last_pressure = 0.0
 
+next_scan = time.monotonic() + INTERVAL
 prev, prev_t, prev_vm = threads(), time.monotonic(), vm()
 reported = {}
 last_beat = 0.0
 log("started")
 while True:
-    time.sleep(INTERVAL)
+    time.sleep(max(0, next_scan - time.monotonic()))
+    next_scan = time.monotonic() + INTERVAL
     cur, now = threads(), time.monotonic()
     dt = now - prev_t
     for tid, (comm, state, ticks, cpu, rtprio, policy, pid) in cur.items():
