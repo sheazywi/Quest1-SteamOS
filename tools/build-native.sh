@@ -157,6 +157,7 @@ rust_helper hangwatch q1-hangwatch sbin/q1-hangwatch-rs "${Q1_HANGWATCH_BIN:-}"
 rust_helper small-services q1-small bin/q1-small "${Q1_SMALL_BIN:-}"
 rust_helper manager q1-manager bin/q1-manager "${Q1_MANAGER_BIN:-}"
 rust_helper ui-services q1-ui bin/q1-ui "${Q1_UI_BIN:-}"
+rust_helper logd q1-logd bin/q1-logd "${Q1_LOGD_BIN:-}"
 # The power LED and its effects (device/holo-battery.sh installs its unit)
 cc -std=gnu11 -O2 -Wall -Wextra -o $D/usr/local/sbin/q1-led q1led/q1led.c -lm
 # Remote Play's capture: the ScreenCast portal backend for Steam's X screen (device/holo-steam-session.sh installs

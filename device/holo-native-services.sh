@@ -3,7 +3,7 @@ set -eu
 action=${1:-install}
 selection=${2:-all}
 case "$action" in install|fallback) ;; *) exit 2;; esac
-case "$selection" in all|manager|patch|menu) ;; *) exit 2;; esac
+case "$selection" in all|manager|patch|menu|logd) ;; *) exit 2;; esac
 configure() {
     if [ "$selection" != all ] && [ "$selection" != "$1" ]; then return; fi
     dir=/etc/systemd/system/$2.service.d
@@ -20,4 +20,5 @@ configure() {
 configure manager q1-steamos-manager
 configure patch q1-steamui-patch ui
 configure menu q1-qam ui
+configure logd fakelogd
 systemctl daemon-reload

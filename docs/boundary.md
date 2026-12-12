@@ -421,3 +421,17 @@ itself now keeps only what is left ("Worn checks" and the area's section there).
   and it stops searching once two are connected (the user wants more than two later). Real pairing call not wired.
 - SteamVR's playspace setup (user, 2026-11-12): the controllers' models are wrong there (seen before elsewhere too: a
   dark disc where the ring should be), and it runs poorly.
+
+## 2026-12-12 — Rust log receiver
+
+The optional q1-logd service uses a reusable 64 KiB datagram buffer and
+bounded batches of 512. It preserves controller state across restarts and
+writes tracking events to the local map log. Controller diagnostics in
+the journal use event names only. An ARM64 synthetic test checked battery
+updates, controller publication, throttling, warning bursts and tracking
+loss. In two eight-second samples on Quest the receiver used 45.01 then
+9.90 ms of CPU and 3,780 then 1,188 KiB of PSS. Tracking remained active
+and the map-state heartbeat stayed fresh. Real reconnects and worn tracking
+loss were not exercised. Supply Q1_LOGD_BIN or use Cargo. Run
+`sh device/holo-native-services.sh fallback logd` and restart fakelogd
+under the lock to revert.
