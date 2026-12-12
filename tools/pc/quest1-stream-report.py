@@ -3,6 +3,7 @@ import argparse
 import csv
 import json
 import math
+import os
 from datetime import datetime
 from pathlib import Path
 
@@ -13,7 +14,8 @@ def steam_logs():
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as key:
             return Path(winreg.QueryValueEx(key, "SteamPath")[0]) / "logs"
     except (ImportError, OSError):
-        return None
+        base = os.environ.get("ProgramFiles(x86)")
+        return Path(base) / "Steam/logs" if base else None
 
 
 def counters(path):
@@ -24,13 +26,53 @@ def counters(path):
         raise ValueError
     values = []
     for section, keys in (
-        ("causes", ("AppSlow", "DecodeSlow", "NetworkSlow", "ClientRxLoss")),
-        ("outcomes", ("DegateSkipped", "NotDisplayed", "DisplayedLate")),
+        ("causes", ("AppSlow", "RenderGpuSlow", "DecodeSlow", "NetworkSlow", "ClientRxLoss")),
+        ("outcomes", ("NotEncoded", "DegateSkipped", "NotDisplayed", "DisplayedLate")),
     ):
         for key in keys:
             count = data[section].get(key)
             values.append(f"{100 * count / frames:8.2f}" if isinstance(count, int) else "       -")
     return f"{frames:9d}" + "".join(values)
+
+
+STAGES = ("App Submit", "Send Start", "Receive (remote)", "Decode End (remote)",
+          "Submit Illumination (remote)")
+
+
+def positive(value):
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError):
+        return 0
+
+
+def gaps(path):
+    # Compare a stage only with itself. The PC and headset clocks need not agree.
+    totals = [0] * len(STAGES)
+    first = [0] * len(STAGES)
+    previous = None
+    pairs = 0
+    with path.open(encoding="utf-8-sig", newline="") as source:
+        rows = csv.DictReader(source)
+        if "Present ID" not in (rows.fieldnames or ()):
+            raise ValueError
+        for row in rows:
+            pid = positive(row.get("Present ID"))
+            times = [positive(row.get(key)) for key in STAGES]
+            if previous and previous[0] and pid == previous[0] + 1:
+                pairs += 1
+                for i, (a, b) in enumerate(zip(previous[1], times)):
+                    if not a or b <= a:
+                        break  # Cannot identify a first gap through a missing or reordered stage.
+                    totals[i] += 1
+                    if (b - a) * 72 >= 2_000_000:
+                        first[i] += 1
+                        break
+            previous = pid, times
+    if not pairs or not totals[0]:
+        raise ValueError
+    ratios = [f"{n}/{total}" if total else "-" for n, total in zip(first, totals)]
+    return f"{pairs:8d}" + "".join(f"{ratio:>13}" for ratio in ratios)
 
 
 def timings(path):
@@ -64,9 +106,12 @@ def main():
         parser.error("Provide a readable --logs directory and a positive --last count")
     print("Local file times, newest first. Tables are independent. Match by test window.")
     for pattern, label, read in (
-        ("vrlink_pa_*.json", "   Frames    App% Decode%    Net% RxLoss%   Skip% NoDisp%   Late%", counters),
+        ("vrlink_pa_*.json", "   Frames    App%    GPU% Decode%    Net% RxLoss%  NoEnc%   Skip% NoDisp%   Late%", counters),
         ("vrlink_aftm_*.csv", "  Samples    p50 ms    p99 ms", timings),
+        ("vrlink_aftm_*.csv", "   Pairs          App         Send      Receive       Decode       Submit", gaps),
     ):
+        if read is gaps:
+            print("\nFirst gap of at least two 72 Hz periods / pairs reaching each stage with valid timing.")
         print("\nModified            " + label)
         files = sorted(folder.glob(pattern), key=lambda p: p.stat().st_mtime, reverse=True)
         if not files:

@@ -1802,8 +1802,9 @@ The Windows test checks the stored settings and restoration. Headset performance
 
 Run `python tools/pc/quest1-stream-report.py --last 6` on Windows after ending a stream. It reads only
 Steam's performance summaries and timing CSVs. Use `--logs DIR` for a different Steam logs folder.
-App, Decode, Net and RxLoss are AppSlow, DecodeSlow, NetworkSlow and ClientRxLoss as percentages of
-all frames. Skip, NoDisp and Late are DegateSkipped, NotDisplayed and DisplayedLate on the same denominator.
+App, GPU, Decode, Net and RxLoss are AppSlow, RenderGpuSlow, DecodeSlow, NetworkSlow and ClientRxLoss as
+percentages of all frames. NoEnc, Skip, NoDisp and Late are NotEncoded, DegateSkipped, NotDisplayed and
+DisplayedLate on the same denominator.
 A dash means missing data. Causes can overlap. Do not add the percentages. Decode times use positive
 Decode End minus Decode Start samples in microseconds, converted to milliseconds. Files are listed
 independently by modification time because a session can lack a matching timing file.
@@ -1811,6 +1812,22 @@ independently by modification time because a session can lack a matching timing 
 Across six Windows summaries, the latest 27,206 frames had 9.54% AppSlow, 5.23% DecodeSlow and 2.80%
 NotDisplayed. Two longer sessions had 35.65-36.51% NotDisplayed despite only 3.14-8.45% DecodeSlow.
 Room view, wear state and game workload were unknown. These counts alone cannot identify the cause.
+
+#### Locating gaps in the timing samples (2026-12-12)
+
+The last table compares consecutive positive Present IDs in adjacent CSV rows. For each pair it
+checks App Submit, Send Start, then remote Receive, Decode End and Submit Illumination, in order.
+Each interval uses one clock. A gap is at least two 72 Hz periods (27,778 microseconds). Each cell
+shows first gaps at that stage divided by pairs still eligible there. A missing, repeated or
+backwards timestamp stops the comparison for that pair. A gap also stops it, so one delayed frame
+cannot count against every subsequent stage. The table excludes skipped IDs and cannot measure
+panel FPS or prove the cause of a delay. Run `python tools/pc/test_stream_report.py` for edge cases.
+
+In one 18,516-frame summary, 55.10% were AppSlow and 55.22% NotEncoded, against 0.67% DecodeSlow.
+Independently, one timing CSV had 3/561 first gaps at app submission, 0/556 at send, 17/508 at
+receive and 6/405 at decode. These are different samples. For a repeatable test, check the game
+frame time when AppSlow and NotEncoded rise together. If the first gaps cluster at receive, compare
+bandwidth at fixed resolution before changing the decoder. Keep the same scene and wear state.
 
 #### Worn hardware test
 
