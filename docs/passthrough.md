@@ -21,6 +21,18 @@ wide at 1 m, cameras 0 and 2 side by side (not eye-aligned, no depth correction)
 - The overlay connects as a Background app after vrserver and vrcompositor run: an Overlay-type connection starts vrserver and
   the dashboard inside the service's cgroup (stopping the unit would kill them).
 
+### 2026-12-12 — Overlay frame storage
+
+Route (b) used to allocate 2,457,600 bytes while hidden, rotate every
+new frame before checking the upload deadline, then copy the result to
+a second bottom-up buffer. It now converts only due stereo pairs into
+the upload buffer and releases the buffer and ring mapping on hide.
+Malformed and incomplete pairs are skipped. On the Quest,
+src/camtap/overlay_frame_test.cpp checked every channel of both layouts
+against synthetic padded input and rejected unstable and truncated frames.
+Idle PSS was 4,119 KiB before and 3,179 KiB after the locked restart.
+The panels stayed off. No real camera frames or visual comparison were used.
+
 ## Route (a), SteamVR's own camera path: findings
 - `AcquireVideoStreamingService` is answered by **vrcompositor** (CTrackedCamera), not vrserver. It needs
   1. the "camera enabled" byte of the shared state `VR_CameraPassthroughState` (25088-byte `/dev/shm/u<uid>-Shm_*` file, byte 24):

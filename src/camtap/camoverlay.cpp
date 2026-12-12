@@ -19,7 +19,7 @@
 #include <string>
 #include <vector>
 
-#include "../steamvr-quest1/quest1_camera_ring.h"
+#include "overlay_frame.h"
 
 using namespace vr;
 
@@ -77,14 +77,14 @@ int main()
 	VROverlay()->SetOverlaySortOrder(ov, 100);
 	VROverlay()->SetOverlayAlpha(ov, 1.0f);
 
-	const int64_t pushNs = 1000000000LL / (getenv("PT_HZ") ? atoi(getenv("PT_HZ")) : 8);
+	const int64_t pushNs = 1000000000LL / std::max(1, getenv("PT_HZ") ? atoi(getenv("PT_HZ")) : 8);
 	const q1cam_ring_header *hdr = nullptr;
 	size_t mapSize = 0;
 	uint32_t last = 0;
 	bool shown = false;
-	// output: two 480x640 upright images side by side
-	const int W = 480, H = 640, OW = W * 2;
-	std::vector<uint8_t> out(OW * H * 4, 255);
+	OverlayFrame frame;
+	const bool raw = getenv("PT_RAW") != nullptr;
+	int64_t lastPush = 0;
 	uint8_t lut[256];
 	for (int i = 0; i < 256; i++)
 		lut[i] = (uint8_t)std::min(255.0, 255.0 * pow(i / 255.0, 0.55) * 1.4);
@@ -94,8 +94,15 @@ int main()
 			shown = want;
 			if (want)
 				VROverlay()->ShowOverlay(ov);
-			else
+			else {
 				VROverlay()->HideOverlay(ov);
+				std::vector<uint8_t>().swap(frame.pixels);
+				if (hdr) {
+					munmap(const_cast<q1cam_ring_header *>(hdr), mapSize);
+					hdr = nullptr;
+				}
+				last = 0;
+			}
 		}
 		if (!want) {
 			usleep(200000);
@@ -130,60 +137,26 @@ int main()
 			continue;
 		}
 		last = n;
-		uint32_t si = (n - 1) % hdr->slot_count;
-		const q1cam_ring_slot &s = hdr->slot[si];
-		uint32_t seq0 = __atomic_load_n(&s.seq, __ATOMIC_ACQUIRE);
-		if ((seq0 & 1) || (s.frame_type != Q1CAM_FRAME_HEADSET && s.frame_type != 0))
-			continue;
-		const uint8_t *base = (const uint8_t *)hdr + hdr->header_size + (size_t)si * hdr->slot_bytes;
-		const int ids[2] = {0, 2};
-		for (int e = 0; e < 2; e++)
-			for (uint32_t c = 0; c < s.ncams && c < Q1CAM_MAX_CAMS; c++) {
-				const q1cam_ring_cam &rc = s.cam[c];
-				if (!rc.present || (int)rc.cam_id != ids[e] || rc.width != 640 || rc.height != 480)
-					continue;
-				const uint8_t *src = base + rc.offset;
-				// quarter turn (3 x 90 deg clockwise, as the driver's upright rotation): out(xr, yr) = raw(w-1-yr, xr)
-				for (int yr = 0; yr < H; yr++)
-					for (int xr = 0; xr < W; xr++) {
-						uint8_t v = lut[src[(size_t)xr * rc.stride + (639 - yr)]];
-						uint8_t *d = &out[((size_t)yr * OW + e * W + xr) * 4];
-						d[0] = d[1] = d[2] = v;
-						d[3] = 255;
-					}
-			}
-		if (__atomic_load_n(&s.seq, __ATOMIC_ACQUIRE) != seq0)
-			continue;
-		static int64_t lastPush = 0;
 		timespec ts;
 		clock_gettime(CLOCK_MONOTONIC, &ts);
 		int64_t now = ts.tv_sec * 1000000000LL + ts.tv_nsec;
-		if (now - lastPush < pushNs)
+		if (now - lastPush < pushNs || !frame.render(*hdr, mapSize, n, lut, raw))
 			continue;
 		lastPush = now;
-		if (!getenv("PT_RAW")) { // 32-bit uncompressed TGA (bottom-up BGRA) through SetOverlayFromFile
-			static std::vector<uint8_t> tga;
-			if (tga.empty()) {
-				tga.assign(18 + (size_t)OW * H * 4, 0);
-				tga[2] = 2;
-				tga[12] = OW & 255, tga[13] = OW >> 8, tga[14] = H & 255, tga[15] = H >> 8;
-				tga[16] = 32, tga[17] = 8; // 8 alpha bits, bottom-left origin
-			}
-			for (int y = 0; y < H; y++)
-				for (int x = 0; x < OW; x++) {
-					const uint8_t *sp = &out[((size_t)y * OW + x) * 4];
-					uint8_t *dp = &tga[18 + ((size_t)(H - 1 - y) * OW + x) * 4];
-					dp[0] = sp[2], dp[1] = sp[1], dp[2] = sp[0], dp[3] = 255;
-				}
+		auto &out = frame.pixels;
+		if (!raw) {
 			static const char *tmp = "/dev/shm/q1-passthrough.tga.tmp", *dst = "/dev/shm/q1-passthrough.tga";
 			if (FILE *f = fopen(tmp, "wb")) {
-				fwrite(tga.data(), 1, tga.size(), f);
-				fclose(f);
-				rename(tmp, dst);
-			}
+				bool ok = fwrite(out.data(), 1, out.size(), f) == out.size();
+				if (fclose(f) || !ok || rename(tmp, dst)) {
+					unlink(tmp);
+					continue;
+				}
+			} else
+				continue;
 			VROverlay()->SetOverlayFromFile(ov, dst);
 		} else
-			VROverlay()->SetOverlayRaw(ov, out.data(), OW, H, 4);
+			VROverlay()->SetOverlayRaw(ov, out.data(), OverlayFrame::OW, OverlayFrame::H, 4);
 		static int pushes = 0;
 		if (getenv("PT_DEBUG") && ++pushes % 10 == 0) {
 			int fds = 0;
