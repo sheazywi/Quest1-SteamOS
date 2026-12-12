@@ -1,5 +1,6 @@
 mod led;
 mod menu;
+mod stream;
 use serde_json::{json, Value};
 use std::{
     io::{self, Read, Write},
@@ -181,6 +182,8 @@ fn main() -> Result<()> {
             }
         }
         Some("menu") => menu::run(),
-        _ => Err("expected patch or menu".into()),
+        Some("catalog") => stream::catalog(),
+        Some("stream") => stream::start(std::env::args().nth(2).ok_or("missing game")?.parse()?),
+        _ => Err("expected patch, menu, catalog or stream".into()),
     }
 }

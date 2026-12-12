@@ -1,5 +1,36 @@
 # Desktop mode
 
+## 2026-12-12 — Native Quest Dashboard
+
+Open **Quick Access → Oculus Quest → Open Quest Dashboard**, or use the
+Quest Dashboard desktop entry. The default launcher now chooses the Rust
+OpenVR panel. `q1-dashboard --desktop` selects the older GPUI client when
+installed. The native app is a separate dashboard tab. Steam still handles
+authentication, Store, Friends, downloads, Steam Link and the system overlay.
+
+`src/dashboard/vr` builds a Rust static library. The C++ bridge calls the
+OpenVR SDK. The CPU draws with Cairo into a mapped Vulkan buffer. The Rust
+renderer transfers either the full 1024×608 surface or its first 144 rows
+for header changes. One coherent buffer and one mutable-format GPU image
+share an 8 MiB allocation budget. Decoded artwork has a separate 3 MiB
+cache. These limits exclude driver allocations and temporary decoding.
+Hidden panels stop drawing and exit after ten seconds without a pending
+action. Link against Cairo, GdkPixbuf and GObject. The native image build
+uses Cargo or accepts an absolute ARM64 archive path in `Q1_PANEL_LIB`.
+
+Home uses local Steam art, news entries and play history. Missing art
+falls back to the game name. Library search uses the on-panel keyboard.
+The app never uploads artwork. A single local profile can supply cached
+history if Steam's live library is unavailable. Multiple profiles disable
+that fallback. PC games always require a live Steam session.
+
+Ten Linux tests covered drawing, input, memory limits and parsing. A first
+Vulkan pilot on Quest used 4,864 KiB for frame allocations and 15,777 KiB
+process PSS at five seconds with displays off. It needed the test timeout
+because SteamVR still considered the panel visible. The installed build
+also checks the display-off flag. The pilot predates the library and art
+cache. It is not a measurement of the final app or of worn performance.
+
 ## 2026-12-12 — Touch bindings for local games
 
 SteamVR selected its stock Oculus binding even with the Quest input profile.

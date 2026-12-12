@@ -21,6 +21,7 @@ pub struct Stats {
     pub tracking: String,
     pub link: bool,
     pub fps: String,
+    pub refresh: String,
 }
 fn read(path: &str) -> String {
     fs::read_to_string(path)
@@ -74,14 +75,13 @@ fn frame_rate() -> String {
         .rev()
         .filter(|l| l.contains("display:"))
     {
-        if let Some((left, _)) = line.split_once(" fps") {
-            if let Some(fps) = left
+        if let Some((left, _)) = line.split_once(" fps")
+            && let Some(fps) = left
                 .split_whitespace()
                 .last()
                 .and_then(|s| s.parse::<f32>().ok())
-            {
-                return format!("{fps:.1} fps");
-            }
+        {
+            return format!("{fps:.1} fps");
         }
     }
     "—".into()
@@ -129,6 +129,14 @@ pub fn sample(previous: &mut Option<(u64, u64)>, last_submit: &mut u32) -> Stats
         link: active,
         room: Path::new("/tmp/quest1-passthrough").exists(),
         fps: frame_rate(),
+        refresh: read("/sys/class/graphics/fb0/measured_fps")
+            .parse::<f64>()
+            .ok()
+            .filter(|hz| {
+                (40.0..=120.0).contains(hz) && !Path::new("/tmp/quest1-panels-off").exists()
+            })
+            .map(|hz| format!("{hz:.1} Hz   /   {:.2} ms", 1000.0 / hz))
+            .unwrap_or_else(|| "Panel idle".into()),
     }
 }
 fn manifest(text: &str) -> Option<(u32, String)> {
@@ -144,9 +152,18 @@ fn manifest(text: &str) -> Option<(u32, String)> {
         })
     };
     let id = value("appid")?.parse::<u32>().ok()?;
-    let title = value("name")?;
+    let title = value("name")?.chars().take(128).collect::<String>();
     (id > 0 && !title.is_empty() && value("StateFlags")?.parse::<u32>().ok()? & 4 != 0)
         .then_some((id, title))
+}
+fn metadata_text(path: &Path) -> Option<String> {
+    let mut text = String::new();
+    let file = fs::File::open(path).ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    file.take(1024 * 1024).read_to_string(&mut text).ok()?;
+    (text.len() < 1024 * 1024).then_some(text)
 }
 pub fn games() -> Vec<(u32, String)> {
     let base = env::var_os("HOME")
@@ -154,7 +171,7 @@ pub fn games() -> Vec<(u32, String)> {
         .unwrap_or_default()
         .join(".local/share/Steam/steamapps");
     let mut paths = vec![base.clone()];
-    if let Ok(content) = fs::read_to_string(base.join("libraryfolders.vdf")) {
+    if let Some(content) = metadata_text(&base.join("libraryfolders.vdf")) {
         for line in content.lines() {
             let parts: Vec<_> = line.split('"').collect();
             if parts.get(1) == Some(&"path")
@@ -172,11 +189,9 @@ pub fn games() -> Vec<(u32, String)> {
         for f in fs::read_dir(p).into_iter().flatten().flatten() {
             let path = f.path();
             if path.extension().is_some_and(|s| s == "acf")
-                && f.metadata().is_ok_and(|m| m.len() < 1024 * 1024)
+                && let Some(entry) = metadata_text(&path).and_then(|s| manifest(&s))
             {
-                if let Some(entry) = fs::read_to_string(path).ok().and_then(|s| manifest(&s)) {
-                    list.push(entry)
-                }
+                list.push(entry)
             }
         }
     }
@@ -186,6 +201,13 @@ pub fn games() -> Vec<(u32, String)> {
 }
 #[derive(Clone, Copy, PartialEq)]
 pub enum Action {
+    Stream(u32),
+    Details(u32),
+    Store,
+    Friends,
+    Downloads,
+    News,
+    Post(u32, u64),
     Start(u32),
     Volume(bool),
     Mute,
@@ -243,6 +265,7 @@ pub fn perform(action: Action) -> bool {
         )
     };
     match action {
+        Stream(id) => command("/usr/local/bin/q1-ui", &["stream", &id.to_string()]),
         Volume(up) => command(
             "wpctl",
             &[
@@ -264,6 +287,14 @@ pub fn perform(action: Action) -> bool {
             }
         }
         Start(id) => steam(&format!("steam://rungameid/{id}")),
+        Details(id) => steam(&format!("steam://nav/games/details/{id}")),
+        Store => steam("steam://store"),
+        Friends => steam("steam://open/friends"),
+        Downloads => steam("steam://open/downloads"),
+        News => steam("steam://openurl/https://store.steampowered.com/news/"),
+        Post(id, gid) => steam(&format!(
+            "steam://openurl/https://store.steampowered.com/news/app/{id}/view/{gid}"
+        )),
         Wifi => steam("steam://settings/internet"),
         Blue => steam("steam://settings/bluetooth"),
         Library => steam("steam://open/library"),

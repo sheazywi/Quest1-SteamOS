@@ -11,6 +11,7 @@ const ORIGIN: &str = "https://steamloopback.host";
 const HERE: &str = "/usr/local/lib/q1qam";
 #[derive(Default)]
 struct Settings {
+    opened: Option<Instant>,
     cache: Option<(PathBuf, SystemTime, Value)>,
 }
 impl Settings {
@@ -103,6 +104,27 @@ fn handle(mut s: TcpStream, token: &str, cfg: &mut Settings) -> Result<()> {
         return reply(&mut s, 403, json!({"error":"auth"}));
     }
     let (code, data) = match (req.method, req.path) {
+        (Some("POST"), Some("/dashboard")) => {
+            if cfg
+                .opened
+                .is_some_and(|time| time.elapsed() < Duration::from_secs(2))
+            {
+                return reply(&mut s, 409, json!({"ok":false}));
+            }
+            let ok = Path::new("/usr/local/lib/q1-panel").is_file()
+                && std::process::Command::new("/usr/local/bin/q1-dashboard")
+                    .env("HOME", "/home/steamos")
+                    .env_remove("RUNTIME_DIRECTORY")
+                    .spawn()
+                    .map(|mut child| {
+                        std::thread::spawn(move || {
+                            let _ = child.wait();
+                        });
+                    })
+                    .is_ok();
+            cfg.opened = Some(Instant::now());
+            (if ok { 200 } else { 503 }, json!({"ok":ok}))
+        }
         (Some("GET"), Some("/state")) => (200, cfg.state()),
         (Some("GET"), Some("/led")) => (200, led::state()),
         (Some("GET"), Some("/led/color")) => (200, led::color()),
@@ -183,7 +205,7 @@ fn inject(token: &str, port: u16, dir: &Path) -> Result<()> {
                     .or_else(|_| fs::read(local))
                     .map(|b| format!("data:image/png;base64,{}", STANDARD.encode(b)))
                     .unwrap_or_default();
-                let config = json!({"port":port,"token":token,"icon":image});
+                let config = json!({"port":port,"token":token,"icon":image,"dashboard":Path::new("/usr/local/lib/q1-panel").is_file()});
                 let script = fs::read_to_string(format!("{HERE}/inject.js"))?;
                 let ok = page
                     .evaluate(&format!("window.__q1qamConfig={config};\n{script}"), true)?

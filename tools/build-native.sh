@@ -219,6 +219,15 @@ gcc -shared -nostdlib -Wl,-soname,libq1hexagon72.so -Wl,-z,now -Wl,--no-undefine
 step steamvr
 fetch $OPENVR $OPENVR_TAG $S/openvr
 OVR="-I$S/openvr/headers -L$S/openvr/bin/linuxarm64 -l:libopenvr_api.so -Wl,-rpath,/opt/steamvr/bin/linuxarm64 -Wl,--allow-shlib-undefined"
+panel=${Q1_PANEL_LIB:-}
+if [ -z "$panel" ] && command -v cargo >/dev/null; then
+	cargo build --locked --release --manifest-path "$R/src/dashboard/vr/Cargo.toml" --target-dir "$W/q1-panel-target"
+	panel="$W/q1-panel-target/release/libq1_panel.a"
+fi
+if [ -n "$panel" ]; then
+	g++ -std=c++17 -O2 -s -Wl,--gc-sections -o "$D/usr/local/lib/q1-panel" "$R/src/dashboard/vr/bridge.cpp" \
+		"$panel" $OVR -l:libcairo.so.2 -l:libgdk_pixbuf-2.0.so.0 -l:libgobject-2.0.so.0 -ldl -lpthread -lm
+fi
 V=$D/opt/quest1-steamvr/quest1
 install -d $V/bin/linuxarm64 $V/resources/input $V/resources/settings
 cd "$R/src/steamvr-quest1"

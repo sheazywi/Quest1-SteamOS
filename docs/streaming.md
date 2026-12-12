@@ -1,5 +1,22 @@
 # Streaming survey (2D Remote Play, PC VR, PC overlays)
 
+## 2026-12-12 — Launching a PC game from VR
+
+Choose **PC games → game → Play on PC** in Quest Dashboard. The featured
+game also has a direct button when available. Steam must already be running
+on a paired PC with Remote Play enabled. The headset asks its local Steam
+client to start the selected game with SteamClient.Apps.StreamGame. Steam
+chooses the transport. The request uses the host of the active SteamVR
+stream when present, otherwise a single remote installation is required.
+It never falls back to a local launch. The request is checked again at
+click time. A sent request does not confirm video or game startup.
+
+The Rust helper reads the current library through Steam's local JS context.
+Host identifiers stay inside that context. Do not log catalog output.
+On the Quest the aggregate query found 291 games, 54 available remotely
+and four remote VR titles. Four helper tests passed on ARM64. The existing
+stream was left running. Verify a real launch and return to Home while worn.
+
 Status 2026-11-06: feasibility survey with read-only probes. Nothing here was made to work. The "Frame" parts come from files on the headset
 (`docs/steamframe-stack.md` has the long version). Tags: [H] measured or read, [M] likely, [L] guess.
 

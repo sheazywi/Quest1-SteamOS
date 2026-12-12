@@ -1,5 +1,15 @@
 # Our own tab in Steam's quick menu
 
+## 2026-12-12 — Dashboard shortcut
+
+The Rust menu service advertises the shortcut only with the native panel
+installed. The button sends an authenticated local POST to `/dashboard`.
+The service runs the fixed launcher as steamos, throttles repeat presses
+and waits for its own child off the request thread. The shortcut is
+independent of hand mode. After installing the build and restarting only
+q1-qam with the shared lock, Steam's JS context reported the capability.
+The physical controller click still needs a worn test.
+
 Can the headset get its own tab (toggles, sliders, buttons, text) in Steam's Quick Access menu, the "quick menu" of the
 gamepad UI that SteamVR shows in VR? Research of 2026-12-02: read-only on the headset (sp.js, the CEF targets, a few
 read-only expressions), and Decky Loader's public source. Nothing was injected or changed on the headset yet. Tags: [H]

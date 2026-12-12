@@ -1,0 +1,291 @@
+use std::{
+    collections::HashMap,
+    fs,
+    io::{Read, Seek, SeekFrom},
+    path::Path,
+};
+#[derive(Default, Clone, PartialEq)]
+pub struct Game {
+    pub id: u32,
+    pub title: String,
+    pub last: u64,
+    pub minutes: u64,
+    pub recent: u64,
+    pub installed: bool,
+    pub pc: bool,
+    pub vr: bool,
+}
+fn history(text: &str) -> HashMap<u32, Game> {
+    let mut out = HashMap::new();
+    let mut depth = 0usize;
+    let mut apps = None;
+    let mut pending = "";
+    let mut id = None;
+    for line in text.lines() {
+        match line.trim() {
+            "{" => {
+                depth += 1;
+                if pending.eq_ignore_ascii_case("apps") {
+                    apps = Some(depth)
+                } else if apps == Some(depth - 1) {
+                    id = pending.parse::<u32>().ok().filter(|i| *i != 0)
+                }
+                pending = "";
+            }
+            "}" => {
+                if apps == Some(depth) {
+                    apps = None
+                }
+                if apps == depth.checked_sub(1) {
+                    id = None
+                }
+                depth = depth.saturating_sub(1);
+            }
+            _ => {
+                let mut parts = line.split('"').skip(1).step_by(2);
+                let Some(key) = parts.next() else { continue };
+                pending = key;
+                if let Some(id) = id
+                    && apps == depth.checked_sub(1)
+                    && let Some(value) = parts.next().and_then(|s| s.parse::<u64>().ok())
+                {
+                    let g = out.entry(id).or_insert_with(|| Game {
+                        id,
+                        ..Default::default()
+                    });
+                    if key.eq_ignore_ascii_case("lastplayed") {
+                        g.last = value
+                    }
+                    if key.eq_ignore_ascii_case("playtime") {
+                        g.minutes = value
+                    }
+                    if key.eq_ignore_ascii_case("playtime2wks") {
+                        g.recent = value
+                    }
+                }
+            }
+        }
+    }
+    out.retain(|_, g| g.last > 0 || g.minutes > 0);
+    out
+}
+fn take32(b: &mut &[u8]) -> Option<u32> {
+    let (a, r) = b.split_at_checked(4)?;
+    *b = r;
+    Some(u32::from_le_bytes(a.try_into().ok()?))
+}
+fn name(mut data: &[u8], keys: &[&[u8]]) -> Option<String> {
+    let mut depth = 0usize;
+    let mut common = false;
+    while let Some((&kind, rest)) = data.split_first() {
+        data = rest;
+        if kind == 8 {
+            depth = depth.checked_sub(1)?;
+            if depth < 2 {
+                common = false
+            }
+            continue;
+        }
+        let key = *keys.get(take32(&mut data)? as usize)?;
+        match kind {
+            0 => {
+                depth += 1;
+                if depth == 2 {
+                    common = key == b"common"
+                }
+            }
+            1 => {
+                let n = data.iter().position(|&b| b == 0)?;
+                if depth == 2 && common && key == b"name" && n > 0 {
+                    return Some(
+                        std::str::from_utf8(&data[..n])
+                            .ok()?
+                            .chars()
+                            .take(128)
+                            .collect(),
+                    );
+                }
+                data = &data[n + 1..]
+            }
+            2 | 3 | 4 | 6 => data = data.get(4..)?,
+            7 | 10 => data = data.get(8..)?,
+            _ => return None,
+        }
+    }
+    None
+}
+fn names(mut f: impl Read + Seek, games: &mut HashMap<u32, Game>) -> Option<()> {
+    let mut h = [0; 16];
+    f.read_exact(&mut h).ok()?;
+    if h[..4] != [0x29, 0x44, 0x56, 7] {
+        return None;
+    }
+    let end = u64::from_le_bytes(h[8..].try_into().ok()?);
+    f.seek(SeekFrom::Start(end)).ok()?;
+    let mut buf = vec![];
+    (&mut f).take(2 << 20).read_to_end(&mut buf).ok()?;
+    let mut b = &buf[..];
+    let n = take32(&mut b)? as usize;
+    if n > 65536 {
+        return None;
+    }
+    let keys: Vec<_> = b.split(|&c| c == 0).take(n).collect();
+    let mut pos = 16;
+    let mut record = Vec::new();
+    while pos + 8 <= end {
+        f.seek(SeekFrom::Start(pos)).ok()?;
+        f.read_exact(&mut h[..8]).ok()?;
+        let mut header = &h[..8];
+        let id = take32(&mut header)?;
+        let size = take32(&mut header)? as usize;
+        if id == 0 {
+            break;
+        }
+        pos += 8 + size as u64;
+        if pos > end {
+            break;
+        }
+        if let Some(g) = games.get_mut(&id)
+            && g.title.is_empty()
+            && (60..=1024 * 1024).contains(&size)
+        {
+            record.resize(size, 0);
+            f.read_exact(&mut record).ok()?;
+            if let Some(title) = name(&record[60..], &keys) {
+                g.title = title
+            }
+        }
+    }
+    Some(())
+}
+pub fn root() -> std::path::PathBuf {
+    std::env::var_os("HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_default()
+        .join(".local/share/Steam")
+}
+fn remote() -> Option<HashMap<u32, Game>> {
+    let data = std::process::Command::new("timeout")
+        .env_remove("LD_PRELOAD")
+        .env_remove("LD_LIBRARY_PATH")
+        .args(["-k", "1", "5", "/usr/local/bin/q1-ui", "catalog"])
+        .output()
+        .ok()?;
+    if !data.status.success() {
+        return None;
+    }
+    type Row = (u32, String, u64, u64, u64, bool, bool);
+    let rows: Vec<Row> = serde_json::from_slice(&data.stdout).ok()?;
+    Some(
+        rows.into_iter()
+            .map(|(id, title, last, minutes, recent, pc, vr)| {
+                (
+                    id,
+                    Game {
+                        id,
+                        title,
+                        last,
+                        minutes,
+                        recent,
+                        pc,
+                        vr,
+                        installed: false,
+                    },
+                )
+            })
+            .collect(),
+    )
+}
+pub fn load(installed: &[(u32, String)]) -> Vec<Game> {
+    let root = root();
+    let live = remote();
+    let fallback = live.is_none();
+    let mut games = live.unwrap_or_default();
+    let mut files = fs::read_dir(root.join("userdata"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|d| d.path().join("config/localconfig.vdf"))
+        .filter(|p| p.is_file());
+    if fallback
+        && let Some(path) = files.next()
+        && files.next().is_none()
+        && let Ok(file) = fs::File::open(path)
+    {
+        let mut text = String::new();
+        if file.take(4 << 20).read_to_string(&mut text).is_ok() && text.len() < 4 << 20 {
+            games = history(&text)
+        }
+    }
+    for (id, title) in installed {
+        let g = games.entry(*id).or_default();
+        g.id = *id;
+        g.title = title.clone();
+        g.installed = true
+    }
+    if fallback && let Ok(file) = fs::File::open(root.join("appcache/appinfo.vdf")) {
+        names(file, &mut games);
+    }
+    let mut list: Vec<_> = games
+        .into_values()
+        .filter(|g| !g.title.is_empty())
+        .collect();
+    list.sort_by_key(|g| (std::cmp::Reverse(g.last), g.id));
+    list
+}
+pub fn cover(root: &Path, id: u32, wide: bool) -> Option<std::path::PathBuf> {
+    let path = root.join(id.to_string());
+    let mut dirs = vec![path.clone()];
+    dirs.extend(
+        fs::read_dir(path)
+            .ok()?
+            .flatten()
+            .filter(|d| d.file_type().is_ok_and(|t| t.is_dir()))
+            .take(16)
+            .map(|d| d.path()),
+    );
+    let options = if wide {
+        ["header", "hero", "600x900"]
+    } else {
+        ["600x900", "capsule", "header"]
+    };
+    for key in options {
+        for dir in &dirs {
+            if let Ok(entries) = fs::read_dir(dir) {
+                for f in entries.flatten().take(80) {
+                    let nm = f.file_name();
+                    let s = nm.to_string_lossy();
+                    if s.contains(key)
+                        && s.ends_with(".jpg")
+                        && f.file_type().is_ok_and(|t| t.is_file())
+                        && f.metadata().is_ok_and(|m| m.len() < 4 << 20)
+                    {
+                        return Some(f.path());
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+#[test]
+fn recent() {
+    let h = history(
+        "\"apps\"\n{\n\"12\"\n{\n\"LastPlayed\" \"99\"\n\"Playtime\" \"45\"\n}\n}\n\"Playtime\" \"999\"",
+    );
+    assert_eq!((h[&12].last, h[&12].minutes), (99, 45));
+}
+#[test]
+fn cache() {
+    let mut b = vec![];
+    for k in 0..3u32 {
+        b.push(if k == 2 { 1 } else { 0 });
+        b.extend(k.to_le_bytes())
+    }
+    b.extend(b"Demo\0");
+    let keys = [b"appinfo".as_slice(), b"common", b"name"];
+    assert_eq!(name(&b, &keys).as_deref(), Some("Demo"));
+    for i in 0..b.len() {
+        assert!(name(&b[..i], &keys).is_none())
+    }
+}

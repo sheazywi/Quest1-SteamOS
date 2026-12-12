@@ -127,7 +127,7 @@ sh holo-qam.sh install
 sh holo-native-services.sh install
 sh holo-bluetooth.sh install
 sh holo-desktop.sh install
-if [ -x /usr/local/lib/q1-dashboard ]; then
+if [ -x /usr/local/lib/q1-panel ] || [ -x /usr/local/lib/q1-dashboard ]; then
 	install -Dm755 q1-dashboard /usr/local/bin/q1-dashboard
 	install -Dm644 q1-dashboard.desktop /usr/share/applications/q1-dashboard.desktop
 fi

@@ -1,0 +1,86 @@
+use serde_json::Value;
+use std::{fs, io::Read};
+#[derive(PartialEq, Clone)]
+pub struct Post {
+    pub id: u32,
+    pub gid: u64,
+    pub title: String,
+    pub time: u64,
+}
+fn parse(bytes: &[u8], out: &mut Vec<Post>) {
+    let Ok(value) = serde_json::from_slice::<Value>(bytes) else {
+        return;
+    };
+    for pair in value.as_array().into_iter().flatten() {
+        for item in pair[1]["data"].as_array().into_iter().flatten() {
+            let d = &item["details"];
+            let number = |key: &str| {
+                d[key]
+                    .as_u64()
+                    .or_else(|| d[key].as_str()?.parse().ok())
+                    .unwrap_or_default()
+            };
+            let Ok(id) = u32::try_from(number("appid")) else {
+                continue;
+            };
+            let gid = number("gid");
+            if let Some(s) = d["strTitle"].as_str()
+                && id > 0
+                && gid > 0
+                && !s.is_empty()
+            {
+                out.push(Post {
+                    id,
+                    gid,
+                    title: s.chars().take(128).collect(),
+                    time: number("rtPostTime"),
+                });
+            }
+        }
+    }
+}
+pub fn load() -> Vec<Post> {
+    let mut dirs = fs::read_dir(crate::library::root().join("userdata"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|d| d.path().join("config/localconfig.vdf").is_file());
+    let Some(dir) = dirs.next() else {
+        return vec![];
+    };
+    if dirs.next().is_some() {
+        return vec![];
+    }
+    let mut out = vec![];
+    for f in fs::read_dir(dir.path().join("config/librarycache"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .take(128)
+    {
+        if f.path().extension().is_some_and(|s| s == "json")
+            && f.metadata().is_ok_and(|m| m.is_file() && m.len() < 524288)
+            && let Ok(file) = fs::File::open(f.path())
+        {
+            let mut buf = Vec::new();
+            if file.take(524288).read_to_end(&mut buf).is_ok() {
+                parse(&buf, &mut out)
+            }
+            if out.len() >= 256 {
+                break;
+            }
+        }
+    }
+    out.sort_by_key(|p| std::cmp::Reverse(p.time));
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|p| seen.insert(p.gid));
+    out.truncate(64);
+    out
+}
+#[test]
+fn news() {
+    let mut list = vec![];
+    parse(br#"[["feed",{"data":[{"details":{"strTitle":"Patch","gid":"765","appid":10,"rtPostTime":89}},{"details":{"strTitle":"Bad","gid":"abc","appid":1}}]}]]"#,&mut list);
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].gid, 765)
+}

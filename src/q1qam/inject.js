@@ -98,6 +98,18 @@
       render() { return this.state.bad ? null : this.props.children; }
     }
     // Hands and controllers: one Steam button, only when hand tracking is on and the automatic switch is off.
+    const Dashboard = () => {
+      const [label, setLabel] = React.useState('Open Quest Dashboard');
+      const open = () => {
+        setLabel('Opening…');
+        api('POST', '/dashboard', {}).then(r => setLabel(r.ok && r.j.ok ? 'Open Quest Dashboard' : 'Retry dashboard'))
+          .catch(() => setLabel('Retry dashboard'));
+      };
+      const btn = DialogButton
+        ? jsx(DialogButton, { onClick: open, children: label })
+        : jsx(Focusable, { focusable: true, onActivate: open, style: { padding: '8px 12px' }, children: label });
+      return jsx(Section, { children: jsx(Row, { children: btn }) });
+    };
     const Panel = () => {
       const [st, setSt] = React.useState(null);
       const [busy, setBusy] = React.useState(false);
@@ -206,7 +218,8 @@
         children: jsx('rect', { x: 2, y: 4, width: 26, height: 16, rx: 8, fill: 'none', stroke: 'currentColor', strokeWidth: 4 }) });
     const entry = {
       key: KEY, strTitle: 'Oculus Quest', title: jsx('div', { children: 'Oculus Quest' }),
-      tab: jsx(Boundary, { children: icon }), panel: jsx(Boundary, { children: jsxs(React.Fragment, { children: [jsx(Panel, {}, 'hands'),
+      tab: jsx(Boundary, { children: icon }), panel: jsx(Boundary, { children: jsxs(React.Fragment, { children: [
+        CFG.dashboard ? jsx(Boundary, { children: jsx(Dashboard, {}) }, 'dashboard') : null, jsx(Panel, {}, 'hands'),
         haveLed ? jsx(Boundary, { children: jsx(LedPanel, {}) }, 'led') : null] }) }),
       vrPopupSize: 'fit-content', vrLocation: 'quick-access-menu',
     };
