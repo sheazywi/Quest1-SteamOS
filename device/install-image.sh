@@ -127,6 +127,10 @@ sh holo-qam.sh install
 sh holo-native-services.sh install
 sh holo-bluetooth.sh install
 sh holo-desktop.sh install
+if [ -x /usr/local/lib/q1-dashboard ]; then
+	install -Dm755 q1-dashboard /usr/local/bin/q1-dashboard
+	install -Dm644 q1-dashboard.desktop /usr/share/applications/q1-dashboard.desktop
+fi
 sh holo-flatpak-gpu.sh install
 sh holo-bootsplash.sh install
 # the flashed slot marked successful at each boot, or the bootloader falls back to the other slot after a few

@@ -1,5 +1,31 @@
 # Desktop mode
 
+## 2026-12-12 — Optional Quest Dashboard
+
+The GPUI app in src/dashboard runs on demand on Steam's X display. Build
+with `cargo build --locked --release` on a Linux ARM64 build host with X11,
+xkbcommon, xkbcommon-x11 and FreeType development libraries. Alternatively
+cross-build with aarch64-linux-gnu-gcc and an ARM64 sysroot. Supply the
+absolute executable path as Q1_DASHBOARD_BIN to tools/build-native.sh.
+The image installs the Quest Dashboard desktop entry and a launcher at
+/usr/local/bin/q1-dashboard. Run it as steamos. Close exits the process.
+
+The default EGL path aborted on the Android window check. The launcher
+selects Linux EGL first and enables the project's X11 Vulkan presentation.
+An isolated Xvfb window with an empty home rendered on the Quest. The app
+also opened on display :1 for a nine-second test (72,005 KiB PSS at five
+seconds), then exited on timeout. Steam, SteamVR and quest1-apps remained
+active. No Steam web process was disabled. This prototype adds memory
+while open. FPS is hidden with panels off. The streaming indicator uses only
+the first four bytes of the shared submit counter.
+
+The installed game list reads local app manifests. Launch and settings
+requests are delegated to the running Steam client. The audio buttons
+use wpctl, hand mode goes through q1-qam and room view toggles route (b).
+Sleep and power-menu requests require a second click. Worn overlay input,
+live game launches, Steam settings routes, audio, sleep and stream controls
+remain unverified. To omit the app, leave Q1_DASHBOARD_BIN unset.
+
 ## How the Steam Frame does it
 
 - Steam's "+" menu lists the `.desktop` entries Steam can launch. `deckard-nested-desktop.desktop` (package
