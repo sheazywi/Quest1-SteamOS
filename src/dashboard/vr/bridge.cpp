@@ -4,8 +4,11 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <fcntl.h>
+#include <signal.h>
 #include <sys/mman.h>
+#include <sys/wait.h>
 #include <unistd.h>
 using namespace vr;
 
@@ -54,10 +57,13 @@ static bool sysDown;
 static bool sysPendingTap;
 static std::chrono::steady_clock::time_point sysDownSince, sysTapAt;
 static uint32_t prevScenePid;
-// Theater Mode state for Steam Remote Play / PC Desktop (streaming_client's SDL3 OpenVR overlay).
+// Theater Mode & 3D Luxury Cinema state for Steam Remote Play / PC Desktop.
 static VROverlayHandle_t streamOv = k_ulOverlayHandleInvalid;
 static bool streamWasActive;
 static bool theaterPlaced;
+static bool cinemaEnabled = true;
+static bool cinemaPoseApplied;
+static pid_t cinemaPid;
 static float theaterWidth = 3.0f;
 static float theaterDist = 2.6f;
 static float theaterCurv = 0.28f;
@@ -65,31 +71,132 @@ static float theaterDown = 0.04f;
 static std::chrono::steady_clock::time_point nextStreamCheck;
 static void place_overlay(VROverlayHandle_t o, float dist, float down);
 
+static bool find_stream_overlay(IVROverlay *ov, VROverlayHandle_t *out)
+{
+    VROverlayHandle_t h = k_ulOverlayHandleInvalid;
+    if (FILE *f = fopen("/tmp/q1-stream-overlay-key", "r")) {
+        char key[160] = {0};
+        if (fgets(key, sizeof(key), f)) {
+            size_t len = strlen(key);
+            while (len > 0 && (key[len - 1] == '\n' || key[len - 1] == '\r')) key[--len] = '\0';
+            if (len > 0 && ov->FindOverlay(key, &h) == VROverlayError_None &&
+                h != k_ulOverlayHandleInvalid) {
+                fclose(f);
+                *out = h;
+                return true;
+            }
+        }
+        fclose(f);
+    }
+    if (ov->FindOverlay("steamlink_openvr", &h) == VROverlayError_None &&
+        h != k_ulOverlayHandleInvalid) {
+        *out = h;
+        return true;
+    }
+    return false;
+}
+
+static void reap_cinema()
+{
+    if (cinemaPid <= 0) return;
+    int st = 0;
+    if (waitpid(cinemaPid, &st, WNOHANG) > 0) {
+        fprintf(stderr, "q1-panel: q1-cinema exited (pid=%d)\n", (int)cinemaPid);
+        cinemaPid = 0;
+        cinemaPoseApplied = false;
+    }
+}
+
+static void start_cinema()
+{
+    if (!cinemaEnabled) return;
+    reap_cinema();
+    if (cinemaPid > 0) return;
+    if (access("/usr/local/bin/q1-cinema", X_OK) != 0) return;
+    unlink("/tmp/q1-cinema-screen.pose");
+    pid_t pid = fork();
+    if (pid == 0) {
+        execl("/usr/local/bin/q1-cinema", "q1-cinema", (char *)nullptr);
+        _exit(127);
+    }
+    if (pid > 0) {
+        cinemaPid = pid;
+        cinemaPoseApplied = false;
+        fprintf(stderr, "q1-panel: started 3D Luxury Cinema (pid=%d)\n", (int)pid);
+    }
+}
+
+static void stop_cinema()
+{
+    if (cinemaPid > 0) {
+        kill(cinemaPid, SIGTERM);
+        int st = 0;
+        for (int i = 0; i < 20; ++i) {
+            if (waitpid(cinemaPid, &st, WNOHANG) > 0) break;
+            usleep(10000);
+        }
+        fprintf(stderr, "q1-panel: stopped 3D Luxury Cinema (pid=%d)\n", (int)cinemaPid);
+        cinemaPid = 0;
+    }
+    cinemaPoseApplied = false;
+    unlink("/tmp/q1-cinema-screen.pose");
+}
+
+static bool try_place_on_cinema_screen(IVROverlay *ov, VROverlayHandle_t h)
+{
+    FILE *f = fopen("/tmp/q1-cinema-screen.pose", "r");
+    if (!f) return false;
+    HmdMatrix34_t m{};
+    float w = 6.0f, c = 0.16f;
+    int n = fscanf(f, "%f %f %f %f %f %f %f %f %f %f %f %f %f %f",
+                   &m.m[0][0], &m.m[0][1], &m.m[0][2], &m.m[0][3],
+                   &m.m[1][0], &m.m[1][1], &m.m[1][2], &m.m[1][3],
+                   &m.m[2][0], &m.m[2][1], &m.m[2][2], &m.m[2][3],
+                   &w, &c);
+    fclose(f);
+    if (n != 14) return false;
+    ov->SetOverlayWidthInMeters(h, w);
+    ov->SetOverlayCurvature(h, c);
+    ov->SetOverlayTransformAbsolute(h, vr::TrackingUniverseStanding, &m);
+    return true;
+}
+
 static void apply_theater(IVROverlay *ov, bool reposition)
 {
     VROverlayHandle_t h = k_ulOverlayHandleInvalid;
-    if (ov->FindOverlay("steamlink_openvr", &h) != VROverlayError_None ||
-        h == k_ulOverlayHandleInvalid) {
+    if (!find_stream_overlay(ov, &h)) {
         streamOv = k_ulOverlayHandleInvalid;
         theaterPlaced = false;
+        cinemaPoseApplied = false;
         return;
     }
     streamOv = h;
-    ov->SetOverlayWidthInMeters(streamOv, theaterWidth);
-    ov->SetOverlayCurvature(streamOv, theaterCurv);
     ov->SetOverlayAlpha(streamOv, 1.0f);
     ov->SetOverlayInputMethod(streamOv, VROverlayInputMethod_Mouse);
     ov->SetOverlayFlag(streamOv, VROverlayFlags_MakeOverlaysInteractiveIfVisible, true);
     ov->SetOverlayFlag(streamOv, VROverlayFlags_VisibleInDashboard, true);
-    if (reposition || !theaterPlaced) {
-        place_overlay(streamOv, theaterDist, theaterDown);
-        theaterPlaced = true;
+
+    bool inCinema = false;
+    if (cinemaEnabled && cinemaPid > 0) {
+        if (try_place_on_cinema_screen(ov, streamOv)) {
+            inCinema = true;
+            cinemaPoseApplied = true;
+            theaterPlaced = true;
+        }
+    }
+    if (!inCinema) {
+        ov->SetOverlayWidthInMeters(streamOv, theaterWidth);
+        ov->SetOverlayCurvature(streamOv, theaterCurv);
+        if (reposition || !theaterPlaced) {
+            place_overlay(streamOv, theaterDist, theaterDown);
+            theaterPlaced = true;
+        }
     }
     auto se = ov->ShowOverlay(streamOv);
-    if (reposition) {
+    if (reposition || inCinema) {
         fprintf(stderr,
-                "q1-panel: theater placed steamlink_openvr (show=%d, w=%.2f, d=%.2f, c=%.2f)\n",
-                (int)se, theaterWidth, theaterDist, theaterCurv);
+                "q1-panel: theater placed stream overlay (show=%d, cinema=%d, w=%.2f, d=%.2f, c=%.2f)\n",
+                (int)se, inCinema ? 1 : 0, theaterWidth, theaterDist, theaterCurv);
     }
 }
 
@@ -449,21 +556,24 @@ static void poll_stream_overlay(IVROverlay *ov, std::chrono::steady_clock::time_
 {
     if (now < nextStreamCheck) return;
     nextStreamCheck = now + std::chrono::milliseconds(250);
+    reap_cinema();
     VROverlayHandle_t h = k_ulOverlayHandleInvalid;
-    bool activeNow =
-        (ov->FindOverlay("steamlink_openvr", &h) == VROverlayError_None &&
-         h != k_ulOverlayHandleInvalid);
+    bool activeNow = find_stream_overlay(ov, &h);
     if (activeNow) {
         if (!streamWasActive || h != streamOv) {
             streamWasActive = true;
             streamOv = h;
             theaterPlaced = false;
+            cinemaPoseApplied = false;
+            if (cinemaEnabled) start_cinema();
             apply_theater(ov, true);
             if (standalone && quickState == 2 && quickPanel) {
                 quickState = 0;
                 ov->HideOverlay(quickPanel);
                 fprintf(stderr, "q1-panel: stream started, hiding quickPanel for Theater Mode\n");
             }
+        } else if (cinemaEnabled && cinemaPid > 0 && !cinemaPoseApplied) {
+            apply_theater(ov, false);
         } else if (!ov->IsOverlayVisible(streamOv)) {
             apply_theater(ov, false);
         }
@@ -471,7 +581,10 @@ static void poll_stream_overlay(IVROverlay *ov, std::chrono::steady_clock::time_
         streamWasActive = false;
         streamOv = k_ulOverlayHandleInvalid;
         theaterPlaced = false;
-        fprintf(stderr, "q1-panel: stream ended (steamlink_openvr gone)\n");
+        cinemaPoseApplied = false;
+        stop_cinema();
+        unlink("/tmp/q1-stream-overlay-key");
+        fprintf(stderr, "q1-panel: stream ended (stream overlay gone)\n");
         if (standalone && VRApplications()->GetCurrentSceneProcessId() == 0 && quickState == 0 &&
             quickPanel) {
             quickState = 2;
@@ -488,7 +601,27 @@ extern "C" bool stream_active()
 
 extern "C" void theater_recenter()
 {
+    if (cinemaEnabled && cinemaPid > 0) {
+        unlink("/tmp/q1-cinema-screen.pose");
+        kill(cinemaPid, SIGUSR1);
+        cinemaPoseApplied = false;
+    }
     apply_theater(VROverlay(), true);
+}
+
+extern "C" void theater_cinema(bool enable)
+{
+    cinemaEnabled = enable;
+    if (streamWasActive) {
+        if (enable) {
+            start_cinema();
+            cinemaPoseApplied = false;
+        } else {
+            stop_cinema();
+            theaterPlaced = false;
+        }
+        apply_theater(VROverlay(), true);
+    }
 }
 
 extern "C" void theater_config(float width, float dist, float curv)
@@ -520,7 +653,7 @@ extern "C" bool visible()
         if (pid != 0 && prevScenePid == 0 && quickState == 2) {
             quickState = 0;
             if (quickPanel) ov->HideOverlay(quickPanel);
-        } else if (pid == 0 && prevScenePid != 0 && quickState == 0) {
+        } else if (pid == 0 && prevScenePid != 0 && quickState == 0 && !streamWasActive) {
             quickState = 2;
             place_overlay(quickPanel, 1.8f, 0.06f);
             if (quickPanel) ov->ShowOverlay(quickPanel);
@@ -773,6 +906,7 @@ int main()
         rc = panel_run();
         if (!closed) detach_panel();
     }
+    stop_cinema();
     if (!closed) VR_Shutdown();
     return rc;
 }

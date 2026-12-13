@@ -779,6 +779,13 @@ impl Panel {
             // Middle row: Left = Theater Screen Adjustments, Right = Multi-Screen Presets
             p.card(Rect(76, 228, 456, 152), CARD);
             p.text(98, 256, 12, SUB, "THEATER SCREEN");
+            self.tile(
+                p,
+                Rect(310, 236, 198, 26),
+                if self.cinema_on() { "3D Cinema: ON" } else { "Passthrough Mode" },
+                ToggleCinema,
+                self.cinema_on(),
+            );
             let controls = [
                 ("Size", format!("{:.2} m", self.theater_w()), TheaterSize(-1), TheaterSize(1)),
                 ("Distance", format!("{:.1} m", self.theater_d()), TheaterDist(-1), TheaterDist(1)),

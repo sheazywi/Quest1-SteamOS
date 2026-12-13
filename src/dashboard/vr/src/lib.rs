@@ -28,6 +28,7 @@ unsafe extern "C" {
     fn quick_show();
     fn stream_active() -> bool;
     fn theater_recenter();
+    fn theater_cinema(enable: bool);
     fn theater_config(width: f32, dist: f32, curv: f32);
     fn theater_focus();
     fn time(t: *mut i64) -> i64;
@@ -161,6 +162,14 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
         }
         Command::TheaterRecenter => {
             ui.status = "Screen recentered";
+        }
+        Command::ToggleCinema => {
+            ui.cinema_off = !ui.cinema_off;
+            ui.status = if ui.cinema_on() {
+                "3D Luxury Cinema enabled"
+            } else {
+                "Passthrough Theater enabled"
+            };
         }
         Command::TheaterFocus => {
             ui.menu = false;
@@ -487,6 +496,7 @@ fn run() -> Result<()> {
                 }
                 match cmd {
                     Command::TheaterRecenter => unsafe { theater_recenter() },
+                    Command::ToggleCinema => unsafe { theater_cinema(ui.cinema_on()) },
                     Command::TheaterFocus => unsafe { theater_focus() },
                     Command::TheaterSize(_)
                     | Command::TheaterDist(_)
@@ -702,7 +712,14 @@ fn remote_pc_and_theater() {
     assert!(ui.paint(&mut pixels, true));
     assert!(ui.targets.iter().any(|(_, c)| *c == Command::TheaterFocus));
     assert!(ui.targets.iter().any(|(_, c)| *c == Command::TheaterRecenter));
+    assert!(ui.targets.iter().any(|(_, c)| *c == Command::ToggleCinema));
     assert!(ui.targets.iter().any(|(_, c)| *c == Command::Run(Action::StopStream)));
+
+    assert!(ui.cinema_on());
+    activate(&mut ui, Command::ToggleCinema);
+    assert!(!ui.cinema_on());
+    activate(&mut ui, Command::ToggleCinema);
+    assert!(ui.cinema_on());
 
     assert_eq!(activate(&mut ui, Command::Run(Action::StopStream)), Some(Action::StopStream));
     assert!(ui.active_stream_name.is_empty());

@@ -187,6 +187,7 @@ pub enum Command {
     TheaterDist(i8),
     TheaterCurve(i8),
     SelectScreen(usize),
+    ToggleCinema,
 }
 #[derive(Default)]
 pub struct Panel {
@@ -231,9 +232,13 @@ pub struct Panel {
     pub theater_dist: f32,
     pub theater_curve: f32,
     pub active_screen: usize,
+    pub cinema_off: bool,
     pub remote_recent: Vec<(u32, String)>,
 }
 impl Panel {
+    pub fn cinema_on(&self) -> bool {
+        !self.cinema_off
+    }
     pub fn theater_w(&self) -> f32 {
         if self.theater_width >= 1.5 { self.theater_width } else { 3.0 }
     }
