@@ -32,7 +32,14 @@ unsafe extern "C" {
     fn cairo_set_font_size(c: C, size: f64);
     fn cairo_move_to(c: C, x: f64, y: f64);
     fn cairo_show_text(c: C, s: *const c_char);
+    #[allow(dead_code)] // used once the bar is its own overlay
+    fn cairo_translate(c: C, x: f64, y: f64);
 }
+// The bottom dock alone, as its own surface: the size the dock takes inside the panel.
+#[allow(dead_code)]
+pub const BAR_W: u32 = 860;
+#[allow(dead_code)]
+pub const BAR_H: u32 = 56;
 const BG: u32 = 0x131922;
 const RAIL: u32 = 0x151b24;
 const CARD: u32 = 0x1c2430;
@@ -146,11 +153,20 @@ pub struct Panel {
     pub bar_only: bool,
 }
 impl Panel {
-    pub fn hit(&self, x: f32, y: f32) -> Option<(Rect, Command)> {
+    fn find(&self, x: f32, y: f32) -> Option<(Rect, Command)> {
         self.targets
             .iter()
             .copied()
             .find(|(r, _)| r.contains(x, H as f32 - 1. - y))
+    }
+    pub fn hit(&self, x: f32, y: f32) -> Option<(Rect, Command)> {
+        self.find(x, y)
+    }
+    // The bar surface is the dock's area of the panel: translate its coordinates back.
+    // The dock's bottom edge is 8 px above the panel's (608 - 600).
+    #[allow(dead_code)] // used once the bar is its own overlay
+    pub fn hit_bar(&self, x: f32, y: f32) -> Option<(Rect, Command)> {
+        self.find(x + 112., y + (H - 600) as f32)
     }
     pub fn paint(&mut self, pixels: &mut [u8], full: bool) -> bool {
         if pixels.len() != super::memory::BYTES {
@@ -185,6 +201,33 @@ impl Panel {
             if self.menu && !self.warning {
                 self.menu_popup(&p);
             }
+            cairo_surface_flush(s);
+            let ok = cairo_status(p.0) == 0;
+            cairo_destroy(p.0);
+            cairo_surface_destroy(s);
+            ok
+        }
+    }
+    // Draws only the bottom dock into its own BAR_W x BAR_H surface, for the bar
+    // overlay that can outlive the dashboard. Hit testing for it is hit_bar.
+    #[allow(dead_code)] // used once the bar is its own overlay
+    pub fn paint_bar(&mut self, pixels: &mut [u8]) -> bool {
+        if pixels.len() != (BAR_W * BAR_H * 4) as usize {
+            return false;
+        }
+        self.targets.clear();
+        unsafe {
+            let s = cairo_image_surface_create_for_data(
+                pixels.as_mut_ptr(),
+                0,
+                BAR_W as i32,
+                BAR_H as i32,
+                BAR_W as i32 * 4,
+            );
+            let p = Pen(cairo_create(s));
+            // The dock is drawn at (112, 544) in the panel; bring it to the origin.
+            cairo_translate(p.0, -112., -544.);
+            self.chrome(&p, true, false);
             cairo_surface_flush(s);
             let ok = cairo_status(p.0) == 0;
             cairo_destroy(p.0);
@@ -328,4 +371,22 @@ fn render_and_hit() {
     assert_ne!(&before[..split], &pixels[..split]);
     assert_eq!(&before[split..], &pixels[split..]);
     assert!(!ui.paint(&mut [], true))
+}
+
+#[test]
+fn bar_surface() {
+    let mut ui = Panel::default();
+    ui.clock = "9:25 AM".into();
+    ui.ctrl_bat = [Some(50), None];
+    let mut pixels = vec![0; (BAR_W * BAR_H * 4) as usize];
+    assert!(ui.paint_bar(&mut pixels));
+    assert!(pixels.chunks_exact(4).any(|px| px[3] != 0));
+    // Quest Home is (466, 545)-(524, 599) in the panel, so (354, 1)-(412, 55) here.
+    assert_eq!(
+        ui.hit_bar(383., 27.).map(|v| v.1),
+        Some(Command::Go(View::Home))
+    );
+    // Only the dock is drawn: no rail entries on the bar surface.
+    assert!(!ui.targets.iter().any(|t| t.1 == Command::Go(View::Library)));
+    assert!(!ui.paint_bar(&mut []));
 }
