@@ -389,6 +389,21 @@ fn bar_only_shows_just_the_dock() {
 }
 
 #[test]
+fn menu_is_modal() {
+    let mut ui = Panel::default();
+    let mut buf = vec![0; crate::memory::BYTES];
+    assert!(ui.paint(&mut buf, true));
+    crate::activate(&mut ui, Menu);
+    assert!(ui.paint(&mut buf, true));
+    assert!(ui.targets.iter().any(|t| t.1 == Go(View::Home)));
+    assert!(ui.targets.iter().any(|t| t.1 == MenuDismiss));
+    // The page under the menu is not clickable.
+    assert!(!ui.targets.iter().any(|t| t.1 == Go(View::Wifi)));
+    crate::activate(&mut ui, MenuDismiss);
+    assert!(!ui.menu);
+}
+
+#[test]
 fn home_has_every_section() {
     let mut ui = Panel::default();
     let mut buf = vec![0; crate::memory::BYTES];
