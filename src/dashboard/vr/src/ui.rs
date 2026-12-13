@@ -187,6 +187,9 @@ pub enum Command {
     TheaterDist(i8),
     TheaterCurve(i8),
     SelectScreen(usize),
+    ScreenConnect(usize),
+    ResetPanel,
+    PickApp(bool),
     ToggleCinema,
 }
 #[derive(Default)]
@@ -234,6 +237,7 @@ pub struct Panel {
     pub theater_curve: f32,
     pub active_screen: usize,
     pub cinema_off: bool,
+    pub picking: bool,
     pub remote_recent: Vec<(u32, String)>,
 }
 impl Panel {

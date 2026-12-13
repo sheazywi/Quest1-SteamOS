@@ -23,6 +23,16 @@ bottom bar ([desktop.md](desktop.md), "Our panel is the dashboard of a Steam Lin
 VR session"). Our panel comes back by itself when the session ends. Make sure
 SteamVR is installed and running on the PC first, with `driver_vrlink` enabled.
 
+Inside our panel during a session, the Remote PC & Theater tab gives you:
+
+- **Displays 1 / 2 / 3** — pick the screen layout; the `▶ Connect` button starts the PC desktop on that screen
+  (outside a VR session). During a Steam Link VR session the button reads `Set`, because your PC draws the VR scene
+  itself; the choice is what Theater uses afterwards.
+- **＋ Add app** — opens a picker with your PC apps; choosing one launches it and pins it to the Quick Switch row.
+  Pins are remembered across restarts.
+- **Reset position** — puts the panel back in front of you if you turned or moved since opening it (and re-centres
+  the cinema when it is running).
+
 ### Stream a PC game ("Play on PC")
 1. Open **Library** or **PC Games** and choose any PC-hosted title.
 2. Select **Play on PC**.

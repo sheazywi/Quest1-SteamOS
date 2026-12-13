@@ -803,6 +803,26 @@ extern "C" bool vr_stream_active()
     return vrSessionWasActive;
 }
 
+extern "C" void quick_reset()
+{
+    auto ov = VROverlay();
+    // Put our panel back in front of where the user stands now (they may have moved or turned since it opened), and
+    // forget the dragged bar's placement. In a Steam Link VR session the panel is the dashboard, so this is how the
+    // user gets it back in view without closing and reopening it.
+    if (quickPanel && quickState == 2) {
+        place_overlay(quickPanel, streamWasActive ? 1.65f : 1.8f, streamWasActive ? 0.10f : 0.06f);
+        ov->ShowOverlay(quickPanel);
+    }
+    if (cinemaEnabled && cinemaPid > 0) {
+        unlink("/tmp/q1-cinema-screen.pose");
+        kill(cinemaPid, SIGUSR1);
+        cinemaPoseApplied = false;
+    }
+    theaterPlaced = false;
+    if (streamWasActive) apply_theater(ov, true);
+    fprintf(stderr, "q1-panel: panel position reset\n");
+}
+
 extern "C" void theater_recenter()
 {
     if (cinemaEnabled && cinemaPid > 0) {

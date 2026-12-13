@@ -206,10 +206,25 @@ What the bridge does while vrlink is the scene app (`visible()`, first branch af
 The users of the panel in a session see the Remote PC & Theater view with "Steam Link VR • SteamVR on PC" and
 "Stop SteamVR session" (`vr_stream_active`), plus the taskbar/monitors/games entries that were already there.
 
-Checked on the headset: panel relinked with RUNPATH verified, installed atomically (backup `/tmp/q1-panel.bak4`),
-restarted through `q1restart.sh`; it starts standalone, shows the quick panel and logs the bar removal as before
-(`savedW: 1.000`). Not checked yet: the session itself worn (STEAM opening our panel over vrlink, laser on it, the
-fallback opening Steam's dashboard), and Theater with a real PC stream.
+What the Remote PC & Theater view does with a session (2026-12-13):
+
+- **Displays 1 / 2 / 3** each have a `▶ Connect` button that sets that layout and starts the PC desktop stream onto
+  it. In a session it reads `Set` instead: the PC renders the scene itself, so there is no screen of ours to fill,
+  and the choice is what Theater uses next time. While a session runs, the app tiles of Quick Switch refuse to start
+  a flat stream (a second `streaming_client` beside vrlink breaks the session) and say so.
+- **＋ Add app** opens a picker listing the PC apps of the catalog; choosing one launches it and pins it to Quick
+  Switch. The pins are written to `~/.config/q1-panel/pinned.tsv` (id and title), so the row survives a panel
+  restart, and up to six are kept (newest first).
+- **Reset position** (in the Displays card) re-places our panel in front of where the user stands now, forgets a
+  dragged bar, and re-centres the cinema if one runs (`quick_reset()` in `src/dashboard/vr/bridge.cpp`). This is the
+  way back if the panel is out of view in a session without closing it.
+
+Checked on the headset: panel tests 28/28, relinked with RUNPATH verified, installed atomically (backup
+`/tmp/q1-panel.bak6`), restarted through `q1restart.sh` with a live Steam Link VR session running; the session
+survived and the panel logged its stand-down for vrlink. A simulated right-Oculus press (`/tmp/quest1-ctrl-press`)
+does not reach the panel: the driver publishes `/dev/shm/quest1-sysbtn` from real input only, so opening our panel in
+a session is a worn check. Not checked: the session worn (STEAM opening our panel over vrlink, laser on it, Connect
+and Reset position in it), and Theater with a real PC stream.
 
 ## 2026-12-12 — Touch bindings for local games
 

@@ -763,6 +763,7 @@ impl Panel {
                         Run(Action::StopVrStream),
                         true,
                     );
+                    self.tile(p, Rect(590, 116, 148, 40), "PC Games", Go(Pc), false);
                 } else {
                     p.label(
                         Rect(100, 134, 480, 32),
@@ -835,6 +836,11 @@ impl Panel {
 
             p.card(Rect(548, 228, 460, 152), CARD);
             p.text(570, 256, 12, SUB, "DISPLAYS & LAYOUTS");
+            if self.vr_stream_active {
+                self.tile(p, Rect(880, 246, 108, 24), "Reset panel", ResetPanel, false);
+            } else {
+                self.tile(p, Rect(884, 246, 104, 24), "Reset position", ResetPanel, false);
+            }
             let screens = [
                 (0, "Display 1 · Standard", "3.0 m  •  28% curve"),
                 (1, "Display 2 · Desk", "2.4 m  •  16% curve"),
@@ -842,7 +848,7 @@ impl Panel {
             ];
             for (i, title_s, sub_s) in screens {
                 let y = 268 + i as i32 * 34;
-                let r = Rect(568, y, 420, 30);
+                let r = Rect(568, y, 340, 30);
                 self.targets.push((r, SelectScreen(i)));
                 let sel = self.active_screen == i;
                 let focus = self.hover == Some(r);
@@ -860,11 +866,43 @@ impl Panel {
                 if sel {
                     p.block(Rect(568, y + 4, 3, 22), 0x1a9fff);
                 }
-                p.label(Rect(580, y, 220, 30), 13, if sel { LIGHT } else { SUB }, title_s);
-                p.label(Rect(816, y, 162, 30), 12, if sel { MINT } else { SUB }, sub_s);
+                p.label(Rect(580, y, 230, 30), 13, if sel { LIGHT } else { SUB }, title_s);
+                p.label(Rect(806, y, 96, 30), 12, if sel { MINT } else { SUB }, sub_s);
+                // Connect fills that screen with the PC desktop (Theater); in a Steam Link VR session the PC
+                // renders the scene itself, so the button only sets the layout Theater will use.
+                let cr = Rect(914, y + 1, 80, 28);
+                self.push_target(cr, ScreenConnect(i));
+                let cfocus = self.is_hovered(cr);
+                p.round(cr, if cfocus { FOCUS } else { 0x243b55 }, 6.);
+                p.label(
+                    Rect(916, y + 1, 78, 28),
+                    12,
+                    if cfocus { LIGHT } else { MINT },
+                    if self.vr_stream_active { "Set" } else { "▶ Connect" },
+                );
             }
 
-            // Bottom row: Quick PC Apps & Games Switcher (Desktop + recent/top PC titles)
+            // Bottom row: Quick PC Apps & Games Switcher (Desktop + recent/top PC titles) and "+ Add app".
+            if self.picking {
+                p.card(Rect(76, 396, 932, 140), CARD);
+                p.text(96, 424, 12, SUB, "ADD ANY PC APP TO THE DASHBOARD");
+                self.tile(p, Rect(884, 412, 104, 26), "Done", PickApp(false), false);
+                let apps: Vec<_> = self.catalog.iter().filter(|g| g.pc).take(6).collect();
+                for (i, g) in apps.iter().enumerate() {
+                    let x = 96 + (i % 2) as i32 * 440;
+                    let y = 442 + (i / 2) as i32 * 30;
+                    let r = Rect(x, y, 424, 26);
+                    self.targets.push((r, Run(Action::Stream(g.id))));
+                    let focus = self.is_hovered(r);
+                    p.round(r, if focus { FOCUS } else { 0x1b232e }, 6.);
+                    p.label(Rect(x + 10, y, 384, 26), 12, if focus { LIGHT } else { SUB }, &g.title);
+                    p.label(Rect(x + 396, y, 24, 26), 12, MINT, "+");
+                }
+                if apps.is_empty() {
+                    p.text(96, 452, 13, SUB, "No PC apps found yet: connect to the PC once.");
+                }
+                return true;
+            }
             p.text(76, 408, 12, SUB, "QUICK SWITCH  •  PC DESKTOP & APPS");
             let mut entries: Vec<(String, Command, bool)> = vec![(
                 "PC Desktop".into(),
@@ -872,7 +910,7 @@ impl Panel {
                 live && active_name == "PC Desktop",
             )];
             for (id, title_g) in &self.remote_recent {
-                if entries.len() >= 4 {
+                if entries.len() >= 3 {
                     break;
                 }
                 entries.push((
@@ -882,7 +920,7 @@ impl Panel {
                 ));
             }
             for g in self.catalog.iter().filter(|g| g.pc) {
-                if entries.len() >= 4 {
+                if entries.len() >= 3 {
                     break;
                 }
                 if entries.iter().any(|(t, _, _)| t == &g.title) {
@@ -894,11 +932,19 @@ impl Panel {
                     live && active_name == g.title.as_str(),
                 ));
             }
+            let filled = entries.len();
             for (i, (label, cmd, is_live)) in entries.into_iter().enumerate() {
                 let x = 76 + i as i32 * 236;
                 let r = Rect(x, 420, 224, 54);
                 self.tile(p, r, &label, cmd, is_live);
             }
+            self.tile(
+                p,
+                Rect(76 + filled as i32 * 236, 420, 224, 54),
+                "＋  Add app",
+                PickApp(true),
+                false,
+            );
             return true;
         }
         if self.view == Performance {

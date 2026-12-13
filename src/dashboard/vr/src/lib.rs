@@ -29,6 +29,7 @@ unsafe extern "C" {
     fn stream_active() -> bool;
     fn vr_stream_active() -> bool;
     fn theater_recenter();
+    fn quick_reset();
     fn theater_cinema(enable: bool);
     fn theater_config(width: f32, dist: f32, curv: f32);
     fn theater_focus();
@@ -65,6 +66,39 @@ fn clock() -> String {
         tm.tm_min,
         if tm.tm_hour < 12 { "AM" } else { "PM" }
     )
+}
+// Pinned PC apps ("+ Add app" in the Remote PC view): id and title, one per line, so the row survives a panel
+// restart. The panel runs as the Steam user; an unwritable home only costs the pins.
+fn pins_path() -> std::path::PathBuf {
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/home/steamos".into());
+    std::path::PathBuf::from(home).join(".config/q1-panel/pinned.tsv")
+}
+fn pins_load() -> Vec<(u32, String)> {
+    let mut list = Vec::new();
+    if let Ok(text) = std::fs::read_to_string(pins_path()) {
+        for line in text.lines().take(6) {
+            let Some((id, name)) = line.split_once('\t') else {
+                continue;
+            };
+            if let Ok(id) = id.parse::<u32>() {
+                if !name.trim().is_empty() {
+                    list.push((id, name.trim().to_owned()));
+                }
+            }
+        }
+    }
+    list
+}
+fn pins_save(list: &[(u32, String)]) {
+    let path = pins_path();
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let body: String = list
+        .iter()
+        .map(|(id, name)| format!("{id}\t{}\n", name.replace('\t', " ")))
+        .collect();
+    let _ = std::fs::write(path, body);
 }
 fn dock(ui: &mut Panel) -> bool {
     let mut left = -1.;
@@ -161,6 +195,45 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
                 _ => "Cinema Screen (Large)",
             };
         }
+        // "Connect" on a display: choose that screen and stream the PC desktop onto it. Outside a Steam Link VR
+        // session (there the PC renders the scene itself, so there is no screen of ours to fill).
+        Command::ScreenConnect(idx) => {
+            let screen = idx % 3;
+            ui.active_screen = screen;
+            let (w, d, c) = match screen {
+                0 => (3.0, 2.6, 0.28),
+                1 => (2.4, 2.2, 0.16),
+                _ => (4.2, 3.0, 0.42),
+            };
+            ui.theater_width = w;
+            ui.theater_dist = d;
+            ui.theater_curve = c;
+            if ui.vr_stream_active {
+                ui.status = "Steam Link VR owns the scene: this display is used by Theater next time";
+            } else {
+                ui.active_stream_name = "PC Desktop".into();
+                ui.status = match screen {
+                    0 => "Connecting Display 1…",
+                    1 => "Connecting Display 2…",
+                    _ => "Connecting the large cinema screen…",
+                };
+                return Some(Action::Desktop);
+            }
+        }
+        Command::ResetPanel => {
+            ui.status = "Position reset";
+            ui.picking = false;
+        }
+        Command::PickApp(on) => {
+            ui.picking = on;
+            ui.status = if on {
+                "Pick any PC app to add"
+            } else {
+                ""
+            };
+            ui.reset_scroll();
+            ui.hover = None;
+        }
         Command::TheaterRecenter => {
             ui.status = "Screen recentered";
         }
@@ -178,6 +251,7 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
         }
         Command::Go(v) => {
             ui.menu = false;
+            ui.picking = false;
             if ui.view != v {
                 if ui.history.len() >= 16 {
                     ui.history.remove(0);
@@ -232,6 +306,12 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
             | Action::Mute
             | Action::Room(_)),
         ) => {
+            // A Steam Link VR session owns the VR scene on the PC: starting a flat Remote Play stream beside it
+            // breaks it (a second streaming_client over vrlink), so those tiles only explain themselves here.
+            if ui.vr_stream_active && matches!(a, Action::Stream(_) | Action::Desktop) {
+                ui.status = "Steam Link VR is running: stop it to use Theater";
+                return None;
+            }
             match a {
                 Action::Desktop => {
                     ui.active_stream_name = "PC Desktop".into();
@@ -247,7 +327,8 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
                     ui.active_stream_name = name.clone();
                     ui.remote_recent.retain(|(gid, _)| *gid != id);
                     ui.remote_recent.insert(0, (id, name));
-                    ui.remote_recent.truncate(4);
+                    ui.remote_recent.truncate(6);
+                    pins_save(&ui.remote_recent);
                     ui.status = "Launching on PC…";
                 }
                 Action::StopStream => {
@@ -273,6 +354,7 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
 fn run() -> Result<()> {
     let resident = std::env::var_os("Q1_HOME_SERVICE").is_some();
     let mut ui = Panel::default();
+    ui.remote_recent = pins_load();
     let mut bar = vec![0; (ui::BAR_W * ui::BAR_H * 4) as usize];
     let mut previous = None;
     let mut counter = 0;
@@ -512,6 +594,7 @@ fn run() -> Result<()> {
                 }
                 match cmd {
                     Command::TheaterRecenter => unsafe { theater_recenter() },
+                    Command::ResetPanel => unsafe { quick_reset() },
                     Command::ToggleCinema => unsafe { theater_cinema(ui.cinema_on()) },
                     Command::TheaterFocus => unsafe { theater_focus() },
                     Command::TheaterSize(_)
