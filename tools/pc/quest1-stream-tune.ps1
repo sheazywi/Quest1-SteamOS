@@ -4,6 +4,7 @@
 #   powershell -ExecutionPolicy Bypass -File quest1-stream-tune.ps1                 # show only, changes nothing
 #   powershell -ExecutionPolicy Bypass -File quest1-stream-tune.ps1 -Preset smooth # lowest decode time and latency
 #   powershell -ExecutionPolicy Bypass -File quest1-stream-tune.ps1 -Preset quality
+#   powershell -ExecutionPolicy Bypass -File quest1-stream-tune.ps1 -Preset sharp   # the sharpest at no decoder cost
 #   powershell -ExecutionPolicy Bypass -File quest1-stream-tune.ps1 -Restore        # puts the last backup back
 #
 # Why: the PC alone sizes the stream. With `driver_vrlink/automaticStreamFormatWidth` on, the PC picks the Steam
@@ -19,7 +20,7 @@
 # the file is kept next to it (steamvr.vrsettings.quest1-<time>.bak) before each change. Only the keys below are
 # touched; every other setting is kept as it is.
 param(
-    [ValidateSet('smooth', 'balanced', 'quality')] [string]$Preset = '',
+    [ValidateSet('smooth', 'balanced', 'quality', 'sharp')] [string]$Preset = '',
     [ValidateSet(960, 1024)] [int]$Width = 1024,
     [switch]$Restore,
     [string]$SteamPath = ''
@@ -39,9 +40,15 @@ $profiles = @{
     quality  = @{ vrlink = [ordered]@{ automaticStreamFormatWidth = $false; streamFormatWidth = $Width; '10bit' = $true
                                        targetBandwidth = 180; useSharpening = $true }
                   steamvr = [ordered]@{ preferredFoveatedAngle = 8 } }
+    # The same stream size as balanced, its detailed centre 16 degrees wider, where it matches the panels' ~15 px/deg
+    # (2026-12-13: 71.5-71.8 fps on the headset with the simulator, as with the normal centre), and more sharpening.
+    sharp    = @{ vrlink = [ordered]@{ automaticStreamFormatWidth = $false; streamFormatWidth = $Width; '10bit' = $false
+                                       targetBandwidth = 160; useSharpening = $true; sharpeningStrength = 0.6 }
+                  steamvr = [ordered]@{ preferredFoveatedAngle = 16 } }
 }
 # Shown whether set or not: the keys above, and those worth knowing when reading a session's logs.
 $showVrlink = @('automaticStreamFormatWidth', 'streamFormatWidth', '10bit', 'automaticBandwidth', 'targetBandwidth', 'useSharpening',
+                'sharpeningStrength',
                 'maxVideoQueueLatencyUs', 'foveationMode')
 $showSteamvr = @('preferredFoveatedAngle', 'enableLinuxVulkanAsync', 'motionSmoothing')
 

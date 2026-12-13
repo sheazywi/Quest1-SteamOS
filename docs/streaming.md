@@ -1788,6 +1788,7 @@ with Valve's defaults read from the installed SteamVR, and on request writes a p
 | smooth | 1024, automatic off | off | 130 | on | 0 |
 | balanced | 1024, automatic off | off | 160 | on | 0 |
 | quality | 1024, automatic off | on | 180 | on | +8 |
+| sharp | 1024, automatic off | off | 160 | on, strength 0.6 | +16 |
 
 Why these values: 8 bits skips venus's split mode (11.0 against 12.7 ms from packet to frame at ~140 KB, 2026-11-11),
 at the cost of some banding in dark gradients; a smaller bitrate makes smaller frames (venus: ~10 ms plus ~1.5 ms per
@@ -1803,6 +1804,20 @@ sight. The headset's own side (power saving, interrupts on CPU 7) is set up by t
 To check a preset (worn, one game, 10 min each, same scene): the PC's `vrlink_pa_*.json` counts (DecodeSlow,
 DegateSkipped, NotDisplayed, DisplayedLate), `vrlink_aftm_*.csv` decode p50/p99, and the shim's "no new picture" lines
 in `journalctl -u steam`.
+
+### A wider sharp centre, and what "2K" would take (2026-12-13)
+
+The user wants the sharpest picture. Measured on the headset, nobody wearing it, with no PC stream:
+
+- 2048 per view is four times today's pixels; the decoder cannot. 8-bit HEVC clips at ~60 Mbit/s of `vdectest` (two
+  paced runs each): 1024 per view 12.5-13.2 ms a frame, 1088 13.9-14.0, 1152 16.4; flat out 128, 114 and 102 fps.
+  Only 1024 stays under a 72 Hz frame (13.9 ms), so the width stays.
+- The inset can be wider. `streamsim` with the insets' places scaled in a scratch copy: x1.19 (about +8) and x1.40
+  (about +16) ran at 71.5-71.8 fps like x1, the GPU at its lowest clock. The loss of fps seen on 2026-11-30 did not
+  show; Monado has composited the picture since. Panels off, so worn GPU load is not covered.
+
+Hence the `sharp` preset: the centre covers ~64 degrees instead of ~48, at about the panels' own density (~15 px/deg).
+Not judged worn yet, nor with a real stream.
 
 ### Manual bandwidth and a width trial (2026-12-11)
 
