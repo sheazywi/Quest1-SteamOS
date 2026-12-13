@@ -115,6 +115,33 @@ impl Cache {
     }
 }
 #[test]
+fn file_decode() {
+    let dir = std::env::temp_dir().join(format!("q1-art-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("t.bmp");
+    // 2x2 24-bit BMP: bottom-up rows of 2 BGR pixels padded to 4 bytes.
+    let row = [0u8, 0, 255, 0, 255, 0, 0, 0];
+    let mut b = b"BM".to_vec();
+    b.extend_from_slice(&70u32.to_le_bytes());
+    b.extend_from_slice(&[0; 4]);
+    b.extend_from_slice(&54u32.to_le_bytes());
+    b.extend_from_slice(&40u32.to_le_bytes());
+    b.extend_from_slice(&2i32.to_le_bytes());
+    b.extend_from_slice(&2i32.to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes());
+    b.extend_from_slice(&24u16.to_le_bytes());
+    b.extend_from_slice(&0u32.to_le_bytes());
+    b.extend_from_slice(&16u32.to_le_bytes());
+    b.extend_from_slice(&[0; 16]);
+    b.extend_from_slice(&row);
+    b.extend_from_slice(&row);
+    std::fs::write(&path, &b).unwrap();
+    let mut cache = Cache::default();
+    assert!(cache.file((1, 2, 2), &path).is_some());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn cache_limit() {
     let mut cache = Cache::default();
     assert!(cache.get((0, 513, 320)).is_none());

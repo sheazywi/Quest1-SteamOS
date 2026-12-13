@@ -413,6 +413,19 @@ fn home_has_every_section() {
 }
 
 #[test]
+fn shot_view_goes_back_to_media() {
+    let mut ui = Panel {
+        view: View::Shot(0),
+        ..Default::default()
+    };
+    let mut buf = vec![0; crate::memory::BYTES];
+    assert!(ui.paint(&mut buf, true));
+    let cmd = ui.targets.iter().find(|t| t.1 == Go(View::Shots)).unwrap().1;
+    crate::activate(&mut ui, cmd);
+    assert_eq!(ui.view, View::Shots);
+}
+
+#[test]
 fn navigation() {
     let mut ui = Panel::default();
     ui.catalog.push(Game {
