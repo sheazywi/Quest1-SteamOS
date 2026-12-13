@@ -138,7 +138,6 @@ cc -std=gnu11 -O2 -fPIC -shared -fvisibility=hidden -Wall -Wextra -o $D/usr/loca
 	memtrim/quest1_memtrim.c -ldl -lpthread
 # Ends the biggest app when memory runs out, before the headset freezes (device/holo-perf.sh)
 mkdir -p $D/usr/local/sbin
-cc -std=gnu11 -O2 -Wall -Wextra -o $D/usr/local/sbin/q1-memguard memguard/q1_memguard.c
 # Don't pull a Rust toolchain onto a space-limited headset just for these builds.
 # PC cross-builds may be supplied by absolute path.
 rust_helper() {
@@ -153,6 +152,8 @@ rust_helper() {
 	fi
 	install -D -m 755 "$binary" "$D/usr/local/$dest"
 }
+rust_helper memguard q1-memguard sbin/q1-memguard "${Q1_MEMGUARD_BIN:-}"
+[ -x "$D/usr/local/sbin/q1-memguard" ] || cc -std=gnu11 -O2 -Wall -Wextra -o $D/usr/local/sbin/q1-memguard memguard/q1_memguard.c
 rust_helper hangwatch q1-hangwatch sbin/q1-hangwatch-rs "${Q1_HANGWATCH_BIN:-}"
 rust_helper small-services q1-small bin/q1-small "${Q1_SMALL_BIN:-}"
 rust_helper manager q1-manager bin/q1-manager "${Q1_MANAGER_BIN:-}"
