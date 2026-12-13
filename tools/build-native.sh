@@ -168,8 +168,18 @@ rust_helper q1led q1-led sbin/q1-led "${Q1_LED_BIN:-}"
 [ -x "$D/usr/local/sbin/q1-led" ] || cc -std=gnu11 -O2 -Wall -Wextra -o $D/usr/local/sbin/q1-led q1led/q1led.c -lm
 # Remote Play's capture: the ScreenCast portal backend for Steam's X screen (device/holo-steam-session.sh installs
 # its portal and D-Bus files)
-gcc -std=gnu11 -O3 -Wall -Wextra -o $D/usr/local/bin/q1screencast q1screencast/q1screencast.c \
-	$(pkg-config --cflags --libs libpipewire-0.3 libsystemd x11 xext xdamage xfixes)
+sc_lib="${Q1_SCREENCAST_LIB:-}"
+if [ -z "$sc_lib" ] && command -v cargo >/dev/null; then
+	cargo build --locked --release --manifest-path "$R/src/q1screencast/Cargo.toml" --target-dir "$W/q1screencast-target"
+	sc_lib="$W/q1screencast-target/release/libq1screencast.a"
+fi
+if [ -n "$sc_lib" ] && [ -f "$sc_lib" ]; then
+	gcc -std=gnu11 -O3 -Wall -Wextra -s -Wl,--gc-sections -o $D/usr/local/bin/q1screencast q1screencast/bridge.c "$sc_lib" \
+		$(pkg-config --cflags --libs libpipewire-0.3 x11 xext xdamage xfixes) -lpthread -ldl -lm
+else
+	gcc -std=gnu11 -O3 -Wall -Wextra -o $D/usr/local/bin/q1screencast q1screencast/q1screencast.c \
+		$(pkg-config --cflags --libs libpipewire-0.3 libsystemd x11 xext xdamage xfixes)
+fi
 cc -Wextra -o $D/usr/local/bin/ovrstub ovrstub/ovrstub.c
 gcc -O2 -Wall -o $D/usr/local/bin/q1black q1black/q1black.c $HY
 gcc -O2 -Wall -o $D/usr/local/lib/q1splash/q1splash q1splash/q1splash.c $HY
