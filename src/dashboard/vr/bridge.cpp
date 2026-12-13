@@ -323,7 +323,8 @@ extern "C" int next_event(float *x, float *y)
             ev.data.mouse.button == VRMouseButton_Left)) {
             *x = ev.data.mouse.x;
             *y = ev.data.mouse.y;
-            return ev.eventType == VREvent_MouseMove ? 1 : 2;
+            // 7/8: the quick panel, so the panel knows Back came from there.
+            return ev.eventType == VREvent_MouseMove ? 7 : 8;
         }
         if (ev.eventType == VREvent_ScrollDiscrete || ev.eventType == VREvent_ScrollSmooth) {
             *x = ev.data.scroll.xdelta;

@@ -152,6 +152,8 @@ pub struct Panel {
     pub menu: bool,
     pub library_tab: usize,
     pub bar_only: bool,
+    pub quick: bool,
+    pub quick_back: bool,
 }
 impl Panel {
     fn find(&self, x: f32, y: f32) -> Option<(Rect, Command)> {

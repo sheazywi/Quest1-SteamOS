@@ -109,7 +109,12 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
         }
         Command::Back => {
             ui.menu = false;
-            (ui.view, ui.offset) = ui.history.pop().unwrap_or_default();
+            if ui.quick {
+                // Back on the quick panel leaves it for the Rust dashboard.
+                ui.quick_back = true;
+            } else {
+                (ui.view, ui.offset) = ui.history.pop().unwrap_or_default();
+            }
             ui.hover = None
         }
         Command::Turn(right) => {
@@ -275,12 +280,17 @@ fn run() -> Result<()> {
             if !active {
                 continue;
             }
-            // 1/2/3 are the main panel, 4/5/6 the bar overlay.
+            // 1/2/3 are the main panel, 4/5/6 the bar overlay, 7/8 the quick panel.
             let hit = match event {
                 4 | 5 => ui.hit_bar(x, y),
-                1 | 2 => ui.hit(x, y),
+                1 | 2 | 7 | 8 => ui.hit(x, y),
                 _ => None,
             };
+            if matches!(event, 7 | 8) {
+                ui.quick = true;
+            } else if matches!(event, 1 | 2) {
+                ui.quick = false;
+            }
             let hover = hit.map(|v| v.0);
             if hover != ui.hover {
                 ui.hover = hover;
@@ -300,7 +310,7 @@ fn run() -> Result<()> {
                 dirty = true;
                 break;
             }
-            if matches!(event, 2 | 5)
+            if matches!(event, 2 | 5 | 8)
                 && let Some((_, cmd)) = hit
             {
                 if worker.is_some() {
@@ -371,6 +381,12 @@ fn run() -> Result<()> {
                     if worker.is_none() {
                         ui.status = "Action unavailable"
                     }
+                }
+                if std::mem::take(&mut ui.quick_back) {
+                    unsafe { dashboard_action(false) };
+                    ui.quick = false;
+                    ui.view = View::Home;
+                    ui.offset = 0;
                 }
                 confirm_time = Instant::now();
                 dirty = true;
@@ -471,6 +487,23 @@ pub extern "C" fn panel_run() -> i32 {
         }
     }
 }
+#[test]
+fn quick_back_returns_to_dashboard() {
+    let mut ui = Panel {
+        quick: true,
+        view: View::Library,
+        ..Default::default()
+    };
+    activate(&mut ui, Command::Back);
+    assert!(ui.quick_back);
+    let mut ui = Panel {
+        view: View::Library,
+        ..Default::default()
+    };
+    activate(&mut ui, Command::Back);
+    assert!(!ui.quick_back);
+}
+
 #[test]
 fn scroll_pages() {
     let mut ui = Panel::default();
