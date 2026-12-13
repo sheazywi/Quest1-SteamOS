@@ -272,6 +272,12 @@ fn run() -> Result<()> {
                 ui.hover = hover;
                 dirty = true
             }
+            if event == 3 {
+                let delta = if x != 0. { x } else { y };
+                activate(&mut ui, Command::Turn(delta < 0.));
+                dirty = true;
+                break;
+            }
             if event == 2
                 && let Some((_, cmd)) = hit
             {
@@ -438,6 +444,23 @@ pub extern "C" fn panel_run() -> i32 {
         }
     }
 }
+#[test]
+fn scroll_pages() {
+    let mut ui = Panel::default();
+    for i in 0..30 {
+        ui.catalog.push(crate::library::Game {
+            id: i,
+            title: format!("Game {i}"),
+            ..Default::default()
+        });
+    }
+    ui.view = View::Library;
+    activate(&mut ui, Command::Turn(true));
+    assert_eq!(ui.offset, 12);
+    activate(&mut ui, Command::Turn(false));
+    assert_eq!(ui.offset, 0);
+}
+
 #[test]
 fn controls() {
     let mut ui = Panel::default();

@@ -98,6 +98,8 @@ extern "C" bool show(uint32_t w, uint32_t h)
         return false;
     ov->SetOverlayCurvature(panel, 0.24f);
     ov->SetOverlayFlag(panel, VROverlayFlags_EnableClickStabilization, true);
+    // Thumbstick scrolling arrives only when the overlay asks for it.
+    ov->SetOverlayFlag(panel, VROverlayFlags_SendVRDiscreteScrollEvents, true);
     uint32_t pixels[32][32]{};
     for (int y = 5; y < 27; ++y)
         for (int x = 5; x < 27; ++x)
@@ -208,6 +210,12 @@ extern "C" int next_event(float *x, float *y)
             *x = ev.data.mouse.x;
             *y = ev.data.mouse.y;
             return ev.eventType == VREvent_MouseMove ? 1 : 2;
+        }
+        // Thumbstick / trackpad: page the lists like the SteamOS dashboard does.
+        if (ev.eventType == VREvent_ScrollDiscrete || ev.eventType == VREvent_ScrollSmooth) {
+            *x = ev.data.scroll.xdelta;
+            *y = ev.data.scroll.ydelta;
+            return 3;
         }
     }
     return 0;
