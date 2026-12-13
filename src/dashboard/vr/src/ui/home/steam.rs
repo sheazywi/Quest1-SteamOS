@@ -78,6 +78,35 @@ impl Pen {
             cairo_stroke(self.0)
         }
     }
+    fn round(&self, Rect(x, y, w, h): Rect, n: u32, radius: f64) {
+        self.color(n);
+        let q = std::f64::consts::FRAC_PI_2;
+        let r = radius.min(w as f64 / 2.).min(h as f64 / 2.);
+        let r = r as i32;
+        unsafe {
+            cairo_new_path(self.0);
+            for (i, (a, b)) in [
+                (x + w - r, y + r),
+                (x + w - r, y + h - r),
+                (x + r, y + h - r),
+                (x + r, y + r),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                cairo_arc(
+                    self.0,
+                    a as f64,
+                    b as f64,
+                    r as f64,
+                    (i as f64 - 1.) * q,
+                    i as f64 * q,
+                );
+            }
+            cairo_fill(self.0)
+        }
+    }
+
     fn circle(&self, x: i32, y: i32, r: i32) {
         unsafe {
             cairo_new_path(self.0);
@@ -509,13 +538,13 @@ impl Panel {
 
     pub(in super::super) fn menu_popup(&mut self, p: &Pen) {
         self.targets.clear();
-        p.card(Rect(62, 54, 250, 404), 0x1b222c);
-        p.block(Rect(74, 54, 226, 1), 0x2c3644);
-        p.block(Rect(76, 68, 30, 30), 0x294666);
+        p.round(Rect(10, 54, 262, 404), 0x1b222c, 20.);
+        p.block(Rect(22, 54, 238, 1), 0x2c3644);
+        p.block(Rect(24, 68, 30, 30), 0x294666);
         p.color(0xaad2ff);
-        p.circle(91, 79, 5);
-        p.block(Rect(84, 86, 14, 9), 0xaad2ff);
-        p.text(118, 89, 16, LIGHT, "Quest");
+        p.circle(39, 79, 5);
+        p.block(Rect(32, 86, 14, 9), 0xaad2ff);
+        p.text(66, 89, 16, LIGHT, "Quest");
         let items = [
             ("Home", View::Home, 0),
             ("Library", View::Library, 1),
@@ -527,7 +556,7 @@ impl Panel {
             ("VR Settings", View::Performance, 12),
         ];
         for (i, (label, view, icon)) in items.into_iter().enumerate() {
-            let r = Rect(62, 112 + i as i32 * 42, 250, 42);
+            let r = Rect(10, 112 + i as i32 * 42, 262, 42);
             self.targets.push((r, Go(view)));
             let active = match view {
                 View::Library => matches!(
@@ -807,6 +836,13 @@ impl Panel {
             self.tile(p, Rect(92, 390, 220, 50), "What's new", Go(View::News), false)
         }
     }
+}
+
+#[test]
+fn posted_dates() {
+    assert_eq!(format_posted(0), "STEAM NEWS");
+    // 1700000000 = 2023-11-14T22:13:20 UTC, a Tuesday.
+    assert_eq!(format_posted(1_700_000_000), "POSTED Tue, Nov 14");
 }
 
 #[test]
