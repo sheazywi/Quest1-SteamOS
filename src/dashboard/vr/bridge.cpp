@@ -31,7 +31,8 @@ static void poll_trigger(bool dashboardOpen)
     if (down && !triggerDown) triggerSince = now;
     if (!down && triggerDown &&
         now - triggerSince > std::chrono::milliseconds(700)) {
-        quickState = dashboardOpen ? 0 : (quickState + 1) % 3;
+        // The dashboard bar is the only dock now; the long press toggles the panel.
+        quickState = dashboardOpen || quickState == 2 ? 0 : 2;
         if (quickPanel) {
             if (quickState == 2)
                 VROverlay()->ShowOverlay(quickPanel);
@@ -250,9 +251,9 @@ extern "C" bool visible()
     if (!open || (mine && (entered || now >= grantUntil))) allowed = false;
     if (!open) selected = false;
     if (mine) selected = true;
-    // The dashboard draws its own dock (same workspace, draggable). The separate
-    // bar is only for when the dashboard is closed.
-    bool wantBar = barReady && quickState == 1 && !open;
+    // One dock only: the dashboard's, in its workspace. The separate bar overlay is
+    // no longer shown (it landed under the dashboard's dock and could not take input).
+    bool wantBar = false;
     if (wantBar != barShown) {
         barShown = wantBar;
         if (wantBar) {
