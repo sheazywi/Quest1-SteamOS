@@ -293,7 +293,8 @@ fn run() -> Result<()> {
             {
                 unsafe { quick_show() };
             }
-            if matches!(event, 3 | 6) {
+            // Only the main panel has a list to page: the bar is just the dock.
+            if event == 3 {
                 let delta = if x != 0. { x } else { y };
                 activate(&mut ui, Command::Turn(delta < 0.));
                 dirty = true;
