@@ -7,6 +7,10 @@
 using namespace vr;
 static VROverlayHandle_t panel, icon, barPanel;
 static bool barReady, barShown;
+// Dragging the bar by the handle under it moves it in the room.
+static HmdMatrix34_t barM;
+static bool dragging;
+static float dragX, dragY;
 // Long press of the left menu button cycles the bar and then the full panel when
 // the dashboard is closed: 0 off, 1 bar, 2 panel. Both are normal overlays, so the
 // trigger does not depend on Steam's dashboard UI.
@@ -201,6 +205,7 @@ static void place_overlay(VROverlayHandle_t o, float dist, float down)
                         {0, 1, 0, m.m[1][3] - down},
                         {-fx, 0, fz, m.m[2][3] - dist * fz}}};
     VROverlay()->SetOverlayTransformAbsolute(o, vr::TrackingUniverseStanding, &t);
+    if (o == barPanel) barM = t;
 }
 
 extern "C" bool bar_submit(const uint8_t *pixels, uint32_t w, uint32_t h)
@@ -362,6 +367,29 @@ extern "C" int next_event(float *x, float *y)
     while (barShown && VROverlay()->PollNextOverlayEvent(barPanel, &ev, sizeof(ev))) {
         if (ev.eventType == VREvent_Quit || ev.eventType == VREvent_OverlayClosed)
             return -1;
+        // The grab handle is the bottom strip of the bar texture (drawn by Rust).
+        if (ev.eventType == VREvent_MouseButtonUp && ev.data.mouse.button == VRMouseButton_Left) {
+            dragging = false;
+            continue;
+        }
+        if (ev.eventType == VREvent_MouseButtonDown &&
+            ev.data.mouse.button == VRMouseButton_Left && ev.data.mouse.y < 12 &&
+            ev.data.mouse.x > 330 && ev.data.mouse.x < 530) {
+            dragging = true;
+            dragX = ev.data.mouse.x;
+            dragY = ev.data.mouse.y;
+            continue;
+        }
+        if (ev.eventType == VREvent_MouseMove && dragging) {
+            float mx = (ev.data.mouse.x - dragX) / 860.f * 1.1f;
+            float my = (ev.data.mouse.y - dragY) / 56.f * (1.1f * 56 / 860);
+            dragX = ev.data.mouse.x;
+            dragY = ev.data.mouse.y;
+            for (int i = 0; i < 3; i++)
+                barM.m[i][3] += barM.m[i][0] * mx + barM.m[i][1] * my;
+            VROverlay()->SetOverlayTransformAbsolute(barPanel, TrackingUniverseStanding, &barM);
+            continue;
+        }
         if (ev.eventType == VREvent_MouseMove || (ev.eventType == VREvent_MouseButtonDown &&
             ev.data.mouse.button == VRMouseButton_Left)) {
             *x = ev.data.mouse.x;
