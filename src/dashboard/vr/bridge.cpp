@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <dirent.h>
 #include <fcntl.h>
 #include <signal.h>
 #include <sys/mman.h>
@@ -318,7 +319,7 @@ static constexpr const char *steam_keys[] = {steam, bar, "valve.steam.gamepadui.
 static std::chrono::steady_clock::time_point nextBar;
 static int barState = -1;
 static int barBack;
-static float savedBarWidth;
+static float savedBarWidth = 1.f; // Steam's own (2026-12-13), until read: a restarted panel finds it at 1 mm
 static VROverlayInputMethod savedBarInput = VROverlayInputMethod_Mouse;
 static bool savedBarProps;
 static void set_bar(IVROverlay *ov, bool show)
@@ -346,11 +347,12 @@ static void set_bar(IVROverlay *ov, bool show)
     VROverlayError errInput = VROverlayError_None;
     VROverlayError errWidth = VROverlayError_None;
     if (show) {
-        if (savedBarWidth > 0.01f) errWidth = ov->SetOverlayWidthInMeters(h, savedBarWidth);
+        errWidth = ov->SetOverlayWidthInMeters(h, savedBarWidth);
         errInput = ov->SetOverlayInputMethod(h, savedBarInput);
         ov->SetOverlayFlag(h, VROverlayFlags_HideLaserIntersection, false);
         errAlpha = ov->SetOverlayAlpha(h, 1.f);
-        if (!visible) err = ov->ShowOverlay(h);
+        // Not shown here: Steam shows and hides its bar with its dashboard, and a bar we show stays in the room
+        // with the dashboard closed.
     } else {
         err = ov->HideOverlay(h);
         errAlpha = ov->SetOverlayAlpha(h, 0.f);
@@ -390,6 +392,30 @@ static bool stock_dashboard(IVROverlay *ov)
             return true;
     }
     return false;
+}
+// Two things Steam's dashboard does not do by itself when its host starts in the middle of a session (2026-12-13,
+// seen with the STEAM button): it opens with no page chosen, so empty, and Steam does not show the bar again that
+// this panel had hidden. Its page is chosen at the session's first opening only: the user may pick another one.
+static bool pageChosen, barHelped;
+static std::chrono::steady_clock::time_point openSince;
+static void help_steam_dashboard(IVROverlay *ov, bool open, std::chrono::steady_clock::time_point now)
+{
+    VROverlayHandle_t h;
+    if (!open) {
+        openSince = {};
+        if (barHelped && ov->FindOverlay(bar, &h) == VROverlayError_None) ov->HideOverlay(h);
+        barHelped = false;
+        return;
+    }
+    if (openSince == std::chrono::steady_clock::time_point{}) openSince = now;
+    if (!pageChosen && now - openSince >= std::chrono::milliseconds(400)) {
+        pageChosen = true;
+        if (!stock_dashboard(ov)) ov->ShowDashboard(steam);
+    }
+    if (ov->FindOverlay(bar, &h) == VROverlayError_None && !ov->IsOverlayVisible(h)) {
+        ov->ShowOverlay(h);
+        barHelped = true;
+    }
 }
 static bool resident, wasOpen;
 static bool allowed, selected, prompt, entered;
@@ -557,20 +583,136 @@ extern "C" void controller_batteries(float *left, float *right)
     *right = read(TrackedControllerRole_RightHand);
 }
 
+// Steam's dashboard during Steam Link VR (2026-12-13). dashboard.enableDashboard is false so that the dashboard's web
+// helpers (8 processes, ~300 MB) do not run beside our panel, but then the STEAM button opens nothing in a Steam Link
+// VR session, where Steam's dashboard is the UI. The setting needs no restart: vrclient reads it each time an OpenVR
+// app connects, and that app then starts the dashboard's vrwebhelper. So for the length of a session the setting is
+// switched on in vrserver and a short-lived client of ours (--dashboard-host) connects; afterwards it is switched off
+// and the web helpers are ended. quest1-frame-settings writes false again at every SteamVR start.
+static constexpr auto kHostMarker = "/run/user/1000/q1-steam-dashboard"; // the setting is on because of us
+static bool hostOn;
+static pid_t hostPid;
+static std::chrono::steady_clock::time_point hostNext;
+
+// What tells Steam Link VR from a local game or our own cinema (both are scene apps too): vrlink's process name.
+static bool is_vrlink(uint32_t pid)
+{
+    if (!pid) return false;
+    char path[32], comm[32] = {0};
+    snprintf(path, sizeof(path), "/proc/%u/comm", pid);
+    if (FILE *f = fopen(path, "r")) {
+        if (!fgets(comm, sizeof(comm), f)) comm[0] = 0;
+        fclose(f);
+    }
+    return strncmp(comm, "vrlink", 6) == 0;
+}
+
+// The dashboard's web helpers (only SteamVR's vrwebhelper: Steam's own is steamwebhelper); sig 0 counts them.
+static int signal_webhelpers(int sig)
+{
+    int n = 0;
+    DIR *d = opendir("/proc");
+    if (!d) return 0;
+    while (dirent *e = readdir(d)) {
+        int pid = atoi(e->d_name);
+        if (pid <= 0) continue;
+        char path[300], exe[256];
+        snprintf(path, sizeof(path), "/proc/%d/exe", pid);
+        ssize_t len = readlink(path, exe, sizeof(exe) - 1);
+        if (len <= 0) continue;
+        exe[len] = 0;
+        const char *base = strrchr(exe, '/');
+        if (!base || strcmp(base, "/vrwebhelper") != 0) continue;
+        n++;
+        if (sig) kill(pid, sig);
+    }
+    closedir(d);
+    return n;
+}
+
+static long mem_available_mb()
+{
+    long kb = -1;
+    char line[128];
+    if (FILE *f = fopen("/proc/meminfo", "r")) {
+        while (fgets(line, sizeof(line), f))
+            if (sscanf(line, "MemAvailable: %ld kB", &kb) == 1) break;
+        fclose(f);
+    }
+    return kb < 0 ? -1 : kb / 1024;
+}
+
+static bool set_host_setting(bool on)
+{
+    EVRSettingsError err = VRSettingsError_None;
+    VRSettings()->SetBool(k_pch_Dashboard_Section, k_pch_Dashboard_EnableDashboard_Bool, on, &err);
+    if (err != VRSettingsError_None)
+        fprintf(stderr, "q1-panel: dashboard setting %d: error %d\n", on, (int)err);
+    return err == VRSettingsError_None;
+}
+
+// Called at the session's polls: starts the host once memory has settled, and again if its web helpers died.
+static void host_poll(std::chrono::steady_clock::time_point now)
+{
+    if (hostPid > 0 && waitpid(hostPid, nullptr, WNOHANG) != 0) hostPid = 0;
+    if (now < hostNext) return;
+    hostNext = now + std::chrono::seconds(10);
+    if (hostPid > 0) return;
+    const bool running = signal_webhelpers(0) > 0;
+    if (running && hostOn) return;
+    // ~300 MB more; q1-memguard ends apps under 80-200 MB, and a stream's start dips on its own
+    long mb = mem_available_mb();
+    if (!running && mb >= 0 && mb < 450) {
+        fprintf(stderr, "q1-panel: Steam's dashboard waits for memory (%ld MB available)\n", mb);
+        return;
+    }
+    if (FILE *f = fopen(kHostMarker, "w")) fclose(f);
+    if (!set_host_setting(true)) return;
+    hostOn = true;
+    if (running) return; // started by an app that connected with STEAMVR_WEBHELPER=1: only the setting was missing
+    pid_t pid = fork();
+    if (pid == 0) {
+        // the web helpers inherit this environment: not the panel's Vulkan shim, and STEAMVR_WEBHELPER=0 (the
+        // system's default, device/holo-frame-mode.sh) would keep them from starting
+        unsetenv("LD_PRELOAD");
+        unsetenv("LD_LIBRARY_PATH");
+        unsetenv("Q1_HOME_SERVICE");
+        unsetenv("QUEST1_STEAMVR_COMPAT");
+        setenv("STEAMVR_WEBHELPER", "1", 1);
+        execl("/proc/self/exe", "q1-panel", "--dashboard-host", (char *)nullptr);
+        _exit(127);
+    }
+    if (pid > 0) hostPid = pid;
+    fprintf(stderr, "q1-panel: Steam's dashboard started for Steam Link VR (%ld MB available)\n", mb);
+}
+
+static void host_stop()
+{
+    if (!hostOn) return;
+    set_host_setting(false); // first, or the next app to connect starts them again
+    int n = signal_webhelpers(SIGTERM);
+    unlink(kHostMarker);
+    hostOn = false;
+    fprintf(stderr, "q1-panel: Steam's dashboard stopped (%d web helpers ended)\n", n);
+}
+
 static void poll_stream_overlay(IVROverlay *ov, std::chrono::steady_clock::time_point now)
 {
     if (now < nextStreamCheck) return;
     nextStreamCheck = now + std::chrono::milliseconds(250);
     reap_cinema();
     // Steam Link VR (vrlink) is a full OpenVR scene app, not the flat
-    // streaming_client overlay Theater mounts. While a VR scene runs, the
+    // streaming_client overlay Theater mounts. While it runs, the
     // session is active in its own right: never start cinema over it, never
     // treat "no flat overlay" as "stream ended", and keep the quick panel
     // hidden until the VR session actually ends.
+    // Only vrlink: q1-cinema is a scene app too, and taking any scene for a session made Theater start and stop
+    // its cinema several times a second (2026-12-13); local games keep the panel's usual behaviour (visible()).
     const uint32_t scenePid = VRApplications()->GetCurrentSceneProcessId();
-    const bool vrActive = scenePid != 0;
+    const bool vrActive = is_vrlink(scenePid);
     if (vrActive && !vrSessionWasActive) {
         vrSessionWasActive = true;
+        hostNext = now + std::chrono::seconds(5); // the stream's own start first (memory)
         stop_cinema();
         streamWasActive = false;
         streamOv = k_ulOverlayHandleInvalid;
@@ -580,9 +722,12 @@ static void poll_stream_overlay(IVROverlay *ov, std::chrono::steady_clock::time_
             ov->HideOverlay(quickPanel);
             fprintf(stderr, "q1-panel: VR scene started, quickPanel hidden (Steam Link VR)\n");
         }
+        set_bar(ov, true);
+        pageChosen = false;
         fprintf(stderr, "q1-panel: VR scene active (pid=%u), Theater stands down\n", scenePid);
     } else if (!vrActive && vrSessionWasActive) {
         vrSessionWasActive = false;
+        host_stop();
         fprintf(stderr, "q1-panel: VR scene ended\n");
         if (standalone && quickState == 0 && quickPanel) {
             quickState = 2;
@@ -591,7 +736,10 @@ static void poll_stream_overlay(IVROverlay *ov, std::chrono::steady_clock::time_
             fprintf(stderr, "q1-panel: VR ended, quickPanel shown\n");
         }
     }
-    if (vrSessionWasActive) return;
+    if (vrSessionWasActive) {
+        host_poll(now);
+        return;
+    }
     VROverlayHandle_t h = k_ulOverlayHandleInvalid;
     bool activeNow = find_stream_overlay(ov, &h);
     if (activeNow) {
@@ -693,7 +841,7 @@ extern "C" bool visible()
     if (vrSessionWasActive) {
         // Steam Link VR session (SteamVR on the PC): Steam's dashboard/bar is
         // what the user gets. Ours hides, never steals the dashboard back,
-        // gives Steam's bar/footer back, and reports inactive so the Rust UI
+        // gives Steam's bar/footer back (once, as the session starts), and reports inactive so the Rust UI
         // idles — our panel's only job here is limiting resources. Everything
         // resumes when the VR scene ends (poll_stream_overlay clears the flag).
         poll_trigger(ov->IsDashboardVisible());
@@ -705,11 +853,8 @@ extern "C" bool visible()
             barShown = false;
             if (barPanel) ov->HideOverlay(barPanel);
         }
-        if (now >= nextBar) {
-            set_bar(ov, true);
-            nextBar = now + std::chrono::milliseconds(500);
-        }
         wasOpen = ov->IsDashboardVisible();
+        help_steam_dashboard(ov, wasOpen, now);
         retryUntil = {};
         return false;
     }
@@ -814,9 +959,7 @@ extern "C" bool dashboard_action(bool stock)
 {
     auto ov = VROverlay();
     if (vrSessionWasActive) {
-        // Not ours to drive during a Steam Link VR session: hand Steam its
-        // bar/footer back and leave its dashboard alone.
-        set_bar(ov, true);
+        // Not ours to drive during a Steam Link VR session.
         return false;
     }
     bool wasQuick = quickState != 0;
@@ -839,7 +982,8 @@ static bool closed;
 extern "C" void detach_panel()
 {
     auto ov = VROverlay();
-    if (savedBarProps) set_bar(ov, true);
+    if (barState == 0) set_bar(ov, true);
+    host_stop();
     if (quickPanel) {
         ov->ClearOverlayTexture(quickPanel);
         ov->DestroyOverlay(quickPanel);
@@ -949,8 +1093,14 @@ extern "C" int next_event(float *x, float *y)
     return 0;
 }
 
-int main()
+int main(int argc, char **argv)
 {
+    if (argc > 1 && strcmp(argv[1], "--dashboard-host") == 0) {
+        EVRInitError e;
+        VR_Init(&e, VRApplication_Overlay); // vrclient starts the dashboard's web helpers here
+        if (e == VRInitError_None) VR_Shutdown();
+        return e == VRInitError_None ? 0 : 1;
+    }
     resident = std::getenv("Q1_HOME_SERVICE") != nullptr;
     EVRInitError err;
     VR_Init(&err, VRApplication_Overlay);
@@ -960,6 +1110,15 @@ int main()
     EVRSettingsError serr = VRSettingsError_None;
     bool dashEnabled = VRSettings()->GetBool(k_pch_Dashboard_Section,
                                              k_pch_Dashboard_EnableDashboard_Bool, &serr);
+    // A setting left on by a panel that was killed during a Steam Link VR session is ours, not the user's choice of
+    // the dashboard-overlay mode: the web helpers it started are kept if the session still runs, ended otherwise.
+    if (serr == VRSettingsError_None && dashEnabled && access(kHostMarker, F_OK) == 0) {
+        hostOn = true;
+        dashEnabled = false;
+        if (!is_vrlink(VRApplications()->GetCurrentSceneProcessId())) host_stop();
+    } else {
+        unlink(kHostMarker);
+    }
     if (serr == VRSettingsError_None && !dashEnabled) standalone = true;
     auto result = standalone
         ? VROverlayError_InvalidHandle

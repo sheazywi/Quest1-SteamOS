@@ -79,6 +79,9 @@ FRAME = {
         "steamMatchesHMDFramerate": False,
         # 2026-12-13: native Rust dashboard (q1-panel) runs standalone as a normal overlay,
         # so SteamVR's vrdashboard + 8 vrwebhelper processes (~550 MB RSS) stay stopped.
+        # q1-panel switches it on in the running vrserver for the length of a Steam Link VR session, where Steam's
+        # dashboard is the UI (src/dashboard/vr/bridge.cpp, host_poll); writing False here at every SteamVR start
+        # also undoes a session that ended in a crash.
         "enableDashboard": False,
     },
     "steamvr": {

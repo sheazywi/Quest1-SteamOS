@@ -88,6 +88,9 @@ Changes made and checked on the table, waiting for someone to wear the headset:
   (2026-12-09); worn: fluid, the size right, steadier when still, less latency (docs/hand-tracking.md sections 18-20).
   Open: the wrist still drifts with the engine while only the fingers move; the samples are 56 ms old at best (the
   engine's own time).
+- vrcompositor aborted once in a `Connection` thread (`pthread_mutex_lock` assertion) ~20 s after Steam's dashboard was
+  switched on in a live Steam Link VR session (2026-12-13, docs/desktop.md "Steam's dashboard during Steam Link VR"):
+  cause not known. Also open there: Theater's cinema with a real PC stream since its start/stop loop was fixed.
 - Controllers: one woken up late must still connect; after a real tracking loss the headset keeps its last position.
 - The floor's direction seen adjusting at a put-on (user, 2026-11-12).
 - vrcompositor dies when dashboard overlays are destroyed and made again: it imports a stale fd number (the driver's

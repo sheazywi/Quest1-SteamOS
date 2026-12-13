@@ -130,6 +130,53 @@ all active and 0 restarts: 0 `vrdashboard` and 0 `vrwebhelper` processes, and
 arm64 Steam client spawns it even with `-silent`. Worn-headset verification of
 standalone laser input and right Oculus tap toggle is pending.
 
+## 2026-12-13 — Steam's dashboard during Steam Link VR
+
+In a Steam Link VR session (SteamVR on the PC, vrlink here) Steam's own dashboard is the UI, and our panel only
+stands aside. But the STEAM button opened nothing: with `enableDashboard` false there was no dashboard to hand over
+to. It is now switched on for the length of the session only, by `q1-panel` (`host_poll` / `host_stop` in
+`src/dashboard/vr/bridge.cpp`).
+
+How SteamVR 2.19.3 takes the setting (tried on the headset):
+
+- No restart is needed. vrclient reads it each time an OpenVR app connects ("Skipping VRDashboard startup because of
+  settings" in that app's `vrclient_*.txt`), so it can be changed in the running vrserver with
+  `IVRSettings::SetBool`. The file must not be edited by hand while vrserver runs: vrserver rewrites it.
+- The app that connects then starts the 8 vrwebhelper processes, up in 1-2 s, unless its environment has
+  `STEAMVR_WEBHELPER=0` (the system's default here, so vrlink never does). `q1-panel --dashboard-host` is that app: it
+  connects with `STEAMVR_WEBHELPER=1` and leaves.
+- The web helpers alone are not enough: with them and the setting still false, the STEAM button closes the dashboard
+  and never opens it again.
+- The separate `vrdashboard` process is not needed for the button, the page or the bar. Once started, vrserver
+  starts it again each time it is ended, so it is not started at all.
+- Switching off: the setting first, then SIGTERM to the web helpers. None came back, and the compositor stayed up over
+  4 cycles with no stream.
+
+What the panel does in a session, on top of `38e4328`:
+
+- 5 s after vrlink's scene starts (a stream's start takes memory of its own) and with 450 MB available, it switches
+  the dashboard on; at the end, off. A marker in `/run/user/1000` lets a panel restarted in the middle take over.
+  Checked: a panel restarted during a simulated session had the dashboard back 6 s later.
+- The dashboard started in the middle of a session opens with no page, so empty: the panel chooses Steam's main page at
+  the first opening. Steam does not show its bar again once we have hidden it, so the panel shows and hides it with the
+  dashboard. Before, it showed the bar every 500 ms, dashboard open or not.
+- The bar is given back 1 m wide, Steam's own width. A panel restarted while the bar was shrunk took 1 mm for it.
+- Only vrlink counts as a session. Since `c84c45f` any scene app did, our own `q1-cinema` included: Theater started
+  and stopped its cinema several times a second, as the journal of 15:39 that day shows.
+
+Measured with `streamsim` (no PC, headset on the table, STEAM pressed through `/tmp/quest1-ctrl-press`; the press must
+last ~0.6 s, the idle compositor misses 0.15 s): the page and the bar visible at each opening and hidden at each
+closing, 71.6-71.8 fps, `MemAvailable` 1,074 MB before the simulated stream and 617 MB 16 s into it with the dashboard
+up. The dashboard itself took 220-320 MB with no stream.
+
+In a real Steam Link VR session started by the user the same day, the dashboard's web helpers ran for the 3 minutes
+watched, vrcompositor stayed up at 71.8 fps, with 385-413 MB available. Opening the dashboard worn, with the laser on
+it, is still to be confirmed by the wearer.
+
+Not explained: the first try of the live switch, in a real session with nobody wearing the headset, ended ~20 s later
+with vrcompositor aborting in a `Connection` thread (glibc's assertion in `pthread_mutex_lock`), just as a test client
+connected or left. A core with the same thread name is from 08:48 that day, before any of this. It did not come back in the later tests.
+
 ## 2026-12-12 — Touch bindings for local games
 
 SteamVR selected its stock Oculus binding even with the Quest input profile.

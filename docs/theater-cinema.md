@@ -14,7 +14,11 @@ Theater Mode (below) is for the flat Remote Play picture. If you want to play VR
 games with SteamVR running **on your PC**, use **▶ SteamVR on PC** in the same
 Remote PC & Theater tab. Steam then spawns `run_vrlink.sh` and your PC renders
 the VR scene (Steam Link VR) — there is no cinema screen, and the panel's
-Disconnect there stops Steam Link VR cleanly. Make sure SteamVR is installed
+Disconnect there stops Steam Link VR cleanly. During the session the **STEAM
+button (right Oculus)** opens Steam's own dashboard and bottom bar, not our
+panel; give it about 10 seconds after the PC's world appears. Our panel comes
+back when the session ends ([desktop.md](desktop.md), "Steam's dashboard during
+Steam Link VR"). Make sure SteamVR is installed
 and running on the PC first, with `driver_vrlink` enabled.
 
 ### Stream a PC game ("Play on PC")
