@@ -258,6 +258,42 @@ impl Panel {
         );
         self.page_header(p, title, refresh, steam_btn);
 
+        if self.view == Shots {
+            let shots = crate::library::screenshots();
+            if shots.is_empty() {
+                p.card(Rect(76, 102, 932, 72), CARD);
+                p.text(100, 145, 17, SUB, "No screenshots yet");
+            }
+            let n = 6;
+            self.offset = self.offset.min(shots.len().saturating_sub(1) / n * n);
+            for (i, (_, name, path)) in shots.iter().skip(self.offset).take(n).enumerate() {
+                let idx = self.offset + i;
+                let x = 76 + (i as i32 % 3) * 312;
+                let y = 100 + (i as i32 / 3) * 176;
+                let r = Rect(x, y, 296, 166);
+                self.targets.push((r, Go(Shot(idx))));
+                let key = (crate::art::path_id(path), 296, 166);
+                if let Some(bytes) = self.covers.file(key, path) {
+                    unsafe {
+                        let s = cairo_image_surface_create_for_data(
+                            bytes.as_mut_ptr(),
+                            0,
+                            296,
+                            166,
+                            296 * 4,
+                        );
+                        cairo_set_source_surface(p.0, s, x as f64, y as f64);
+                        cairo_paint(p.0);
+                        cairo_surface_destroy(s)
+                    }
+                } else {
+                    p.card(r, CARD);
+                    p.text(x + 10, y + 20, 12, SUB, name);
+                }
+            }
+            return true;
+        }
+
         if let Article(gid) = self.view {
             if let Some(post) = self.posts.iter().find(|post| post.gid == gid) {
                 p.card(Rect(76, 98, 932, 396), CARD);
