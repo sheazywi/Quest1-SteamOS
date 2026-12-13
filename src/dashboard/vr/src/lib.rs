@@ -24,6 +24,7 @@ unsafe extern "C" {
     fn game_running() -> bool;
     fn controller_batteries(left: *mut f32, right: *mut f32);
     fn bar_submit(pixels: *const u8, w: u32, h: u32) -> bool;
+    fn quick_show();
     fn time(t: *mut i64) -> i64;
     fn localtime_r(t: *const i64, tm: *mut Tm) -> *mut Tm;
 }
@@ -281,6 +282,13 @@ fn run() -> Result<()> {
             if hover != ui.hover {
                 ui.hover = hover;
                 dirty = true
+            }
+            // The bar is 56 px tall: a page or the menu opens in the quick panel.
+            if matches!(event, 4 | 5)
+                && let Some((_, cmd)) = hit
+                && matches!(cmd, Command::Go(_) | Command::Menu | Command::Steam)
+            {
+                unsafe { quick_show() };
             }
             if matches!(event, 3 | 6) {
                 let delta = if x != 0. { x } else { y };

@@ -261,6 +261,15 @@ extern "C" bool game_running()
     return VRApplications()->GetCurrentSceneProcessId() != 0;
 }
 
+// A bar entry was chosen: the bar is too small for the menu or a page, so the full
+// quick panel takes over (unless the dashboard is already showing it).
+extern "C" void quick_show()
+{
+    if (VROverlay()->IsDashboardVisible()) return;
+    quickState = 2;
+    if (quickPanel) VROverlay()->ShowOverlay(quickPanel);
+}
+
 extern "C" bool steam_requested()
 {
     bool value = prompt;
