@@ -392,7 +392,7 @@ impl Panel {
 
         // Detached floating bottom SteamVR dock bar
         let dock = Rect(112, 544, 860, 56);
-        p.card(dock, 0x151b24);
+        p.card(dock, 0x1f2b37);
         p.block(Rect(126, 544, 832, 1), 0x263140);
         let dock_items = [
             (Rect(126, 547, 46, 50), 9, "Menu", Menu, self.menu),
@@ -441,7 +441,7 @@ impl Panel {
             } else if focus {
                 FOCUS
             } else {
-                0x151b24
+                0x1f2b37
             };
             if active || focus {
                 p.card(r, bg);
