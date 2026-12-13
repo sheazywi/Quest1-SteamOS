@@ -28,8 +28,25 @@ fn call(body: &str) -> Result<Value> {
     Page::new(shared)?.evaluate(&format!("(async()=>{{{SELECT}{body}}})()"), true)
 }
 
-pub fn catalog() -> Result<()> {
-    let value = call(LIST)?;
+pub fn page(kind: &str) -> Result<()> {
+    let query = match kind {
+        "friends" => {
+            r#"return friendStore.allFriends.slice(0,1024).map(f=>[
+          String(f.display_name||'Friend').slice(0,80),
+          String(f.current_game_name||(['Offline','Online','Busy','Away','Snooze','Looking to trade','Looking to play'][f.m_persona?.m_ePersonaState]||'Offline')).slice(0,80)
+        ]).sort((a,b)=>Number(a[1]==='Offline')-Number(b[1]==='Offline'));"#
+        }
+        "downloads" => {
+            r#"return [...downloadsStore.QueuedTransfers,...downloadsStore.UnqueuedTransfers].slice(0,256).map(d=>{
+          const a=appStore.GetAppOverviewByAppID(d.appid);
+          const state=a?.per_client_data?.[0];
+          return [String(a?.display_name||'Transfer').slice(0,100),state?.status_percentage==null?'Queued':Math.round(state.status_percentage)+'%'];
+        });"#
+        }
+        "catalog" => LIST,
+        _ => return Err("unknown page".into()),
+    };
+    let value = call(query)?;
     if !value.is_array() {
         return Err("library unavailable".into());
     }
@@ -37,6 +54,9 @@ pub fn catalog() -> Result<()> {
         .lock()
         .write_all(&serde_json::to_vec(&value)?)?;
     Ok(())
+}
+pub fn catalog() -> Result<()> {
+    page("catalog")
 }
 
 fn request(id: u32) -> String {

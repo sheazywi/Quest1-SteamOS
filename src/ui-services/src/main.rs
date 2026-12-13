@@ -183,6 +183,7 @@ fn main() -> Result<()> {
         }
         Some("menu") => menu::run(),
         Some("catalog") => stream::catalog(),
+        Some("friends" | "downloads") => stream::page(&std::env::args().nth(1).unwrap()),
         Some("stream") => stream::start(std::env::args().nth(2).ok_or("missing game")?.parse()?),
         _ => Err("expected patch, menu, catalog or stream".into()),
     }
