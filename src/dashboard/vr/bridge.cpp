@@ -6,12 +6,15 @@
 using namespace vr;
 static VROverlayHandle_t panel, icon, barPanel;
 static bool barReady, barShown;
-// Long press of the left menu button toggles the bar when the dashboard is closed,
-// so the bar does not depend on Steam's dashboard UI for its trigger.
-static bool quick, triggerDown;
+// Long press of the left menu button cycles the bar and then the full panel when
+// the dashboard is closed: 0 off, 1 bar, 2 panel. Both are normal overlays, so the
+// trigger does not depend on Steam's dashboard UI.
+static VROverlayHandle_t quickPanel;
+static int quickState;
+static bool triggerDown;
 static std::chrono::steady_clock::time_point triggerSince;
 
-static void poll_trigger()
+static void poll_trigger(bool dashboardOpen)
 {
     auto sys = VRSystem();
     auto idx = sys->GetTrackedDeviceIndexForControllerRole(TrackedControllerRole_LeftHand);
@@ -22,8 +25,15 @@ static void poll_trigger()
     auto now = std::chrono::steady_clock::now();
     if (down && !triggerDown) triggerSince = now;
     if (!down && triggerDown &&
-        now - triggerSince > std::chrono::milliseconds(700))
-        quick = !quick;
+        now - triggerSince > std::chrono::milliseconds(700)) {
+        quickState = dashboardOpen ? 0 : (quickState + 1) % 3;
+        if (quickPanel) {
+            if (quickState == 2)
+                VROverlay()->ShowOverlay(quickPanel);
+            else
+                VROverlay()->HideOverlay(quickPanel);
+        }
+    }
     triggerDown = down;
 }
 static constexpr auto key = "quest1.native.panel";
@@ -106,7 +116,10 @@ extern "C" bool submit(uint64_t instance, uint64_t gpu, uint64_t device, uint64_
     vk.m_nFormat = format;
     vk.m_nSampleCount = 1;
     Texture_t tex{&vk, TextureType_Vulkan, ColorSpace_Auto};
-    return VROverlay()->SetOverlayTexture(panel, &tex) == VROverlayError_None;
+    bool ok = VROverlay()->SetOverlayTexture(panel, &tex) == VROverlayError_None;
+    if (quickPanel)
+        ok = VROverlay()->SetOverlayTexture(quickPanel, &tex) == VROverlayError_None && ok;
+    return ok;
 }
 
 extern "C" bool show(uint32_t w, uint32_t h)
@@ -127,6 +140,21 @@ extern "C" bool show(uint32_t w, uint32_t h)
             if ((x < 14 || x > 17) && (y < 14 || y > 17))
                 pixels[y][x] = 0xffcfe856;
     ov->SetOverlayRaw(icon, pixels, 32, 32, 4);
+    // The main panel as a normal overlay too: shown by the long press when the
+    // dashboard is closed, so the UI is reachable without Steam's dashboard host.
+    if (!quickPanel &&
+        ov->CreateOverlay("quest1.native.quick", "Quest Quick Panel", &quickPanel) ==
+            VROverlayError_None) {
+        HmdMatrix34_t m = {{{1, 0, 0, 0}, {0, 1, 0, -0.06f}, {0, 0, 1, -1.8f}}};
+        ov->SetOverlayTransformTrackedDeviceRelative(quickPanel, k_unTrackedDeviceIndex_Hmd, &m);
+        ov->SetOverlayWidthInMeters(quickPanel, 2.25f);
+        ov->SetOverlayInputMethod(quickPanel, VROverlayInputMethod_Mouse);
+        HmdVector2_t scale = {(float)w, (float)h};
+        ov->SetOverlayMouseScale(quickPanel, &scale);
+        ov->SetOverlayCurvature(quickPanel, 0.24f);
+        ov->SetOverlayFlag(quickPanel, VROverlayFlags_EnableClickStabilization, true);
+        ov->SetOverlayFlag(quickPanel, VROverlayFlags_SendVRDiscreteScrollEvents, true);
+    }
     if (!resident || !VRApplications()->GetCurrentSceneProcessId()) {
         ov->ShowDashboard(key);
         retryUntil = std::chrono::steady_clock::now() + std::chrono::seconds(40);
@@ -183,15 +211,19 @@ extern "C" void controller_batteries(float *left, float *right)
 extern "C" bool visible()
 {
     auto ov = VROverlay();
-    poll_trigger();
     bool open = ov->IsDashboardVisible();
+    poll_trigger(open);
     auto now = std::chrono::steady_clock::now();
+    if (open && quickState == 2) {
+        quickState = 0;
+        if (quickPanel) ov->HideOverlay(quickPanel);
+    }
     bool mine = open && ov->IsActiveDashboardOverlay(panel);
     if (allowed && open && !mine) entered = true;
     if (!open || (mine && (entered || now >= grantUntil))) allowed = false;
     if (!open) selected = false;
     if (mine) selected = true;
-    bool wantBar = barReady && ((open && mine) || quick);
+    bool wantBar = barReady && ((open && mine) || quickState == 1);
     if (wantBar != barShown) {
         barShown = wantBar;
         if (wantBar)
@@ -237,6 +269,8 @@ extern "C" bool steam_requested()
 extern "C" bool dashboard_action(bool stock)
 {
     auto ov = VROverlay();
+    quickState = 0;
+    if (quickPanel) ov->HideOverlay(quickPanel);
     VROverlayHandle_t target;
     if (stock && ov->FindOverlay(steam, &target) != VROverlayError_None) return false;
     allowed = stock;
@@ -264,6 +298,24 @@ extern "C" int next_event(float *x, float *y)
             VRSystem()->AcknowledgeQuit_Exiting();
             return -1;
         }
+    // The quick panel shows the same 1024x608 texture as the dashboard overlay, so
+    // its mouse coordinates are already panel coordinates: same event numbers.
+    while (quickState == 2 && quickPanel &&
+           VROverlay()->PollNextOverlayEvent(quickPanel, &ev, sizeof(ev))) {
+        if (ev.eventType == VREvent_Quit || ev.eventType == VREvent_OverlayClosed)
+            return -1;
+        if (ev.eventType == VREvent_MouseMove || (ev.eventType == VREvent_MouseButtonDown &&
+            ev.data.mouse.button == VRMouseButton_Left)) {
+            *x = ev.data.mouse.x;
+            *y = ev.data.mouse.y;
+            return ev.eventType == VREvent_MouseMove ? 1 : 2;
+        }
+        if (ev.eventType == VREvent_ScrollDiscrete || ev.eventType == VREvent_ScrollSmooth) {
+            *x = ev.data.scroll.xdelta;
+            *y = ev.data.scroll.ydelta;
+            return 3;
+        }
+    }
     while (barShown && VROverlay()->PollNextOverlayEvent(barPanel, &ev, sizeof(ev))) {
         if (ev.eventType == VREvent_Quit || ev.eventType == VREvent_OverlayClosed)
             return -1;
