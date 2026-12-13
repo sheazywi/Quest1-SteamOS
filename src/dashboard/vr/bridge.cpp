@@ -203,6 +203,9 @@ static void apply_theater(IVROverlay *ov, bool reposition)
 
 static void toggle_quick(bool dashboardOpen)
 {
+    // During a Steam Link VR session Steam's own dashboard is the UI; ours
+    // stands fully aside (resource limiting only) until the VR session ends.
+    if (vrSessionWasActive) return;
     quickState = dashboardOpen || quickState == 2 ? 0 : 2;
     if (quickPanel) {
         if (quickState == 2) {
@@ -478,7 +481,8 @@ extern "C" bool show(uint32_t w, uint32_t h)
             fprintf(stderr, "q1-panel: standalone show quickPanel (err=%d, scene=%u)\n",
                     (int)err, prevScenePid);
         }
-    } else if (panel && (!resident || !VRApplications()->GetCurrentSceneProcessId())) {
+    } else if (panel && !vrSessionWasActive &&
+               (!resident || !VRApplications()->GetCurrentSceneProcessId())) {
         ov->ShowDashboard(key);
         retryUntil = std::chrono::steady_clock::now() + std::chrono::seconds(40);
     }
@@ -686,6 +690,29 @@ extern "C" bool visible()
     auto ov = VROverlay();
     auto now = std::chrono::steady_clock::now();
     poll_stream_overlay(ov, now);
+    if (vrSessionWasActive) {
+        // Steam Link VR session (SteamVR on the PC): Steam's dashboard/bar is
+        // what the user gets. Ours hides, never steals the dashboard back,
+        // gives Steam's bar/footer back, and reports inactive so the Rust UI
+        // idles — our panel's only job here is limiting resources. Everything
+        // resumes when the VR scene ends (poll_stream_overlay clears the flag).
+        poll_trigger(ov->IsDashboardVisible());
+        if (quickState == 2 && quickPanel) {
+            quickState = 0;
+            ov->HideOverlay(quickPanel);
+        }
+        if (barShown) {
+            barShown = false;
+            if (barPanel) ov->HideOverlay(barPanel);
+        }
+        if (now >= nextBar) {
+            set_bar(ov, true);
+            nextBar = now + std::chrono::milliseconds(500);
+        }
+        wasOpen = ov->IsDashboardVisible();
+        retryUntil = {};
+        return false;
+    }
     if (standalone) {
         poll_trigger(false);
         uint32_t pid = VRApplications()->GetCurrentSceneProcessId();
@@ -767,6 +794,7 @@ extern "C" bool game_running()
 // quick panel takes over (unless the dashboard is already showing it).
 extern "C" void quick_show()
 {
+    if (vrSessionWasActive) return; // Steam's dashboard owns VR sessions
     if (VROverlay()->IsDashboardVisible()) return;
     quickState = 2;
     if (quickPanel) {
@@ -785,6 +813,12 @@ extern "C" bool steam_requested()
 extern "C" bool dashboard_action(bool stock)
 {
     auto ov = VROverlay();
+    if (vrSessionWasActive) {
+        // Not ours to drive during a Steam Link VR session: hand Steam its
+        // bar/footer back and leave its dashboard alone.
+        set_bar(ov, true);
+        return false;
+    }
     bool wasQuick = quickState != 0;
     quickState = 0;
     if (quickPanel) ov->HideOverlay(quickPanel);
