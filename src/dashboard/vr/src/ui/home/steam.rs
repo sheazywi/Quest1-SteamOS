@@ -390,10 +390,6 @@ impl Panel {
         }
         }
 
-        // When the bar is its own overlay, the dashboard must not draw a second one.
-        if full && self.dock_detached {
-            return;
-        }
         // Detached floating bottom SteamVR dock bar
         let dock = Rect(112, 544, 860, 56);
         p.card(dock, 0x1f2b37);

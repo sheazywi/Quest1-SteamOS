@@ -154,7 +154,6 @@ pub struct Panel {
     pub bar_only: bool,
     pub quick: bool,
     pub quick_back: bool,
-    pub dock_detached: bool,
 }
 impl Panel {
     fn find(&self, x: f32, y: f32) -> Option<(Rect, Command)> {
