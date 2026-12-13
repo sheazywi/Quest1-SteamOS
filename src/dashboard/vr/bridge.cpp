@@ -158,6 +158,11 @@ extern "C" bool visible()
     return open && ov->IsOverlayVisible(panel);
 }
 
+extern "C" bool game_running()
+{
+    return VRApplications()->GetCurrentSceneProcessId() != 0;
+}
+
 extern "C" bool steam_requested()
 {
     bool value = prompt;

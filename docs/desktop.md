@@ -60,12 +60,15 @@ its own and stayed visible over the Rust dock, so it is hidden while the Rust
 panel is the dashboard and shown again only when Steam's dashboard is chosen.
 The stock UI is only shown after the user confirms the warning: "Stay in Quest"
 is the default and the prompt expires after 15 s, and Open Steam dashboard is
-the only control that leads there.
+the only control that leads there. When a scene app (a game) is running, opening
+the dashboard shows only the dock, on a transparent surface: the game is not
+covered by the dashboard, and choosing an entry brings the full page back.
 
-Checked: 13 `q1-panel` tests in WSL (drawing and hit testing, every Home section,
-every page keeping its Steam hand-off behind the warning) and the release static
-library cross-builds for aarch64. Not checked: worn input, and the bridge
-switching overlays on the headset (no headset was connected).
+Checked: 14 `q1-panel` tests in WSL (drawing and hit testing, every Home section,
+the dock-only quick bar, every page keeping its Steam hand-off behind the
+warning), the release static library cross-builds for aarch64, and on the
+headset q1-panel runs with no restarts while Steam's bar probes as hidden
+(visible=0, alpha=0). Not checked: worn input.
 
 ## 2026-12-12 — Touch bindings for local games
 
