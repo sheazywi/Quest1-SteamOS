@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 using namespace vr;
 static VROverlayHandle_t panel, icon, barPanel;
@@ -172,13 +173,34 @@ static bool init_bar()
     auto ov = VROverlay();
     if (ov->CreateOverlay("quest1.native.bar", "Quest Bar", &barPanel) != VROverlayError_None)
         return false;
-    HmdMatrix34_t m = {{{1, 0, 0, 0}, {0, 1, 0, -0.34f}, {0, 0, 1, -0.85f}}};
-    ov->SetOverlayTransformTrackedDeviceRelative(barPanel, k_unTrackedDeviceIndex_Hmd, &m);
     ov->SetOverlayWidthInMeters(barPanel, 1.1f);
     ov->SetOverlayInputMethod(barPanel, VROverlayInputMethod_Mouse);
     ov->SetOverlayCurvature(barPanel, 0.18f);
     ov->SetOverlayFlag(barPanel, VROverlayFlags_EnableClickStabilization, true);
     return true;
+}
+
+// Put an overlay in front of the user where they stand now, facing them, and leave it
+// there in the room: it must not turn with the headset.
+static void place_overlay(VROverlayHandle_t o, float dist, float down)
+{
+    if (!o) return;
+    vr::TrackedDevicePose_t poses[vr::k_unMaxTrackedDeviceCount]{};
+    VRSystem()->GetDeviceToAbsoluteTrackingPose(vr::TrackingUniverseStanding, 0, poses,
+                                                vr::k_unMaxTrackedDeviceCount);
+    auto m = poses[vr::k_unTrackedDeviceIndex_Hmd].mDeviceToAbsoluteTracking;
+    // The headset's +Z in world points behind the user; the overlay's +Z must face them.
+    float fx = m.m[0][2], fz = m.m[2][2];
+    float len = std::sqrt(fx * fx + fz * fz);
+    if (len < 0.001f) {
+        fx = 0, fz = -1;
+    } else {
+        fx /= len, fz /= len;
+    }
+    HmdMatrix34_t t = {{{fz, 0, fx, m.m[0][3] - dist * fx},
+                        {0, 1, 0, m.m[1][3] - down},
+                        {-fx, 0, fz, m.m[2][3] - dist * fz}}};
+    VROverlay()->SetOverlayTransformAbsolute(o, vr::TrackingUniverseStanding, &t);
 }
 
 extern "C" bool bar_submit(const uint8_t *pixels, uint32_t w, uint32_t h)
@@ -226,10 +248,12 @@ extern "C" bool visible()
     bool wantBar = barReady && ((open && mine) || quickState == 1);
     if (wantBar != barShown) {
         barShown = wantBar;
-        if (wantBar)
+        if (wantBar) {
+            place_overlay(barPanel, 0.9f, 0.34f);
             ov->ShowOverlay(barPanel);
-        else
+        } else {
             ov->HideOverlay(barPanel);
+        }
     }
     if (open && now >= nextBar) {
         set_bar(ov, allowed && !mine);
@@ -267,7 +291,10 @@ extern "C" void quick_show()
 {
     if (VROverlay()->IsDashboardVisible()) return;
     quickState = 2;
-    if (quickPanel) VROverlay()->ShowOverlay(quickPanel);
+    if (quickPanel) {
+        place_overlay(quickPanel, 1.6f, 0.06f);
+        VROverlay()->ShowOverlay(quickPanel);
+    }
 }
 
 extern "C" bool steam_requested()
