@@ -285,6 +285,11 @@ extern "C" bool visible()
     return (open && ov->IsOverlayVisible(panel)) || quickState != 0;
 }
 
+extern "C" bool bar_active()
+{
+    return barShown;
+}
+
 extern "C" bool game_running()
 {
     return VRApplications()->GetCurrentSceneProcessId() != 0;
