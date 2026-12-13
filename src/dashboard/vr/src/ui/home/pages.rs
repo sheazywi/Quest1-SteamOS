@@ -50,7 +50,6 @@ impl View {
                 | Self::Downloads
                 | Self::Friends
                 | Self::Notifications
-                | Self::Shots
                 | Self::Wifi
                 | Self::Blue
         )
@@ -118,17 +117,6 @@ impl View {
                         .collect(),
                 )
             }
-            Self::Shots => Some(
-                crate::library::screenshots()
-                    .into_iter()
-                    .map(|(id, name, _)| Row {
-                        title: name,
-                        detail: format!("App {id}"),
-                        key: String::new(),
-                        active: false,
-                    })
-                    .collect(),
-            ),
             Self::Wifi => {
                 let data = output(
                     "/usr/bin/nmcli",
