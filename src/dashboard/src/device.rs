@@ -199,15 +199,10 @@ pub fn games() -> Vec<(u32, String)> {
     list.dedup();
     list
 }
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
+#[allow(dead_code)]
 pub enum Action {
     Stream(u32),
-    Details(u32),
-    Store,
-    Friends,
-    Downloads,
-    News,
-    Post(u32, u64),
     Start(u32),
     Volume(bool),
     Mute,
@@ -216,6 +211,8 @@ pub enum Action {
     Wifi,
     Blue,
     Sleep,
+    Restart,
+    Shutdown,
     Power,
     Performance,
     Library,
@@ -235,6 +232,50 @@ fn hands(enabled: bool) -> Option<bool> {
     let mut data = String::new();
     c.take(4096).read_to_string(&mut data).ok()?;
     Some(serde_json::from_str::<Value>(data.split_once("\r\n\r\n")?.1).ok()?["ok"] == true)
+}
+pub fn connect_wifi(ssid: &str) -> bool {
+    if !cfg!(target_os = "linux")
+        || !Path::new("/run/q1track").is_dir()
+        || env::var("USER").as_deref() != Ok("steamos")
+        || ssid.is_empty()
+        || ssid.contains('\0')
+    {
+        return false;
+    }
+    let run = |args: &[&str]| {
+        Command::new("timeout")
+            .env_remove("LD_PRELOAD")
+            .env_remove("LD_LIBRARY_PATH")
+            .args(["-k", "1", "12", "nmcli", "--wait", "10"])
+            .args(args)
+            .output()
+            .is_ok_and(|out| out.status.success())
+    };
+    run(&["connection", "up", "id", ssid]) || run(&["device", "wifi", "connect", ssid])
+}
+pub fn toggle_bluetooth(mac: &str, connect: bool) -> bool {
+    let valid = mac.len() == 17
+        && mac.bytes().enumerate().all(|(i, b)| {
+            if i % 3 == 2 {
+                b == b':'
+            } else {
+                b.is_ascii_hexdigit()
+            }
+        });
+    if !cfg!(target_os = "linux")
+        || !Path::new("/run/q1track").is_dir()
+        || env::var("USER").as_deref() != Ok("steamos")
+        || !valid
+    {
+        return false;
+    }
+    let verb = if connect { "connect" } else { "disconnect" };
+    Command::new("timeout")
+        .env_remove("LD_PRELOAD")
+        .env_remove("LD_LIBRARY_PATH")
+        .args(["-k", "1", "10", "bluetoothctl", verb, mac])
+        .output()
+        .is_ok_and(|out| out.status.success())
 }
 pub fn perform(action: Action) -> bool {
     if !cfg!(target_os = "linux")
@@ -287,20 +328,14 @@ pub fn perform(action: Action) -> bool {
             }
         }
         Start(id) => steam(&format!("steam://rungameid/{id}")),
-        Details(id) => steam(&format!("steam://nav/games/details/{id}")),
-        Store => steam("steam://store"),
-        Friends => steam("steam://open/friends"),
-        Downloads => steam("steam://open/downloads"),
-        News => steam("steam://openurl/https://store.steampowered.com/news/"),
-        Post(id, gid) => steam(&format!(
-            "steam://openurl/https://store.steampowered.com/news/app/{id}/view/{gid}"
-        )),
         Wifi => steam("steam://settings/internet"),
         Blue => steam("steam://settings/bluetooth"),
         Library => steam("steam://open/library"),
         Link => steam("steam://settings/remoteplay"),
         Performance => steam("steam://settings/performance"),
-        Sleep => steam("steam://shortpowerpress"),
+        Sleep => command("systemctl", &["suspend"]),
+        Restart => command("systemctl", &["reboot"]),
+        Shutdown => command("systemctl", &["poweroff"]),
         Power => steam("steam://longpowerpress"),
     }
 }

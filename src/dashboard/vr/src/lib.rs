@@ -19,12 +19,82 @@ unsafe extern "C" {
     fn next_event(x: *mut f32, y: *mut f32) -> i32;
     fn show(w: u32, h: u32) -> bool;
     fn visible() -> bool;
+    fn dashboard_action(stock: bool) -> bool;
+    fn steam_requested() -> bool;
+    fn game_running() -> bool;
+    fn controller_batteries(left: *mut f32, right: *mut f32);
+    fn time(t: *mut i64) -> i64;
+    fn localtime_r(t: *const i64, tm: *mut Tm) -> *mut Tm;
+}
+#[repr(C)]
+#[derive(Default)]
+struct Tm {
+    tm_sec: i32,
+    tm_min: i32,
+    tm_hour: i32,
+    tm_mday: i32,
+    tm_mon: i32,
+    tm_year: i32,
+    tm_wday: i32,
+    tm_yday: i32,
+    tm_isdst: i32,
+    tm_gmtoff: isize,
+    tm_zone: *const std::ffi::c_char,
+}
+fn clock() -> String {
+    let mut now = 0i64;
+    let mut tm = Tm::default();
+    if unsafe { time(&mut now); localtime_r(&now, &mut tm) }.is_null() {
+        return String::new();
+    }
+    let hour = match tm.tm_hour % 12 {
+        0 => 12,
+        h => h,
+    };
+    format!(
+        "{hour}:{:02} {}",
+        tm.tm_min,
+        if tm.tm_hour < 12 { "AM" } else { "PM" }
+    )
+}
+fn dock(ui: &mut Panel) -> bool {
+    let mut left = -1.;
+    let mut right = -1.;
+    unsafe { controller_batteries(&mut left, &mut right) };
+    let pct = |v: f32| (0. ..=1.).contains(&v).then(|| (v * 100.).round() as u8);
+    let batteries = [pct(left), pct(right)];
+    let clock = clock();
+    let changed = batteries != ui.ctrl_bat || clock != ui.clock;
+    ui.ctrl_bat = batteries;
+    ui.clock = clock;
+    changed
 }
 fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
     let confirm = ui.confirm.take();
     ui.status = "";
+    // The quick bar only covers the dock: anything that opens a page or the menu
+    // first brings the full dashboard back.
+    if matches!(command, Command::Go(_) | Command::Menu | Command::Steam) {
+        ui.bar_only = false;
+    }
     match command {
+        Command::Steam => {
+            ui.warning = true;
+            ui.menu = false;
+            ui.hover = None
+        }
+        Command::Cancel => {
+            ui.warning = false;
+            ui.hover = None
+        }
+        Command::Menu => ui.menu = !ui.menu,
+        Command::MenuDismiss => ui.menu = false,
+        Command::LibraryTab(tab) => {
+            ui.library_tab = tab;
+            ui.offset = 0
+        }
         Command::Go(v) => {
+            ui.menu = false;
             if ui.view != v {
                 if ui.history.len() >= 16 {
                     ui.history.remove(0);
@@ -36,6 +106,7 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
             }
         }
         Command::Back => {
+            ui.menu = false;
             (ui.view, ui.offset) = ui.history.pop().unwrap_or_default();
             ui.hover = None
         }
@@ -57,11 +128,23 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
         }
         Command::Prev => ui.page = ui.page.saturating_sub(1),
         Command::Next => ui.page = (ui.page + 1).min(ui.games.len().saturating_sub(1) / 4),
-        Command::Run(a @ (Action::Power | Action::Sleep)) if confirm != Some(a) => {
+        Command::Run(a @ (Action::Sleep | Action::Restart | Action::Shutdown))
+            if confirm != Some(a) =>
+        {
             ui.confirm = Some(a);
             ui.status = "Press again to confirm"
         }
-        Command::Run(a) => {
+        Command::Run(
+            a @ (Action::Sleep
+            | Action::Restart
+            | Action::Shutdown
+            | Action::Start(_)
+            | Action::Stream(_)
+            | Action::Hands(_)
+            | Action::Volume(_)
+            | Action::Mute
+            | Action::Room(_)),
+        ) => {
             ui.status = "Requesting…";
             return Some(a);
         }
@@ -70,11 +153,13 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
     None
 }
 fn run() -> Result<()> {
+    let resident = std::env::var_os("Q1_HOME_SERVICE").is_some();
     let mut ui = Panel::default();
     let mut previous = None;
     let mut counter = 0;
     let mut renderer = gpu::Renderer::new()?;
     ui.stats = device::sample(&mut previous, &mut counter);
+    dock(&mut ui);
     let refresh = || {
         thread::Builder::new()
             .stack_size(1024 * 1024)
@@ -93,20 +178,53 @@ fn run() -> Result<()> {
     }
     let mut last = Instant::now();
     let mut stats = last;
+    let mut dock_time = last;
     let mut games = last;
-    let mut worker: Option<thread::JoinHandle<bool>> = None;
+    let mut worker: Option<thread::JoinHandle<(bool, bool)>> = None;
     let mut streaming = false;
     let mut dirty = false;
     let mut header = false;
     let mut confirm_time = last;
+    let mut idle = false;
+    let mut page_task = None;
+    let mut requested = None;
+    let mut page_time = last;
+    let mut shown = false;
     loop {
         let active =
             unsafe { visible() } && !std::path::Path::new("/tmp/quest1-panels-off").exists();
+        if active != shown {
+            shown = active;
+            if active {
+                // Opened over a running game: only the bar, until something is chosen.
+                ui.bar_only = unsafe { game_running() };
+                dirty = true;
+            }
+        }
+        if unsafe { steam_requested() } {
+            activate(&mut ui, Command::Steam);
+            confirm_time = Instant::now();
+            dirty = true;
+        }
         if active {
+            if idle {
+                idle = false;
+                dirty = true;
+                games = Instant::now() - Duration::from_secs(30)
+            }
             last = Instant::now()
         } else {
             if last.elapsed() > Duration::from_secs(10) && worker.is_none() {
-                return Ok(());
+                if !resident {
+                    return Ok(());
+                }
+                if !idle {
+                    ui.covers = Default::default();
+                    ui.rows.clear();
+                    requested = None;
+                    ui.hover = None;
+                    idle = true;
+                }
             }
             if ui.confirm.take().is_some() {
                 ui.status = "";
@@ -114,14 +232,22 @@ fn run() -> Result<()> {
             }
         }
         if worker.as_ref().is_some_and(|w| w.is_finished()) {
-            ui.status = match (streaming, worker.take().unwrap().join().unwrap_or(false)) {
+            let (ok, refresh_page) = worker.take().unwrap().join().unwrap_or((false, false));
+            ui.status = match (streaming, ok) {
                 (true, true) => "PC launch requested",
                 (true, false) => "Check Steam Link on PC",
                 (false, true) => "Request sent",
                 _ => "Action unavailable",
             };
+            if refresh_page {
+                page_time = Instant::now() - Duration::from_secs(60);
+            }
             dirty = true;
             stats = Instant::now() - Duration::from_secs(2);
+        }
+        if ui.warning && confirm_time.elapsed() >= Duration::from_secs(15) {
+            activate(&mut ui, Command::Cancel);
+            dirty = true
         }
         if ui.confirm.is_some() && confirm_time.elapsed() >= Duration::from_secs(5) {
             ui.confirm = None;
@@ -153,13 +279,66 @@ fn run() -> Result<()> {
                     continue;
                 }
                 if cmd == Command::Close {
-                    return Ok(());
+                    ui.menu = false;
+                    unsafe {
+                        dashboard_action(false);
+                    }
+                    if !resident {
+                        return Ok(());
+                    }
+                    break;
+                }
+                if cmd == Command::AcceptSteam {
+                    if std::mem::take(&mut ui.warning) && !unsafe { dashboard_action(true) } {
+                        ui.status = "Steam is unavailable"
+                    }
+                    ui.hover = None;
+                    dirty = true;
+                    break;
+                }
+                if cmd == Command::RefreshPage {
+                    ui.wifi_rescan = ui.view == View::Wifi;
+                    ui.status = "Refreshing…";
+                    page_time = Instant::now() - Duration::from_secs(60);
+                    dirty = true;
+                    break;
+                }
+                if let Command::RowAction(idx) = cmd {
+                    if let Some(row) = ui.rows.get(idx).cloned()
+                        && !row.key.is_empty()
+                    {
+                        let view = ui.view;
+                        streaming = false;
+                        ui.status = if view == View::Wifi {
+                            "Connecting to Wi-Fi…"
+                        } else if row.active {
+                            "Disconnecting…"
+                        } else {
+                            "Connecting…"
+                        };
+                        worker = thread::Builder::new()
+                            .stack_size(512 * 1024)
+                            .spawn(move || {
+                                let ok = match view {
+                                    View::Wifi => device::connect_wifi(&row.key),
+                                    View::Blue => device::toggle_bluetooth(&row.key, !row.active),
+                                    _ => false,
+                                };
+                                (ok, true)
+                            })
+                            .ok();
+                        if worker.is_none() {
+                            ui.status = "Action unavailable";
+                        }
+                        dirty = true;
+                    }
+                    break;
                 }
                 if let Some(action) = activate(&mut ui, cmd) {
                     streaming = matches!(action, Action::Stream(_));
                     worker = thread::Builder::new()
                         .stack_size(512 * 1024)
-                        .spawn(move || device::perform(action))
+                        .spawn(move || (device::perform(action), false))
                         .ok();
                     if worker.is_none() {
                         ui.status = "Action unavailable"
@@ -171,7 +350,13 @@ fn run() -> Result<()> {
             }
         }
         if active {
-            if ui.view == View::Controls && stats.elapsed() >= Duration::from_secs(2) {
+            if dock_time.elapsed() >= Duration::from_secs(10) {
+                dirty |= dock(&mut ui);
+                dock_time = Instant::now();
+            }
+            if matches!(ui.view, View::Controls | View::Performance | View::Power)
+                && stats.elapsed() >= Duration::from_secs(2)
+            {
                 let s = device::sample(&mut previous, &mut counter);
                 dirty |= s.refresh != ui.stats.refresh
                     || s.hands != ui.stats.hands
@@ -181,10 +366,44 @@ fn run() -> Result<()> {
                 ui.stats = s;
                 stats = Instant::now()
             }
+            if requested != Some(ui.view) {
+                ui.rows.clear();
+                requested = Some(ui.view);
+                page_time = Instant::now() - Duration::from_secs(60);
+            }
+            if ui.view.remote_rows()
+                && page_task.is_none()
+                && page_time.elapsed() >= Duration::from_secs(30)
+            {
+                let view = ui.view;
+                let rescan = std::mem::take(&mut ui.wifi_rescan);
+                page_task = thread::Builder::new()
+                    .stack_size(1024 * 1024)
+                    .spawn(move || (view, view.fetch(rescan)))
+                    .ok();
+                if ui.rows.is_empty() {
+                    ui.status = "Loading…";
+                    dirty = true
+                }
+                page_time = Instant::now()
+            }
             if loading.is_none() && games.elapsed() >= Duration::from_secs(30) {
                 loading = refresh();
                 games = Instant::now();
             }
+        }
+        if page_task.as_ref().is_some_and(|w| w.is_finished())
+            && let Ok((view, rows)) = page_task.take().unwrap().join()
+            && ui.view == view
+            && !idle
+        {
+            ui.status = if rows.is_some() {
+                ""
+            } else {
+                "Data unavailable"
+            };
+            ui.rows = rows.unwrap_or_default();
+            dirty = true;
         }
         if loading.as_ref().is_some_and(|w| w.is_finished())
             && let Ok((list, catalog, posts)) = loading.take().unwrap().join()
@@ -201,12 +420,12 @@ fn run() -> Result<()> {
             games = Instant::now()
         }
         if active && (dirty || header) {
-            let full = dirty || ui.view != View::Controls;
+            let full = dirty || ui.warning || ui.view != View::Controls;
             renderer.draw(if full { H } else { ui::HEADER }, |p| ui.paint(p, full))?;
             dirty = false;
             header = false
         }
-        thread::sleep(Duration::from_millis(if active { 20 } else { 250 }));
+        thread::sleep(Duration::from_millis(if active { 20 } else { 80 }));
     }
 }
 #[unsafe(no_mangle)]
@@ -222,10 +441,79 @@ pub extern "C" fn panel_run() -> i32 {
 #[test]
 fn controls() {
     let mut ui = Panel::default();
-    let power = Command::Run(Action::Power);
-    assert!(activate(&mut ui, power).is_none());
-    activate(&mut ui, Command::Cancel);
-    assert!(activate(&mut ui, power).is_none());
-    assert!(activate(&mut ui, power) == Some(Action::Power));
+    for action in [Action::Sleep, Action::Restart, Action::Shutdown] {
+        let cmd = Command::Run(action);
+        assert!(activate(&mut ui, cmd).is_none());
+        activate(&mut ui, Command::Cancel);
+        assert!(activate(&mut ui, cmd).is_none());
+        assert!(activate(&mut ui, cmd) == Some(action));
+    }
     assert!(activate(&mut ui, Command::Run(Action::Mute)) == Some(Action::Mute));
+}
+#[test]
+fn all_pages_stay_in_quest_and_warn_for_steam() {
+    let mut ui = Panel::default();
+    ui.catalog.push(crate::library::Game {
+        id: 10,
+        title: "Test VR".into(),
+        installed: true,
+        pc: true,
+        vr: true,
+        ..Default::default()
+    });
+    ui.posts.push(crate::news::Post {
+        id: 10,
+        gid: 99,
+        title: "Patch 1".into(),
+        summary: "Details".into(),
+        time: 100,
+    });
+    ui.games.push((10, "Test VR".into()));
+    let mut buf = vec![0; memory::BYTES];
+    let views = [
+        View::Home,
+        View::Library,
+        View::Pc,
+        View::Search,
+        View::Game(10),
+        View::Controls,
+        View::Store,
+        View::Friends,
+        View::Downloads,
+        View::News,
+        View::Article(99),
+        View::Notifications,
+        View::Wifi,
+        View::Blue,
+        View::Performance,
+        View::Power,
+        View::Link,
+    ];
+    for view in views {
+        ui.view = view;
+        ui.warning = false;
+        assert!(ui.paint(&mut buf, true));
+        for &(_, cmd) in &ui.targets {
+            assert!(!matches!(
+                cmd,
+                Command::AcceptSteam
+                    | Command::Run(
+                        Action::Wifi
+                            | Action::Blue
+                            | Action::Library
+                            | Action::Link
+                            | Action::Performance
+                            | Action::Power
+                    )
+            ));
+        }
+    }
+    activate(&mut ui, Command::Steam);
+    assert!(ui.warning);
+    assert!(ui.paint(&mut buf, true));
+    assert!(ui.targets.iter().any(|t| t.1 == Command::Cancel));
+    assert!(ui.targets.iter().any(|t| t.1 == Command::AcceptSteam));
+    assert!(ui.targets.len() == 2);
+    activate(&mut ui, Command::Cancel);
+    assert!(!ui.warning);
 }

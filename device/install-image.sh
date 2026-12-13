@@ -130,6 +130,7 @@ sh holo-desktop.sh install
 if [ -x /usr/local/lib/q1-panel ] || [ -x /usr/local/lib/q1-dashboard ]; then
 	install -Dm755 q1-dashboard /usr/local/bin/q1-dashboard
 	install -Dm644 q1-dashboard.desktop /usr/share/applications/q1-dashboard.desktop
+	if [ -x /usr/local/lib/q1-panel ]; then sh holo-quest-home.sh; fi
 fi
 sh holo-flatpak-gpu.sh install
 sh holo-bootsplash.sh install

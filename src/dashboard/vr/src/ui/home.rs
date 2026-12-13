@@ -1,8 +1,9 @@
+mod pages;
 mod steam;
 use super::*;
 use crate::library::Game;
 use Command::*;
-#[derive(Default, PartialEq, Clone, Copy)]
+#[derive(Default, PartialEq, Clone, Copy, Debug)]
 pub enum View {
     #[default]
     Home,
@@ -11,6 +12,17 @@ pub enum View {
     Search,
     Game(u32),
     Controls,
+    Store,
+    Friends,
+    Downloads,
+    News,
+    Article(u64),
+    Notifications,
+    Wifi,
+    Blue,
+    Performance,
+    Power,
+    Link,
 }
 impl Pen {
     fn label(&self, r: Rect, size: i32, n: u32, text: &str) {
@@ -24,39 +36,67 @@ impl Pen {
     }
 }
 impl Panel {
+    pub(super) fn warning_page(&mut self, p: &Pen) {
+        self.targets.clear();
+        p.block(Rect(0, 0, W as i32, H as i32), BG);
+        p.card(Rect(128, 120, 768, 368), CARD);
+        p.block(Rect(128, 120, 768, 5), MINT);
+        p.text(176, 188, 28, LIGHT, "Open the SteamOS dashboard?");
+        p.text(
+            176,
+            246,
+            19,
+            SUB,
+            "Steam's dashboard uses extra memory and may slow down",
+        );
+        p.text(
+            176,
+            278,
+            19,
+            SUB,
+            "your headset or cause stuttering in VR.",
+        );
+        p.text(
+            176,
+            326,
+            15,
+            MINT,
+            "Returns to Quest automatically in 15 seconds if not confirmed.",
+        );
+        self.tile(p, Rect(176, 376, 288, 64), "Stay in Quest", Cancel, true);
+        self.tile(
+            p,
+            Rect(486, 376, 354, 64),
+            "Open Steam dashboard",
+            AcceptSteam,
+            false,
+        );
+    }
     pub fn step(&self) -> usize {
         match self.view {
             View::Library | View::Pc => 12,
-            View::Search => 5,
-            _ => 5,
+            View::Search | View::Home | View::Friends => 5,
+            _ => 6,
         }
     }
     fn tile(&mut self, p: &Pen, r: Rect, title: &str, cmd: Command, selected: bool) {
         self.targets.push((r, cmd));
         let focus = self.hover == Some(r);
         let Rect(x, y, w, h) = r;
-        p.card(
+        p.block(
             r,
             if focus {
-                MINT
+                FOCUS
             } else if selected {
-                0x1f5460
+                CARD_ACTIVE
             } else {
                 CARD
             },
         );
-        p.label(
-            Rect(x + 12, y, w - 18, h),
-            18,
-            if focus {
-                BG
-            } else if selected {
-                MINT
-            } else {
-                LIGHT
-            },
-            title,
-        )
+        if selected {
+            p.block(Rect(x, y, 4, h), MINT);
+        }
+        p.label(Rect(x + 12, y, w - 18, h), 17, LIGHT, title)
     }
     fn cover(&mut self, p: &Pen, r: Rect, g: &Game, interactive: bool) {
         let Rect(x, y, w, h) = r;
@@ -114,125 +154,58 @@ impl Panel {
         if self.view == View::Home {
             return self.steam_home(p);
         }
-        self.tile(p, Rect(14, 12, 110, 44), "‹ Back", Back, false);
-        let title = if self.query.is_empty() {
-            "Search games…"
-        } else {
-            &self.query
+        self.rail(p, true);
+        self.top_bar(p, true);
+        if self.page_body(p) {
+            return;
         }
-        .to_owned();
-        self.tile(
-            p,
-            Rect(144, 12, 476, 44),
-            &title,
-            Go(View::Search),
-            self.view == View::Search,
-        );
-        self.tile(
-            p,
-            Rect(636, 12, 236, 44),
-            "Headset controls",
-            Go(View::Controls),
-            false,
-        );
-        self.tile(p, Rect(886, 12, 118, 44), "Close", Close, false);
-        for (i, (label, cmd)) in [
-            ("Home", Go(View::Home)),
-            ("Library", Go(View::Library)),
-            ("Store", Run(Action::Store)),
-            ("Friends", Run(Action::Friends)),
-            ("News", Run(Action::News)),
-            ("Downloads", Run(Action::Downloads)),
-            ("PC games", Go(View::Pc)),
-            ("Settings", Go(View::Controls)),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            self.tile(
-                p,
-                Rect(14, 82 + i as i32 * 61, 122, 49),
-                label,
-                cmd,
-                cmd == Go(self.view),
-            )
-        }
-        self.tile(
-            p,
-            Rect(14, 560, 122, 40),
-            "Power",
-            Run(Action::Power),
-            self.confirm.is_some(),
-        );
-        if self.confirm.is_some() {
-            self.tile(p, Rect(164, 554, 110, 44), "Cancel", Cancel, false)
-        }
-        p.label(Rect(292, 556, 524, 42), 17, MINT, self.status);
         if let View::Game(id) = self.view {
             if let Some(g) = self.catalog.iter().find(|g| g.id == id).cloned() {
-                self.cover(p, Rect(164, 98, 412, 220), &g, false);
-                p.label(Rect(600, 98, 405, 54), 24, LIGHT, &g.title);
+                self.cover(p, Rect(76, 60, 428, 232), &g, false);
+                p.label(Rect(530, 62, 474, 54), 24, LIGHT, &g.title);
                 p.text(
-                    600,
-                    180,
-                    17,
-                    SUB,
+                    530,
+                    146,
+                    16,
+                    MINT,
                     if g.vr { "VR supported" } else { "Steam game" },
                 );
                 p.text(
-                    600,
-                    220,
+                    530,
+                    188,
                     18,
                     LIGHT,
                     &format!("{:.1} hours played", g.minutes as f64 / 60.),
                 );
                 p.text(
-                    600,
-                    256,
+                    530,
+                    224,
                     16,
                     SUB,
                     &format!("{:.1} hours in the last two weeks", g.recent as f64 / 60.),
                 );
                 p.text(
-                    164,
-                    374,
-                    18,
+                    76,
+                    366,
+                    17,
                     SUB,
                     if g.pc {
                         "Installed on your PC. Steam Link will stream this game to the headset."
                     } else {
-                        "No available PC installation. Check Remote Play or open Steam."
+                        "No PC installation detected. Check Steam Link."
                     },
                 );
                 if g.pc {
-                    self.play_pc(p, Rect(164, 406, 204, 58), g.id)
+                    self.play_pc(p, Rect(76, 406, 210, 58), g.id)
                 } else {
-                    self.tile(
-                        p,
-                        Rect(164, 406, 204, 58),
-                        "Steam Link",
-                        Run(Action::Link),
-                        false,
-                    )
+                    self.tile(p, Rect(76, 406, 210, 58), "Steam Link", Go(View::Link), false)
                 }
-                self.tile(
-                    p,
-                    Rect(380, 406, 204, 58),
-                    "Open in Steam",
-                    Run(Action::Details(id)),
-                    false,
-                );
+                self.tile(p, Rect(300, 406, 200, 58), "News", Go(View::News), false);
                 if g.installed {
-                    self.tile(
-                        p,
-                        Rect(596, 406, 220, 58),
-                        "Play on headset",
-                        Run(Action::Start(id)),
-                        false,
-                    )
+                    self.play_local(p, Rect(514, 406, 224, 58), id)
                 }
             } else {
-                p.text(164, 142, 20, SUB, "Game unavailable")
+                p.text(76, 120, 20, SUB, "Game unavailable")
             }
             return;
         }
@@ -244,16 +217,26 @@ impl Panel {
         if self.view == View::Pc {
             indices.retain(|&i| self.catalog[i].pc);
         }
-        if matches!(self.view, View::Library | View::Pc) {
+        if self.view == View::Library {
+            match self.library_tab {
+                1 => indices.retain(|&i| self.catalog[i].installed),
+                2 => indices.retain(|&i| self.catalog[i].pc),
+                3 => indices.retain(|&i| self.catalog[i].vr),
+                _ => (),
+            }
+        }
+        if matches!(self.view, View::Library | View::Pc)
+            && (self.view == View::Pc || self.library_tab != 0)
+        {
             indices.sort_by_cached_key(|&i| self.catalog[i].title.to_lowercase())
         }
         let n = self.step();
         self.offset = self.offset.min((indices.len().saturating_sub(1) / n) * n);
         if self.offset > 0 {
-            self.tile(p, Rect(816, 556, 96, 42), "‹ Prev", Turn(false), false)
+            self.tile(p, Rect(810, 508, 94, 40), "‹ Prev", Turn(false), false)
         }
         if self.offset + n < indices.len() {
-            self.tile(p, Rect(920, 556, 84, 42), "Next ›", Turn(true), false)
+            self.tile(p, Rect(912, 508, 94, 40), "Next ›", Turn(true), false)
         }
         let title = match self.view {
             View::Search => "Search results",
@@ -261,27 +244,37 @@ impl Panel {
             View::Pc => "Installed on PC",
             _ => "Recent games",
         };
-        p.text(164, 101, 23, LIGHT, title);
-        p.text(822, 101, 16, SUB, &format!("{} games", indices.len()));
+        p.text(76, 72, 22, LIGHT, title);
+        p.text(900, 72, 15, SUB, &format!("{} games", indices.len()));
+        if self.view == View::Library {
+            for (i, label) in ["RECENT", "INSTALLED", "PC", "VR"].into_iter().enumerate() {
+                let r = Rect(320 + i as i32 * 104, 50, 96, 28);
+                self.targets.push((r, LibraryTab(i)));
+                let active = i == self.library_tab;
+                if active || self.hover == Some(r) {
+                    p.card(r, if active { 0x3b4754 } else { FOCUS });
+                }
+                p.label(
+                    Rect(r.0 + 10, r.1, r.2 - 20, r.3),
+                    11,
+                    if active { LIGHT } else { SUB },
+                    label,
+                );
+            }
+        }
         if indices.is_empty() {
-            p.text(164, 196, 20, SUB, "No matching games");
-            self.tile(
-                p,
-                Rect(164, 228, 228, 50),
-                "Open Steam library",
-                Run(Action::Library),
-                false,
-            )
+            p.text(76, 146, 19, SUB, "No matching games");
+            self.tile(p, Rect(76, 180, 220, 48), "Library", Go(View::Library), false)
         }
         for (i, &idx) in indices.iter().skip(self.offset).take(n).enumerate() {
             let g = self.catalog[idx].clone();
             let i = i as i32;
             let (x, y, w, h) = match self.view {
-                View::Library | View::Pc => (164 + i % 6 * 141, 122 + i / 6 * 214, 128, 166),
-                _ => (164 + i * 169, 122, 156, 132),
+                View::Library | View::Pc => (76 + i % 6 * 156, 90 + i / 6 * 206, 142, 162),
+                _ => (76 + i * 188, 90, 174, 140),
             };
             self.cover(p, Rect(x, y, w, h), &g, true);
-            p.label(Rect(x, y + h + 2, w, 32), 16, LIGHT, &g.title);
+            p.label(Rect(x, y + h + 2, w, 30), 15, LIGHT, &g.title);
             if g.pc {
                 p.block(Rect(x + 4, y + 4, if g.vr { 68 } else { 36 }, 23), 0x214969);
                 p.text(
@@ -294,23 +287,22 @@ impl Panel {
             }
         }
         if self.view == View::Search {
-            for (i, ch) in "QWERTYUIOPASDFGHJKL<ZXCVBNM .-1234567890"
-                .chars()
+            for (row, chars) in ["1234567890", "QWERTYUIOP", "ASDFGHJKL<", "ZXCVBNM .-"]
+                .into_iter()
                 .enumerate()
             {
-                let i = i as i32;
-                let label = match ch {
-                    '<' => "⌫".into(),
-                    ' ' => "Space".into(),
-                    _ => ch.to_string(),
-                };
-                self.tile(
-                    p,
-                    Rect(164 + (i % 10) * 84, 314 + i / 10 * 56, 78, 48),
-                    &label,
-                    Key(ch),
-                    false,
-                )
+                for (col, ch) in chars.chars().enumerate() {
+                    let label = match ch {
+                        '<' => "⌫".into(),
+                        ' ' => "Space".into(),
+                        c => c.to_string(),
+                    };
+                    let r = Rect(76 + col as i32 * 92, 274 + row as i32 * 54, 86, 46);
+                    self.targets.push((r, Key(ch)));
+                    let focus = self.hover == Some(r);
+                    p.card(r, if focus { FOCUS } else { 0x232c38 });
+                    p.label(Rect(r.0 + 8, r.1, r.2 - 16, r.3), 16, LIGHT, &label);
+                }
             }
         }
     }
@@ -325,7 +317,7 @@ fn pc_button() {
         ..Default::default()
     });
     let mut buf = vec![0; crate::memory::BYTES];
-    for (view, x, y) in [(View::Home, 890., 320.), (View::Game(42), 215., 425.)] {
+    for (view, x, y) in [(View::Home, 890., 284.), (View::Game(42), 215., 425.)] {
         ui.view = view;
         assert!(ui.paint(&mut buf, true));
         let cmd = ui.hit(x, H as f32 - y).unwrap().1;
@@ -339,6 +331,46 @@ fn pc_button() {
             .any(|t| matches!(t.1, Run(Action::Stream(_))))
     )
 }
+#[test]
+fn bar_only_shows_just_the_dock() {
+    let mut ui = Panel {
+        bar_only: true,
+        ..Default::default()
+    };
+    let mut buf = vec![0; crate::memory::BYTES];
+    assert!(ui.paint(&mut buf, true));
+    assert!(ui.targets.iter().any(|t| t.1 == Go(View::Home)));
+    assert!(!ui.targets.iter().any(|t| t.1 == Go(View::Library)));
+    let above_dock = (H as usize - 70) * W as usize * 4;
+    assert!(buf[..above_dock].iter().all(|&b| b == 0));
+    crate::activate(&mut ui, Go(View::Library));
+    assert!(!ui.bar_only);
+}
+
+#[test]
+fn home_has_every_section() {
+    let mut ui = Panel::default();
+    let mut buf = vec![0; crate::memory::BYTES];
+    assert!(ui.paint(&mut buf, true));
+    for cmd in [
+        Go(View::Home),
+        Go(View::Library),
+        Go(View::Store),
+        Go(View::Friends),
+        Go(View::News),
+        Go(View::Downloads),
+        Go(View::Controls),
+        Go(View::Pc),
+        Go(View::Power),
+        Go(View::Search),
+        Go(View::Wifi),
+        Steam,
+    ] {
+        assert!(ui.targets.iter().any(|t| t.1 == cmd), "{cmd:?}");
+    }
+    assert!(!ui.targets.iter().any(|t| t.1 == AcceptSteam));
+}
+
 #[test]
 fn navigation() {
     let mut ui = Panel::default();

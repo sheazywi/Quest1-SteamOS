@@ -33,11 +33,15 @@ unsafe extern "C" {
     fn cairo_move_to(c: C, x: f64, y: f64);
     fn cairo_show_text(c: C, s: *const c_char);
 }
-const BG: u32 = 0x0d1524;
-const CARD: u32 = 0x1c2b41;
-const LIGHT: u32 = 0xeef6ff;
-const SUB: u32 = 0xa5bdd5;
-const MINT: u32 = 0x61efd0;
+const BG: u32 = 0x131922;
+const RAIL: u32 = 0x151b24;
+const CARD: u32 = 0x1c2430;
+const CARD_ACTIVE: u32 = 0x263547;
+const FOCUS: u32 = 0x3b4e63;
+const LIGHT: u32 = 0xf2f6fa;
+const SUB: u32 = 0x9aa6b5;
+const MINT: u32 = 0x48a7ff;
+const GREEN: u32 = 0x508e1d;
 pub const HEADER: u32 = 144;
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Rect(i32, i32, i32, i32);
@@ -90,7 +94,14 @@ impl Pen {
         }
     }
 }
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
+pub struct Row {
+    pub title: String,
+    pub detail: String,
+    pub key: String,
+    pub active: bool,
+}
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Command {
     Go(View),
     Key(char),
@@ -101,9 +112,19 @@ pub enum Command {
     Next,
     Cancel,
     Close,
+    Steam,
+    AcceptSteam,
+    RowAction(usize),
+    RefreshPage,
+    Menu,
+    MenuDismiss,
+    LibraryTab(usize),
 }
 #[derive(Default)]
 pub struct Panel {
+    pub warning: bool,
+    pub rows: Vec<Row>,
+    pub wifi_rescan: bool,
     pub posts: Vec<crate::news::Post>,
     pub view: View,
     pub catalog: Vec<crate::library::Game>,
@@ -112,12 +133,17 @@ pub struct Panel {
     pub query: String,
     pub history: Vec<(View, usize)>,
     pub stats: Stats,
+    pub ctrl_bat: [Option<u8>; 2],
+    pub clock: String,
     pub games: Vec<(u32, String)>,
     pub page: usize,
     pub status: &'static str,
     pub confirm: Option<Action>,
     pub hover: Option<Rect>,
     pub targets: Vec<(Rect, Command)>,
+    pub menu: bool,
+    pub library_tab: usize,
+    pub bar_only: bool,
 }
 impl Panel {
     pub fn hit(&self, x: f32, y: f32) -> Option<(Rect, Command)> {
@@ -130,7 +156,7 @@ impl Panel {
         if pixels.len() != super::memory::BYTES {
             return false;
         }
-        let rows = if full { H } else { HEADER };
+        let rows = if full || self.menu { H } else { HEADER };
         unsafe {
             let s = cairo_image_surface_create_for_data(
                 pixels.as_mut_ptr(),
@@ -143,13 +169,21 @@ impl Panel {
             p.color(BG);
             cairo_rectangle(p.0, 0., 0., W as f64, rows as f64);
             cairo_fill(p.0);
-            if self.view == View::Controls {
-                self.header(&p);
+            if self.warning {
+                self.warning_page(&p);
+            } else if self.view == View::Controls {
                 if full {
+                    self.targets.clear();
+                    self.controls_header(&p, true);
                     self.body(&p)
+                } else {
+                    self.controls_header(&p, false);
                 }
             } else if full {
                 self.home(&p);
+            }
+            if self.menu && !self.warning {
+                self.menu_popup(&p);
             }
             cairo_surface_flush(s);
             let ok = cairo_status(p.0) == 0;
@@ -158,139 +192,115 @@ impl Panel {
             ok
         }
     }
-    fn header(&self, p: &Pen) {
+    fn controls_header(&mut self, p: &Pen, interactive: bool) {
+        self.rail(p, interactive);
+        self.top_bar(p, interactive);
         let s = &self.stats;
-        let close = Rect(886, 14, 106, 46);
-        let focused = self.hover == Some(close);
-        p.card(close, if focused { MINT } else { CARD });
-        p.text(900, 44, 20, if focused { BG } else { LIGHT }, "Close");
-        p.text(32, 47, 24, MINT, "‹ Home");
-        p.text(
-            158,
-            45,
-            18,
-            MINT,
-            if s.link {
-                "Steam Link active"
-            } else {
-                "Local session"
-            },
-        );
-        p.text(
-            430,
-            45,
-            18,
-            SUB,
-            &format!("Wi-Fi  {}     •     {}  {}", s.wifi, s.battery, s.charging),
-        );
         for (i, (label, value)) in [
             ("CPU", &s.cpu),
             ("GPU", &s.gpu),
-            ("Memory", &s.ram),
-            ("Render", &s.fps),
+            ("MEMORY", &s.ram),
+            ("RENDER", &s.fps),
         ]
         .into_iter()
         .enumerate()
         {
-            let x = [32, 236, 440, 748][i];
-            p.card(Rect(x, 70, [192, 192, 296, 244][i], 62), CARD);
-            p.text(x + 16, 107, 17, SUB, label);
-            p.text(x + [68, 68, 98, 94][i], 109, 21, LIGHT, value);
+            let x = [92, 278, 464, 736][i];
+            let w = [174, 174, 260, 260][i];
+            p.block(Rect(x, 48, w, 68), CARD);
+            p.text(x + 14, 70, 12, SUB, label);
+            p.text(x + 14, 100, 20, LIGHT, value);
         }
     }
     fn body(&mut self, p: &Pen) {
         use Action::*;
         use Command::*;
-        self.targets.clear();
-        self.targets.push((Rect(16, 10, 130, 52), Go(View::Home)));
-        self.targets.push((Rect(886, 14, 106, 46), Close));
         let mut button = |r: Rect, title: &str, action: Command, on: bool| {
             let Rect(x, y, w, h) = r;
             self.targets.push((r, action));
             let focus = self.hover == Some(r);
-            p.card(
+            p.block(
                 r,
                 if focus {
-                    MINT
+                    FOCUS
                 } else if on {
-                    0x174d50
+                    CARD_ACTIVE
                 } else {
                     CARD
                 },
             );
+            if on {
+                p.block(Rect(x, y, 4, h), MINT);
+            }
             unsafe {
-                cairo_rectangle(p.0, (x + 8) as f64, y as f64, (w - 18) as f64, h as f64);
+                cairo_rectangle(p.0, (x + 10) as f64, y as f64, (w - 18) as f64, h as f64);
                 cairo_clip(p.0)
             }
             p.text(
                 x + 14,
-                y + h / 2 + 7,
-                if title == "Performance" { 16 } else { 20 },
-                if focus {
-                    BG
-                } else if on {
-                    MINT
-                } else {
-                    LIGHT
-                },
+                y + h / 2 + 6,
+                if title == "Performance" { 15 } else { 16 },
+                LIGHT,
                 title,
             );
             unsafe { cairo_reset_clip(p.0) }
         };
-        p.text(32, 176, 21, LIGHT, "Controls");
-        p.text(160, 176, 17, SUB, &self.stats.refresh);
-        p.text(536, 176, 22, LIGHT, "Installed games");
+        p.text(92, 146, 17, LIGHT, "Settings & Headset Controls");
+        p.text(350, 146, 13, SUB, &self.stats.refresh);
+        p.text(544, 146, 17, LIGHT, "Installed games");
         let s = &self.stats;
         let hands = s.hands == "hands";
-        for (i, (label, a, on)) in [
-            ("Volume −", Volume(false), false),
-            ("Volume +", Volume(true), false),
-            ("Mute", Mute, false),
-            ("Room view", Room(!s.room), s.room),
-            ("Hands", Hands(!hands), hands),
-            ("Steam Link", Link, s.link),
-            ("Wi-Fi", Wifi, false),
-            ("Bluetooth", Blue, false),
-            ("Performance", Performance, false),
-            ("Library", Library, false),
-            ("Sleep", Sleep, false),
-            ("Power", Power, false),
+        for (i, (label, cmd, on)) in [
+            ("Volume −", Run(Volume(false)), false),
+            ("Volume +", Run(Volume(true)), false),
+            ("Mute", Run(Mute), false),
+            ("Room view", Run(Room(!s.room)), s.room),
+            ("Hands", Run(Hands(!hands)), hands),
+            ("Steam Link", Go(View::Link), s.link),
+            ("Wi-Fi", Go(View::Wifi), false),
+            ("Bluetooth", Go(View::Blue), false),
+            ("Performance", Go(View::Performance), false),
+            ("Library", Go(View::Library), false),
+            ("Sleep", Run(Sleep), self.confirm == Some(Sleep)),
+            ("Power", Go(View::Power), false),
         ]
         .into_iter()
         .enumerate()
         {
             let i = i as i32;
             button(
-                Rect(32 + i % 3 * 162, 196 + i / 3 * 80, 154, 68),
+                Rect(92 + i % 3 * 144, 162 + i / 3 * 64, 136, 56),
                 label,
-                Run(a),
+                cmd,
                 on,
             );
         }
+        button(
+            Rect(92, 434, 280, 48),
+            "Open Steam dashboard",
+            Steam,
+            false,
+        );
         if self.games.is_empty() {
-            p.text(536, 242, 18, SUB, "No installed games found")
+            p.text(544, 198, 15, SUB, "No installed games found")
         }
         for (i, (id, name)) in self.games.iter().skip(self.page * 4).take(4).enumerate() {
             button(
-                Rect(536, 196 + i as i32 * 80, 456, 68),
+                Rect(544, 162 + i as i32 * 66, 452, 56),
                 name,
                 Run(Start(*id)),
                 false,
             )
         }
-        p.text(32, 565, 18, SUB, self.status);
-        if self.confirm.is_some() {
-            button(Rect(376, 530, 134, 56), "Cancel", Cancel, false)
-        }
         if self.page > 0 {
-            button(Rect(536, 530, 128, 56), "Previous", Prev, false)
+            button(Rect(544, 438, 118, 42), "‹ Previous", Prev, false)
         }
         let pages = self.games.len().div_ceil(4);
         if pages > 1 {
-            p.text(732, 565, 18, SUB, &format!("{} / {}", self.page + 1, pages))
+            p.text(746, 464, 15, SUB, &format!("{} / {}", self.page + 1, pages))
         }
         if self.page + 1 < pages {
-            button(Rect(864, 530, 128, 56), "Next", Next, false)
+            button(Rect(878, 438, 118, 42), "Next ›", Next, false)
         }
     }
 }
@@ -307,7 +317,7 @@ fn render_and_hit() {
     let mut pixels = vec![0; super::memory::BYTES];
     assert!(ui.paint(&mut pixels, true));
     assert!(matches!(
-        ui.hit(600., H as f32 - 220.),
+        ui.hit(600., H as f32 - 190.),
         Some((_, Command::Run(Action::Start(12))))
     ));
     assert!(ui.hit(f32::NAN, 1.).is_none());

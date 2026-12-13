@@ -5,6 +5,7 @@ pub struct Post {
     pub id: u32,
     pub gid: u64,
     pub title: String,
+    pub summary: String,
     pub time: u64,
 }
 fn parse(bytes: &[u8], out: &mut Vec<Post>) {
@@ -32,6 +33,12 @@ fn parse(bytes: &[u8], out: &mut Vec<Post>) {
                 out.push(Post {
                     id,
                     gid,
+                    summary: d["strSummary"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .chars()
+                        .take(500)
+                        .collect(),
                     title: s.chars().take(128).collect(),
                     time: number("rtPostTime"),
                 });

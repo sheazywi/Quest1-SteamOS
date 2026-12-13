@@ -1,13 +1,50 @@
 use super::*;
+
 unsafe extern "C" {
     fn cairo_line_to(c: C, x: f64, y: f64);
     fn cairo_set_line_width(c: C, w: f64);
     fn cairo_stroke(c: C);
     fn cairo_set_source_rgba(c: C, r: f64, g: f64, b: f64, a: f64);
     fn cairo_set_operator(c: C, op: i32);
+    fn gmtime_r(timep: *const i64, result: *mut Tm) -> *mut Tm;
 }
+
+#[repr(C)]
+#[derive(Default)]
+struct Tm {
+    tm_sec: i32,
+    tm_min: i32,
+    tm_hour: i32,
+    tm_mday: i32,
+    tm_mon: i32,
+    tm_year: i32,
+    tm_wday: i32,
+    tm_yday: i32,
+    tm_isdst: i32,
+    tm_gmtoff: isize,
+    tm_zone: *const c_char,
+}
+
+fn format_posted(ts: u64) -> String {
+    if ts == 0 {
+        return "STEAM NEWS".into();
+    }
+    let t = ts as i64;
+    let mut tm = Tm::default();
+    if unsafe { gmtime_r(&t, &mut tm) }.is_null() {
+        return "NEWS".into();
+    }
+    let days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    let months = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let wday = days.get(tm.tm_wday as usize).copied().unwrap_or("");
+    let mon = months.get(tm.tm_mon as usize).copied().unwrap_or("");
+    format!("POSTED {wday}, {mon} {}", tm.tm_mday)
+}
+
 impl Pen {
-    pub(super) fn block(&self, Rect(x, y, w, h): Rect, color: u32) {
+    pub(in super::super) fn block(&self, Rect(x, y, w, h): Rect, color: u32) {
         self.color(color);
         unsafe {
             cairo_rectangle(self.0, x as f64, y as f64, w as f64, h as f64);
@@ -17,7 +54,7 @@ impl Pen {
     fn line(&self, x: i32, y: i32, pts: &[(i32, i32)]) {
         unsafe {
             cairo_new_path(self.0);
-            cairo_set_line_width(self.0, 2.5);
+            cairo_set_line_width(self.0, 2.2);
             for (i, (a, b)) in pts.iter().enumerate() {
                 let (a, b) = ((x + a) as f64, (y + b) as f64);
                 if i == 0 {
@@ -43,297 +80,670 @@ impl Pen {
             cairo_fill(self.0)
         }
     }
-    fn icon(&self, x: i32, y: i32, i: usize, col: u32) {
+    fn icon(&self, x: i32, y: i32, i: usize, col: u32, cut: u32) {
         self.color(col);
         let path = |pts: &[(i32, i32)]| self.line(x, y, pts);
         match i {
+            // 0: Home
             0 => {
-                path(&[(-10, 0), (0, -9), (10, 0)]);
-                self.block(Rect(x - 7, y - 2, 14, 10), col);
-                self.block(Rect(x - 2, y + 2, 4, 6), CARD)
+                path(&[(-9, 0), (0, -8), (9, 0)]);
+                self.block(Rect(x - 6, y - 2, 12, 9), col);
+                self.block(Rect(x - 2, y + 2, 4, 5), cut);
             }
+            // 1: Library (2x2 grid)
             1 => {
-                for a in [-8, 1] {
-                    for b in [-8, 1] {
-                        self.block(Rect(x + a, y + b, 7, 7), col)
+                for a in [-7, 1] {
+                    for b in [-7, 1] {
+                        self.block(Rect(x + a, y + b, 6, 6), col);
                     }
                 }
             }
+            // 2: Store (tag)
             2 => {
-                path(&[(-9, -8), (0, -8), (9, 1), (1, 9), (-9, -1), (-9, -8)]);
-                self.circle(x - 4, y - 4, 2)
+                path(&[(-8, -7), (0, -7), (8, 1), (1, 8), (-8, -1), (-8, -7)]);
+                self.circle(x - 3, y - 3, 2);
             }
+            // 3: Friends
             3 => {
                 for a in [-5, 5] {
-                    self.circle(x + a, y - 5, 4);
-                    path(&[(a - 4, 7), (a - 4, 3), (a, 1), (a + 4, 3), (a + 4, 7)])
+                    self.circle(x + a, y - 4, 3);
+                    path(&[(a - 4, 6), (a - 4, 2), (a, 1), (a + 4, 2), (a + 4, 6)]);
                 }
             }
+            // 4: Media / News
             4 => {
-                path(&[(-9, -7), (9, -7), (9, 7), (-9, 7), (-9, -7)]);
-                path(&[(-7, 4), (-2, -1), (2, 3), (6, 0)])
+                path(&[(-8, -6), (8, -6), (8, 6), (-8, 6), (-8, -6)]);
+                path(&[(-6, 4), (-2, -1), (2, 3), (6, 0)]);
             }
+            // 5: Downloads
             5 => {
-                path(&[(0, -10), (0, 3)]);
-                path(&[(-6, -2), (0, 4), (6, -2)]);
-                path(&[(-9, 4), (-9, 8), (9, 8), (9, 4)])
+                path(&[(0, -8), (0, 3)]);
+                path(&[(-5, -2), (0, 3), (5, -2)]);
+                path(&[(-8, 4), (-8, 7), (8, 7), (8, 4)]);
             }
+            // 6: Settings (gear)
             6 => {
-                self.circle(x, y, 7);
+                self.circle(x, y, 6);
                 for (a, b) in [
-                    (0, 8),
-                    (0, -8),
-                    (8, 0),
-                    (-8, 0),
-                    (6, 6),
-                    (-6, 6),
-                    (6, -6),
-                    (-6, -6),
+                    (0, 7),
+                    (0, -7),
+                    (7, 0),
+                    (-7, 0),
+                    (5, 5),
+                    (-5, 5),
+                    (5, -5),
+                    (-5, -5),
                 ] {
-                    self.circle(x + a, y + b, 2)
+                    self.circle(x + a, y + b, 2);
                 }
-                self.color(0x181e27);
-                self.circle(x, y, 3)
+                self.color(cut);
+                self.circle(x, y, 3);
             }
+            // 7: PC games (gamepad)
             7 => {
                 path(&[
-                    (-9, -5),
-                    (9, -5),
-                    (10, 5),
-                    (4, 5),
+                    (-8, -4),
+                    (8, -4),
+                    (9, 4),
+                    (4, 4),
                     (1, 2),
                     (-1, 2),
-                    (-4, 5),
-                    (-10, 5),
-                    (-9, -5),
+                    (-4, 4),
+                    (-9, 4),
+                    (-8, -4),
                 ]);
-                self.circle(x - 5, y, 2);
-                self.circle(x + 5, y, 2)
+                self.circle(x - 4, y, 2);
+                self.circle(x + 4, y, 2);
             }
+            // 8: Power
             8 => {
                 unsafe {
                     cairo_new_path(self.0);
-                    cairo_arc(self.0, x as f64, y as f64, 8., -1., 4.14);
+                    cairo_arc(self.0, x as f64, y as f64, 7., -1., 4.14);
                     cairo_stroke(self.0)
                 }
-                path(&[(0, -10), (0, 0)])
+                path(&[(0, -9), (0, -1)]);
             }
+            // 9: Hamburger menu
             9 => {
-                path(&[(-9, -6), (9, -6), (9, 6), (-9, 6), (-9, -6)]);
-                path(&[(-5, 2), (5, 2)])
-            }
-            10 => {
-                path(&[(-8, 6), (6, -8)]);
-                path(&[(-5, -8), (6, -8), (6, 3)])
-            }
-            11 => {
-                for a in [-7, 0, 7] {
-                    self.circle(x, y + a, 2)
+                for dy in [-6, 0, 6] {
+                    path(&[(-8, dy), (8, dy)]);
                 }
             }
+            // 10: Room view / Standing bounds
+            10 => {
+                self.circle(x, y - 5, 3);
+                path(&[(-4, 3), (-4, 0), (4, 0), (4, 3)]);
+                unsafe {
+                    cairo_new_path(self.0);
+                    cairo_arc(self.0, x as f64, (y + 5) as f64, 8., 0.2, 2.94);
+                    cairo_stroke(self.0)
+                }
+            }
+            // 11: Speaker / Audio
+            11 => {
+                self.block(Rect(x - 8, y - 3, 4, 6), col);
+                path(&[(-4, -3), (1, -7), (1, 7), (-4, 3)]);
+                unsafe {
+                    cairo_new_path(self.0);
+                    cairo_arc(self.0, (x + 2) as f64, y as f64, 5., -0.8, 0.8);
+                    cairo_stroke(self.0)
+                }
+            }
+            // 12: Quest Home emblem
             12 => {
-                path(&[(-7, -7), (7, 7)]);
-                path(&[(-7, 7), (7, -7)])
+                unsafe {
+                    cairo_new_path(self.0);
+                    cairo_arc(self.0, x as f64, y as f64, 11., 0., std::f64::consts::TAU);
+                    cairo_stroke(self.0)
+                }
+                self.circle(x + 3, y - 3, 3);
+                path(&[(-5, 5), (2, -2)]);
+            }
+            // 13: Desktop / Monitor
+            13 => {
+                path(&[(-10, -7), (10, -7), (10, 5), (-10, 5), (-10, -7)]);
+                path(&[(0, 5), (0, 8)]);
+                path(&[(-5, 8), (5, 8)]);
+            }
+            // 14: Steam optional icon (linked circles)
+            14 => {
+                unsafe {
+                    cairo_new_path(self.0);
+                    cairo_arc(self.0, (x + 3) as f64, (y - 3) as f64, 5., 0., std::f64::consts::TAU);
+                    cairo_stroke(self.0);
+                    cairo_new_path(self.0);
+                    cairo_arc(self.0, (x - 4) as f64, (y + 4) as f64, 3., 0., std::f64::consts::TAU);
+                    cairo_stroke(self.0);
+                }
+                path(&[(-4, 4), (3, -3)]);
+            }
+            // 15: Notification bell
+            15 => {
+                path(&[(-6, 4), (-5, -4), (0, -7), (5, -4), (6, 4), (-6, 4)]);
+                self.circle(x, y + 6, 2);
+            }
+            // 16: Wi-Fi
+            16 => {
+                self.circle(x, y + 6, 2);
+                for r in [6., 10.] {
+                    unsafe {
+                        cairo_new_path(self.0);
+                        cairo_arc(self.0, x as f64, (y + 6) as f64, r, -2.35, -0.79);
+                        cairo_stroke(self.0)
+                    }
+                }
             }
             _ => (),
         }
     }
 }
+
 impl Panel {
-    pub(super) fn play_pc(&mut self, p: &Pen, r: Rect, id: u32) {
-        self.targets.push((r, Run(Action::Stream(id))));
+    fn play_button(&mut self, p: &Pen, r: Rect, label: &str, action: Action) {
+        self.targets.push((r, Run(action)));
         let Rect(x, y, w, h) = r;
         p.block(
             r,
             if self.hover == Some(r) {
                 0x76c62f
             } else {
-                0x508e1d
+                GREEN
             },
         );
-        p.text(x + 14, y + h / 2 + 6, 17, LIGHT, "▶   Play on PC");
+        p.text(x + 14, y + h / 2 + 6, 16, LIGHT, label);
         p.block(Rect(x + w - 4, y, 4, h), 0x88ce46);
     }
-    fn rail(&mut self, p: &Pen) {
+    pub(super) fn play_pc(&mut self, p: &Pen, r: Rect, id: u32) {
+        self.play_button(p, r, "▶   Play on PC", Action::Stream(id));
+    }
+    pub(super) fn play_local(&mut self, p: &Pen, r: Rect, id: u32) {
+        self.play_button(p, r, "▶   Play on headset", Action::Start(id));
+    }
+
+    fn draw_battery_bar(&self, p: &Pen, x: i32, y: i32, pct: Option<u8>, label: &str) {
+        p.text(x, y + 11, 10, SUB, label);
+        let fill_w = match pct {
+            Some(v) => ((v.min(100) as i32 * 16) / 100).max(2),
+            None => 0,
+        };
+        let col = match pct {
+            Some(v) if v <= 20 => 0xe05545,
+            Some(_) => 0x76c62f,
+            None => 0x454d59,
+        };
+        p.block(Rect(x, y + 16, 18, 8), 0x2a3340);
+        if fill_w > 0 {
+            p.block(Rect(x + 1, y + 17, fill_w, 6), col);
+        }
+        p.block(Rect(x + 18, y + 18, 2, 4), 0x5d697a);
+    }
+
+    pub(in super::super) fn rail(&mut self, p: &Pen, interactive: bool) {
+        self.chrome(p, interactive, true)
+    }
+    // full=false draws only the bottom dock, on a transparent surface: the quick bar
+    // shown over a running game instead of the whole dashboard.
+    pub(in super::super) fn chrome(&mut self, p: &Pen, interactive: bool, full: bool) {
         unsafe {
             cairo_set_operator(p.0, 0);
             cairo_paint(p.0);
             cairo_set_operator(p.0, 2)
         }
-        p.block(Rect(52, 0, 972, 562), 0x0e1218);
-        p.block(Rect(2, 70, 48, 442), 0x131922);
+        let mut hover_label = None;
+        if full {
+        // Main center curved panel surface + detached floating left sidebar
+        p.card(Rect(68, 0, 948, 526), BG);
+        p.card(Rect(10, 54, 46, 458), RAIL);
+        // Avatar slot at top of left sidebar
+        let avatar_r = Rect(14, 60, 38, 38);
+        if interactive {
+            self.targets.push((avatar_r, Go(View::Friends)));
+        }
+        p.block(
+            avatar_r,
+            if self.hover == Some(avatar_r) {
+                0x3b6ea5
+            } else {
+                0x294666
+            },
+        );
+        p.color(0xaad2ff);
+        p.circle(33, 73, 6);
+        p.block(Rect(24, 82, 18, 12), 0xaad2ff);
+
+        let active_rail = match self.view {
+            View::Home => 0,
+            View::Library | View::Game(_) => 1,
+            View::Store => 2,
+            View::Friends => 3,
+            View::News | View::Article(_) | View::Notifications => 4,
+            View::Downloads => 5,
+            View::Controls | View::Wifi | View::Blue | View::Performance | View::Link => 6,
+            View::Pc => 7,
+            View::Power => 8,
+            View::Search => usize::MAX,
+        };
         for (i, (label, cmd)) in [
             ("Home", Go(View::Home)),
             ("Library", Go(View::Library)),
-            ("Store", Run(Action::Store)),
-            ("Friends", Run(Action::Friends)),
-            ("News", Run(Action::News)),
-            ("Downloads", Run(Action::Downloads)),
+            ("Store", Go(View::Store)),
+            ("Friends", Go(View::Friends)),
+            ("News", Go(View::News)),
+            ("Downloads", Go(View::Downloads)),
             ("Settings", Go(View::Controls)),
             ("PC games", Go(View::Pc)),
-            ("Power", Run(Action::Power)),
-            ("Search", Go(View::Search)),
-            ("Steam library", Run(Action::Library)),
-            ("Controls", Go(View::Controls)),
-            ("Close", Close),
+            ("Power", Go(View::Power)),
         ]
         .into_iter()
         .enumerate()
         {
-            let r = if i < 9 {
-                Rect(2, 70 + i as i32 * 49, 48, 49)
-            } else {
-                Rect(430 + (i as i32 - 9) * 54, 564, 52, 42)
-            };
+            let r = Rect(10, 108 + i as i32 * 44, 46, 44);
             let Rect(x, y, w, h) = r;
-            self.targets.push((r, cmd));
-            let focus = self.hover == Some(r);
-            let selected = cmd == Go(self.view);
-            if i >= 9 || focus || selected {
-                p.block(r, if focus { 0x376081 } else { 0x202938 })
+            if interactive {
+                self.targets.push((r, cmd));
             }
-            if selected {
-                p.block(Rect(x, y, 4, h), 0x47a9f7)
+            let focus = self.hover == Some(r);
+            let selected = i == active_rail;
+            if focus {
+                hover_label = Some(label);
+            }
+            let bg = if selected {
+                0xf4f7fb
+            } else if focus {
+                FOCUS
+            } else {
+                RAIL
+            };
+            if selected || focus {
+                p.card(r, bg);
             }
             p.icon(
                 x + w / 2,
                 y + h / 2,
                 i,
-                if focus || selected { LIGHT } else { 0xa0a9b4 },
+                if selected {
+                    0x131922
+                } else if focus {
+                    LIGHT
+                } else {
+                    0x98a4b3
+                },
+                bg,
             );
+        }
+        }
+
+        // Detached floating bottom SteamVR dock bar
+        let dock = Rect(112, 544, 860, 56);
+        p.card(dock, 0x151b24);
+        p.block(Rect(126, 544, 832, 1), 0x263140);
+        let dock_items = [
+            (Rect(126, 547, 46, 50), 9, "Menu", Menu, self.menu),
+            (
+                Rect(178, 547, 46, 50),
+                3,
+                "Friends",
+                Go(View::Friends),
+                self.view == View::Friends,
+            ),
+            (Rect(230, 547, 46, 50), 11, "Mute audio", Run(Action::Mute), false),
+            (
+                Rect(466, 545, 58, 54),
+                12,
+                "Quest Home",
+                Go(View::Home),
+                !self.warning && !matches!(self.view, View::Pc | View::Link),
+            ),
+            (
+                Rect(530, 545, 58, 54),
+                13,
+                "PC games",
+                Go(View::Pc),
+                matches!(self.view, View::Pc | View::Link),
+            ),
+            (Rect(594, 545, 48, 54), 14, "Open Steam dashboard", Steam, self.warning),
+            (
+                Rect(686, 547, 40, 50),
+                15,
+                "Notifications",
+                Go(View::Notifications),
+                self.view == View::Notifications,
+            ),
+            (Rect(730, 547, 38, 50), 16, "Wi-Fi", Go(View::Wifi), self.view == View::Wifi),
+        ];
+        for (r, icon_idx, label, cmd, active) in dock_items {
+            if interactive {
+                self.targets.push((r, cmd));
+            }
+            let focus = self.hover == Some(r);
             if focus {
-                p.text(668, 592, 16, LIGHT, label)
+                hover_label = Some(label);
+            }
+            let bg = if active {
+                0xf4f7fb
+            } else if focus {
+                FOCUS
+            } else {
+                0x151b24
+            };
+            if active || focus {
+                p.card(r, bg);
+            }
+            let col = if active {
+                0x131922
+            } else if icon_idx == 16 && self.stats.wifi == "up" {
+                0x76c62f
+            } else if focus {
+                LIGHT
+            } else {
+                0xb0bac5
+            };
+            p.icon(r.0 + r.2 / 2, r.1 + r.3 / 2, icon_idx, col, bg);
+        }
+
+        // Controller + headset battery cluster in bottom bar
+        let bat_r = Rect(774, 547, 94, 50);
+        if interactive {
+            self.targets.push((bat_r, Go(View::Power)));
+        }
+        if self.hover == Some(bat_r) {
+            p.card(bat_r, FOCUS);
+            hover_label = Some("Power & batteries");
+        }
+        let hmd_pct = self.stats.battery.trim_end_matches('%').parse::<u8>().ok();
+        self.draw_battery_bar(p, 780, 558, self.ctrl_bat[0], "L");
+        self.draw_battery_bar(p, 810, 558, self.ctrl_bat[1], "R");
+        self.draw_battery_bar(p, 840, 558, hmd_pct, "H");
+
+        // Live local clock on right side of dock bar
+        let clock_r = Rect(872, 547, 92, 50);
+        if interactive {
+            self.targets.push((clock_r, Go(View::Performance)));
+        }
+        if self.hover == Some(clock_r) {
+            p.card(clock_r, FOCUS);
+            hover_label = Some("Performance");
+        }
+        let clock = if self.clock.is_empty() {
+            "—:—"
+        } else {
+            &self.clock
+        };
+        p.label(Rect(876, 547, 84, 50), 17, LIGHT, clock);
+
+        if self.confirm.is_some() {
+            if interactive {
+                self.tile(p, Rect(286, 552, 92, 40), "Cancel", Cancel, false);
+            } else {
+                p.block(Rect(286, 552, 92, 40), CARD);
+                p.label(Rect(298, 552, 74, 40), 16, LIGHT, "Cancel");
             }
         }
-        if self.confirm.is_some() {
-            self.tile(p, Rect(72, 564, 124, 42), "Cancel", Cancel, false)
-        }
-        if !self.status.is_empty() {
-            p.label(Rect(202, 564, 225, 42), 15, MINT, self.status)
+        let msg = if !self.status.is_empty() {
+            self.status
+        } else {
+            hover_label.unwrap_or("")
+        };
+        if !msg.is_empty() {
+            let x = if self.confirm.is_some() { 384 } else { 286 };
+            p.label(Rect(x, 547, 462 - x, 50), 13, SUB, msg);
         }
     }
-    pub(super) fn steam_home(&mut self, p: &Pen) {
-        self.rail(p);
-        self.offset = self
-            .offset
-            .min(self.catalog.len().saturating_sub(1) / 5 * 5);
-        let pc = Rect(832, 40, 172, 39);
 
-        let first = self.catalog.get(self.offset).cloned();
-        if let Some(g) = &first {
-            for i in 0..110 {
-                let a = 1. - i as f64 / 110.;
-                unsafe {
-                    cairo_set_source_rgba(p.0, 0.47, 0.245, 0.04, 0.85 * a);
-                    cairo_rectangle(p.0, 52., (i * 3) as f64, 972., 3.);
-                    cairo_fill(p.0)
+    pub(in super::super) fn menu_popup(&mut self, p: &Pen) {
+        self.targets.clear();
+        p.card(Rect(62, 54, 250, 404), 0x1b222c);
+        p.block(Rect(74, 54, 226, 1), 0x2c3644);
+        p.block(Rect(76, 68, 30, 30), 0x294666);
+        p.color(0xaad2ff);
+        p.circle(91, 79, 5);
+        p.block(Rect(84, 86, 14, 9), 0xaad2ff);
+        p.text(118, 89, 16, LIGHT, "Quest");
+        let items = [
+            ("Home", View::Home, 0),
+            ("Library", View::Library, 1),
+            ("Store", View::Store, 2),
+            ("Friends & Chat", View::Friends, 3),
+            ("Media", View::News, 4),
+            ("Downloads", View::Downloads, 5),
+            ("Steam Settings", View::Controls, 6),
+            ("VR Settings", View::Performance, 12),
+        ];
+        for (i, (label, view, icon)) in items.into_iter().enumerate() {
+            let r = Rect(62, 112 + i as i32 * 42, 250, 42);
+            self.targets.push((r, Go(view)));
+            let active = match view {
+                View::Library => matches!(
+                    self.view,
+                    View::Library | View::Game(_) | View::Pc | View::Search
+                ),
+                View::News => matches!(self.view, View::News | View::Article(_)),
+                View::Controls => {
+                    matches!(self.view, View::Controls | View::Wifi | View::Blue | View::Link)
                 }
+                _ => self.view == view,
+            };
+            let focus = self.hover == Some(r);
+            let bg = if active {
+                0xf4f7fb
+            } else if focus {
+                FOCUS
+            } else {
+                0x1b222c
+            };
+            if active || focus {
+                p.block(r, bg);
             }
-            self.cover(p, Rect(78, 87, 392, 202), g, true);
-            p.label(Rect(78, 290, 690, 24), 18, LIGHT, &g.title);
-            p.color(0x94d766);
-            p.circle(83, 325, 4);
-            p.text(
-                95,
-                329,
-                13,
-                0xc7cbd1,
-                &format!("LAST TWO WEEKS: {:.1} HRS", g.recent as f64 / 60.),
+            p.icon(
+                r.0 + 26,
+                r.1 + 21,
+                icon,
+                if active { 0x131922 } else { 0xcdd5df },
+                bg,
             );
-            if g.pc {
-                self.play_pc(p, Rect(842, 296, 166, 40), g.id)
-            }
-            for i in 1..5 {
-                if let Some(game) = self.catalog.get(self.offset + i).cloned() {
-                    self.cover(
-                        p,
-                        Rect(476 + (i as i32 - 1) * 137, 87, 132, 202),
-                        &game,
-                        true,
-                    )
-                }
-            }
-        } else {
-            self.tile(
-                p,
-                Rect(82, 158, 278, 58),
-                "Open Steam library",
-                Run(Action::Library),
-                true,
-            )
+            p.label(
+                Rect(r.0 + 54, r.1, 180, r.3),
+                16,
+                if active { 0x131922 } else { LIGHT },
+                label,
+            );
         }
-        p.text(78, 73, 18, LIGHT, "Recent Games");
-        let n = self.catalog.iter().filter(|g| g.pc).count();
-        self.tile(p, pc, &format!("PC games   {n}"), Go(View::Pc), false);
+        self.targets
+            .push((Rect(0, 0, W as i32, H as i32), MenuDismiss));
+    }
+
+    pub(in super::super) fn top_bar(&mut self, p: &Pen, interactive: bool) {
         unsafe {
-            cairo_set_source_rgba(p.0, 0., 0., 0., 0.6);
-            cairo_rectangle(p.0, 52., 0., 972., 36.);
+            cairo_set_source_rgba(p.0, 0., 0., 0., 0.55);
+            cairo_rectangle(p.0, 68., 0., 948., 38.);
             cairo_fill(p.0)
         }
-        for (r, label, cmd) in [
-            (Rect(60, 0, 88, 36), "←  Back", Back),
-            (Rect(176, 0, 430, 36), "Search games…", Go(View::Search)),
-        ] {
-            self.targets.push((r, cmd));
-            p.label(
-                r,
-                15,
-                if self.hover == Some(r) { LIGHT } else { SUB },
-                label,
-            )
+        let back_rect = Rect(74, 0, 82, 38);
+        if interactive {
+            self.targets.push((back_rect, Back));
+        }
+        p.label(
+            back_rect,
+            14,
+            if self.hover == Some(back_rect) {
+                LIGHT
+            } else {
+                SUB
+            },
+            "←  Back",
+        );
+        p.block(Rect(160, 9, 1, 20), 0x323d4d);
+
+        let search_rect = Rect(170, 2, 440, 34);
+        if interactive {
+            self.targets.push((search_rect, Go(View::Search)));
+        }
+        if self.hover == Some(search_rect) || self.view == View::Search {
+            p.block(search_rect, 0x1d2633);
         }
         p.color(SUB);
         unsafe {
             cairo_new_path(p.0);
-            cairo_arc(p.0, 154., 16., 5., 0., std::f64::consts::TAU);
-            cairo_set_line_width(p.0, 2.);
+            cairo_arc(p.0, 184., 17., 5., 0., std::f64::consts::TAU);
+            cairo_set_line_width(p.0, 1.8);
             cairo_stroke(p.0)
         }
-        p.line(154, 16, &[(4, 4), (10, 10)]);
-        for (x, w, label, cmd) in [
-            (386, 110, "WHAT’S NEW", Run(Action::News)),
-            (505, 88, "FRIENDS", Run(Action::Friends)),
-            (602, 150, "RECOMMENDED", Run(Action::Store)),
-        ] {
-            let r = Rect(x, 339, w, 30);
-            self.targets.push((r, cmd));
-            if x == 386 || self.hover == Some(r) {
-                p.card(r, 0x343e49)
-            }
-            p.text(x + 11, 359, 12, LIGHT, label);
-            if x == 386 {
-                p.color(0x37adff);
-                p.circle(484, 354, 4)
-            }
+        p.line(184, 17, &[(4, 4), (9, 9)]);
+        let search_text = if self.query.is_empty() {
+            "Search for games or profiles..."
+        } else {
+            &self.query
+        };
+        p.label(
+            Rect(202, 2, 400, 34),
+            14,
+            if self.query.is_empty() { SUB } else { LIGHT },
+            search_text,
+        );
+
+        let pc_n = self.catalog.iter().filter(|g| g.pc).count();
+        let pc_rect = Rect(824, 5, 138, 28);
+        if interactive {
+            self.targets.push((pc_rect, Go(View::Pc)));
         }
-        for (x, cmd, arrow) in [(72, Turn(false), "‹"), (964, Turn(true), "›")] {
-            let r = Rect(x, 333, 50, 45);
-            let available = if x == 72 {
+        if self.hover == Some(pc_rect) {
+            p.block(pc_rect, FOCUS);
+        }
+        p.label(
+            Rect(832, 5, 126, 28),
+            13,
+            if self.stats.link { MINT } else { SUB },
+            &format!("PC games · {pc_n}"),
+        );
+
+        let close_r = Rect(970, 5, 36, 28);
+        if interactive {
+            self.targets.push((close_r, Close));
+        }
+        if self.hover == Some(close_r) {
+            p.block(close_r, FOCUS);
+        }
+        p.line(988, 19, &[(-5, -5), (5, 5)]);
+        p.line(988, 19, &[(-5, 5), (5, -5)]);
+    }
+
+    pub(super) fn steam_home(&mut self, p: &Pen) {
+        if self.bar_only {
+            self.chrome(p, true, false);
+            return;
+        }
+        self.rail(p, true);
+        self.offset = self
+            .offset
+            .min(self.catalog.len().saturating_sub(1) / 5 * 5);
+
+        let first = self.catalog.get(self.offset).cloned();
+        if let Some(g) = &first {
+            for i in 0..95 {
+                let a = 1. - i as f64 / 95.;
+                unsafe {
+                    cairo_set_source_rgba(p.0, 0.24, 0.34, 0.44, 0.45 * a);
+                    cairo_rectangle(p.0, 68., (i * 3) as f64, 948., 3.);
+                    cairo_fill(p.0)
+                }
+            }
+            self.cover(p, Rect(92, 78, 376, 176), g, true);
+            if g.vr {
+                p.block(Rect(426, 224, 34, 22), 0x0e1218);
+                p.text(433, 240, 12, LIGHT, "VR");
+            }
+            p.label(Rect(92, 256, 620, 24), 17, LIGHT, &g.title);
+            let sub_text = if g.pc {
+                format!("INSTALLED ON PC  •  {:.1} HRS", g.recent as f64 / 60.)
+            } else if g.installed {
+                format!("INSTALLED  •  {:.1} HRS", g.recent as f64 / 60.)
+            } else {
+                format!("NOT INSTALLED  •  {:.1} HRS", g.recent as f64 / 60.)
+            };
+            let state_color = if g.pc || g.installed { 0x94d766 } else { SUB };
+            p.color(state_color);
+            if g.pc || g.installed {
+                p.circle(97, 287, 3);
+            } else {
+                p.line(97, 287, &[(0, -4), (0, 5)]);
+                p.line(97, 287, &[(-4, 1), (0, 5), (4, 1)]);
+            }
+            p.text(106, 294, 12, SUB, &sub_text);
+            if g.pc {
+                self.play_pc(p, Rect(842, 266, 158, 36), g.id);
+            }
+            unsafe {
+                cairo_rectangle(p.0, 476., 76., 540., 182.);
+                cairo_clip(p.0);
+            }
+            for i in 1..6 {
+                if let Some(game) = self.catalog.get(self.offset + i).cloned() {
+                    self.cover(
+                        p,
+                        Rect(478 + (i as i32 - 1) * 126, 78, 116, 176),
+                        &game,
+                        true,
+                    );
+                }
+            }
+            unsafe { cairo_reset_clip(p.0) }
+        } else {
+            self.tile(
+                p,
+                Rect(92, 130, 260, 54),
+                "Browse Library",
+                Go(View::Library),
+                true,
+            )
+        }
+        p.text(92, 65, 17, LIGHT, "Recent Games");
+        for (i, (x, cmd, arrow)) in [(920, Turn(false), "‹"), (966, Turn(true), "›")]
+            .into_iter()
+            .enumerate()
+        {
+            let r = Rect(x, 46, 40, 26);
+            let available = if i == 0 {
                 self.offset > 0
             } else {
                 self.offset + 5 < self.catalog.len()
             };
             if available {
-                self.targets.push((r, cmd))
+                self.targets.push((r, cmd));
             }
-            p.text(
-                x + 10,
-                364,
-                32,
+            p.label(
+                r,
+                19,
                 if !available {
-                    0x454953
+                    0x3a4350
                 } else if self.hover == Some(r) {
                     LIGHT
                 } else {
                     SUB
                 },
                 arrow,
-            )
+            );
         }
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs();
+        self.top_bar(p, true);
+
+        let tabs = [
+            ("WHAT'S NEW", Go(View::News), 96),
+            ("FRIENDS", Go(View::Friends), 76),
+            ("RECOMMENDED", Go(View::Store), 116),
+        ];
+        let gap = 6;
+        let total: i32 = tabs.iter().map(|t| t.2).sum::<i32>() + gap * (tabs.len() as i32 - 1);
+        let mut x = (W as i32 - total) / 2;
+        for (i, (label, cmd, width)) in tabs.into_iter().enumerate() {
+            let r = Rect(x, 311, width, 30);
+            self.targets.push((r, cmd));
+            let focus = self.hover == Some(r);
+            if i == 0 || focus {
+                p.card(r, if focus { FOCUS } else { 0x3b4754 });
+            }
+            p.label(Rect(x + 10, r.1, width - 20, r.3), 11, if i == 0 { LIGHT } else { SUB }, label);
+            x += width + gap;
+        }
         let mut ids = std::collections::HashSet::new();
         let mut posts: Vec<_> = self
             .posts
@@ -351,24 +761,26 @@ impl Panel {
             }
         }
         for (i, post) in posts.iter().enumerate() {
-            let x = 78 + i as i32 * 236;
-            let age = match now.saturating_sub(post.time) / 86400 {
-                _ if post.time == 0 => "News".into(),
-                0 => "Today".into(),
-                1 => "Yesterday".into(),
-                n if n < 7 => format!("{n} days ago"),
-                n if n < 14 => "1 week ago".into(),
-                n => format!("{} weeks ago", n / 7),
-            };
-            p.text(x, 398, 14, SUB, &age);
-            let r = Rect(x, 404, 228, 151);
-            self.targets.push((r, Run(Action::Post(post.id, post.gid))));
+            let x = 92 + i as i32 * 230;
+            p.text(
+                x,
+                362,
+                10,
+                MINT,
+                if i % 2 == 0 {
+                    "REGULAR UPDATE"
+                } else {
+                    "NEWS"
+                },
+            );
+            let r = Rect(x, 367, 220, 148);
+            self.targets.push((r, Go(View::Article(post.gid))));
             p.block(
                 r,
                 if self.hover == Some(r) {
-                    0x354960
+                    FOCUS
                 } else {
-                    0x191e26
+                    0x171e28
                 },
             );
             let title = self
@@ -379,7 +791,7 @@ impl Panel {
                 .unwrap_or_else(|| "Steam News".into());
             self.cover(
                 p,
-                Rect(x, 404, 228, 116),
+                Rect(x, 367, 220, 102),
                 &Game {
                     id: post.id,
                     title,
@@ -387,16 +799,11 @@ impl Panel {
                 },
                 false,
             );
-            p.label(Rect(x + 5, 523, 218, 30), 15, LIGHT, &post.title)
+            p.text(x + 8, 482, 10, SUB, &format_posted(post.time));
+            p.label(Rect(x + 8, 487, 204, 22), 13, LIGHT, &post.title);
         }
         if posts.is_empty() {
-            self.tile(
-                p,
-                Rect(78, 420, 246, 56),
-                "Open Steam News",
-                Run(Action::News),
-                false,
-            )
+            self.tile(p, Rect(92, 390, 220, 50), "What's new", Go(View::News), false)
         }
     }
 }

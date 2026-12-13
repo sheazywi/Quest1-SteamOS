@@ -39,6 +39,34 @@ offscreen test drew Home, Library, PC games, Controls and Search, loaded
 five sampled covers and read 64 cached news entries. Worn visual stability
 and controller aiming still need a human check.
 
+## 2026-12-12 — The SteamOS dashboard recreated in Rust
+
+The native panel's Home follows SteamOS's dashboard layout: the floating left
+rail (avatar, Home, Library, Store, Friends, News, Downloads, Settings, PC games,
+Power), the hero shelf with the selected game's title and install state, the
+WHAT'S NEW / FRIENDS / RECOMMENDED tabs, the news cards, and the floating bottom
+dock (menu, friends, mute, Quest Home, PC games, Steam, notifications, Wi-Fi,
+controller and headset batteries, clock). Every element of the reference screen
+is a Rust target. The pages that used to hand off to Steam (Store, Friends,
+Downloads, Wi-Fi, Bluetooth, Settings, Power) are drawn and handled by the panel.
+The dock's clock is the headset's local time and the L/R batteries come from
+OpenVR's controller properties, refreshed every 10 s.
+
+Steam's dashboard is the optional one now. `bridge.cpp` watches all of Steam's
+dashboard overlays (`valve.steam.gamepadui.main`, `.bar` and `.fallback`, as
+reframed-vr's `docs/pico-steamvr-ui.md` lists them) and shows the Rust panel
+whenever the dashboard opens on any of them. Steam's bottom bar is an overlay of
+its own and stayed visible over the Rust dock, so it is hidden while the Rust
+panel is the dashboard and shown again only when Steam's dashboard is chosen.
+The stock UI is only shown after the user confirms the warning: "Stay in Quest"
+is the default and the prompt expires after 15 s, and Open Steam dashboard is
+the only control that leads there.
+
+Checked: 13 `q1-panel` tests in WSL (drawing and hit testing, every Home section,
+every page keeping its Steam hand-off behind the warning) and the release static
+library cross-builds for aarch64. Not checked: worn input, and the bridge
+switching overlays on the headset (no headset was connected).
+
 ## 2026-12-12 — Touch bindings for local games
 
 SteamVR selected its stock Oculus binding even with the Quest input profile.

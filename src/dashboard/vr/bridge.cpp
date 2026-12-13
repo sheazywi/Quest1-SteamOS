@@ -1,9 +1,60 @@
 #include <openvr.h>
 #include <cstdint>
 #include <cstdio>
+#include <chrono>
+#include <cstdlib>
 using namespace vr;
 static VROverlayHandle_t panel, icon;
 static constexpr auto key = "quest1.native.panel";
+static constexpr auto steam = "valve.steam.gamepadui.main";
+// Steam's dashboard is several overlays, not one: the main panel, its bottom bar and a
+// fallback used when the native VR UI cannot present (reframed-vr's docs/pico-steamvr-ui.md
+// lists the three). Any of them being active means the stock dashboard is what the user sees.
+static constexpr auto bar = "valve.steam.gamepadui.bar";
+static constexpr const char *steam_keys[] = {steam, bar, "valve.steam.gamepadui.fallback"};
+// Steam's dashboard bar is a separate overlay drawn along the bottom, over ours: the
+// headset showed both docks. While our panel is the dashboard, the bar is hidden; it
+// comes back only when the user chooses Steam's dashboard.
+static std::chrono::steady_clock::time_point nextBar;
+static int barState = -1;
+static int barBack;
+static void set_bar(IVROverlay *ov, bool show)
+{
+    VROverlayHandle_t h;
+    if (ov->FindOverlay(bar, &h) != VROverlayError_None) return;
+    bool visible = ov->IsOverlayVisible(h);
+    // Alpha as well as visibility: if Steam's dashboard re-shows its bar between two
+    // checks, it stays invisible until we give it back.
+    VROverlayError err = VROverlayError_None;
+    if (show) {
+        if (!visible) err = ov->ShowOverlay(h);
+        ov->SetOverlayAlpha(h, 1.f);
+    } else {
+        if (visible) err = ov->HideOverlay(h);
+        ov->SetOverlayAlpha(h, 0.f);
+    }
+    int state = show ? 1 : 0;
+    if (state != barState) {
+        fprintf(stderr, "q1-panel: Steam dashboard bar %s (was visible: %d, result: %d)\n",
+                show ? "given back" : "removed", (int)visible, (int)err);
+        barState = state;
+    } else if (!show && visible && barBack++ % 10 == 0) {
+        fprintf(stderr, "q1-panel: Steam dashboard bar came back, hiding it again\n");
+    }
+}
+static bool stock_dashboard(IVROverlay *ov)
+{
+    for (auto name : steam_keys) {
+        VROverlayHandle_t h;
+        if (ov->FindOverlay(name, &h) == VROverlayError_None && ov->IsActiveDashboardOverlay(h))
+            return true;
+    }
+    return false;
+}
+static bool resident, wasOpen;
+static bool allowed, selected, prompt, entered;
+static std::chrono::steady_clock::time_point grantUntil;
+static std::chrono::steady_clock::time_point retryUntil, nextTry;
 extern "C" int panel_run();
 
 extern "C" uint32_t extensions(uint64_t gpu, char *out, uint32_t size)
@@ -45,6 +96,7 @@ extern "C" bool show(uint32_t w, uint32_t h)
         ov->SetOverlayInputMethod(panel, VROverlayInputMethod_Mouse) ||
         ov->SetOverlayMouseScale(panel, &scale))
         return false;
+    ov->SetOverlayCurvature(panel, 0.24f);
     ov->SetOverlayFlag(panel, VROverlayFlags_EnableClickStabilization, true);
     uint32_t pixels[32][32]{};
     for (int y = 5; y < 27; ++y)
@@ -52,11 +104,78 @@ extern "C" bool show(uint32_t w, uint32_t h)
             if ((x < 14 || x > 17) && (y < 14 || y > 17))
                 pixels[y][x] = 0xffcfe856;
     ov->SetOverlayRaw(icon, pixels, 32, 32, 4);
-    ov->ShowDashboard(key);
+    if (!resident || !VRApplications()->GetCurrentSceneProcessId()) {
+        ov->ShowDashboard(key);
+        retryUntil = std::chrono::steady_clock::now() + std::chrono::seconds(40);
+    }
     return true;
 }
 
-extern "C" bool visible() { return VROverlay()->IsOverlayVisible(panel); }
+extern "C" void controller_batteries(float *left, float *right)
+{
+    auto sys = VRSystem();
+    auto read = [&](ETrackedControllerRole role) -> float {
+        auto idx = sys->GetTrackedDeviceIndexForControllerRole(role);
+        if (idx == k_unTrackedDeviceIndexInvalid) return -1.f;
+        ETrackedPropertyError err = TrackedProp_Success;
+        float v = sys->GetFloatTrackedDeviceProperty(idx, Prop_DeviceBatteryPercentage_Float, &err);
+        return (err == TrackedProp_Success && v >= 0.f && v <= 1.f) ? v : -1.f;
+    };
+    *left = read(TrackedControllerRole_LeftHand);
+    *right = read(TrackedControllerRole_RightHand);
+}
+
+extern "C" bool visible()
+{
+    auto ov = VROverlay();
+    bool open = ov->IsDashboardVisible();
+    auto now = std::chrono::steady_clock::now();
+    bool mine = open && ov->IsActiveDashboardOverlay(panel);
+    if (allowed && open && !mine) entered = true;
+    if (!open || (mine && (entered || now >= grantUntil))) allowed = false;
+    if (!open) selected = false;
+    if (mine) selected = true;
+    if (open && now >= nextBar) {
+        set_bar(ov, allowed && !mine);
+        nextBar = now + std::chrono::milliseconds(500);
+    }
+    if (resident && open && !mine && !allowed && now >= nextTry) {
+        bool stock = stock_dashboard(ov);
+        if (!wasOpen || stock) {
+            prompt = stock && selected;
+            selected = false;
+            ov->ShowDashboard(key);
+            nextTry = now + std::chrono::milliseconds(350);
+        }
+    }
+    if (open || (now < retryUntil && VRApplications()->GetCurrentSceneProcessId()))
+        retryUntil = {};
+    else if (now < retryUntil && now >= nextTry) {
+        ov->ShowDashboard(key);
+        nextTry = now + std::chrono::seconds(1);
+    }
+    wasOpen = open;
+    return open && ov->IsOverlayVisible(panel);
+}
+
+extern "C" bool steam_requested()
+{
+    bool value = prompt;
+    prompt = false;
+    return value;
+}
+
+extern "C" bool dashboard_action(bool stock)
+{
+    auto ov = VROverlay();
+    VROverlayHandle_t target;
+    if (stock && ov->FindOverlay(steam, &target) != VROverlayError_None) return false;
+    allowed = stock;
+    entered = false;
+    grantUntil = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    if (stock || ov->IsDashboardVisible()) ov->ShowDashboard(stock ? steam : nullptr);
+    return true;
+}
 static bool closed;
 extern "C" void detach_panel()
 {
@@ -91,6 +210,7 @@ extern "C" int next_event(float *x, float *y)
 
 int main()
 {
+    resident = std::getenv("Q1_HOME_SERVICE") != nullptr;
     EVRInitError err;
     VR_Init(&err, VRApplication_Overlay);
     if (err != VRInitError_None) return 1;

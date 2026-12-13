@@ -262,7 +262,11 @@ while :; do
 		echo "vrdashboard-run: the dashboard's vrwebhelper is gone: ending vrdashboard $d (vrserver starts a new one)"
 		kill "$d"; sleep 3; alive "$d" vrdashboard && kill -9 "$d" 2>/dev/null
 		seen=; d=
-		(sleep 3; LD_LIBRARY_PATH=/opt/steamvr/bin/linuxarm64 timeout 50 /usr/local/bin/vrdash show --wait 45) &
+		if [ -x /usr/local/lib/q1-panel ]; then
+			(sleep 3; /usr/local/bin/q1-dashboard) &
+		else
+			(sleep 3; LD_LIBRARY_PATH=/opt/steamvr/bin/linuxarm64 timeout 50 /usr/local/bin/vrdash show --wait 45) &
+		fi
 	fi
 done
 EOW
