@@ -36,8 +36,7 @@ pub struct Cache {
     items: VecDeque<(Key, Vec<u8>)>,
     bytes: usize,
 }
-fn decode((id, w, h): Key) -> Option<Vec<u8>> {
-    let path = library::cover(&library::root().join("appcache/librarycache"), id, w > h)?;
+fn load(path: &std::path::Path, w: i32, h: i32) -> Option<Vec<u8>> {
     let path = CString::new(path.as_os_str().as_encoded_bytes()).ok()?;
     unsafe {
         let ptr = gdk_pixbuf_new_from_file_at_scale(path.as_ptr(), w, h, 0, std::ptr::null_mut());
@@ -69,8 +68,23 @@ fn decode((id, w, h): Key) -> Option<Vec<u8>> {
         Some(out)
     }
 }
+fn decode((id, w, h): Key) -> Option<Vec<u8>> {
+    load(
+        &library::cover(&library::root().join("appcache/librarycache"), id, w > h)?,
+        w,
+        h,
+    )
+}
 impl Cache {
     pub fn get(&mut self, key: Key) -> Option<&mut [u8]> {
+        self.fetch(key, None)
+    }
+    // An image from any file: the viewer's screenshots are not in Steam's cover cache.
+    #[allow(dead_code)] // used by the screenshot viewer
+    pub fn file(&mut self, key: Key, path: &std::path::Path) -> Option<&mut [u8]> {
+        self.fetch(key, Some(path.to_path_buf()))
+    }
+    fn fetch(&mut self, key: Key, path: Option<std::path::PathBuf>) -> Option<&mut [u8]> {
         if !(1..=512).contains(&key.1) || !(1..=320).contains(&key.2) {
             return None;
         }
@@ -82,7 +96,11 @@ impl Cache {
             while self.items.len() >= 32 || self.bytes + bytes > LIMIT {
                 self.bytes -= self.items.pop_back()?.1.len()
             }
-            let data = decode(key).unwrap_or_default();
+            let data = match path {
+                Some(path) => load(&path, key.1, key.2),
+                None => decode(key),
+            }
+            .unwrap_or_default();
             self.bytes += data.len();
             self.items.push_front((key, data))
         }
@@ -97,5 +115,11 @@ fn cache_limit() {
     for i in 0..40 {
         cache.get((i, 1, 1));
     }
-    assert!(cache.items.len() <= 32 && cache.bytes <= LIMIT)
+    assert!(cache.items.len() <= 32 && cache.bytes <= LIMIT);
+    // A file that is not an image degrades to None, like a missing cover.
+    assert!(
+        cache
+            .file((99, 1, 1), std::path::Path::new("/nonexistent/x.png"))
+            .is_none()
+    )
 }
