@@ -13,6 +13,72 @@ fn output(cmd: &str, args: &[&str]) -> Option<Vec<u8>> {
     (data.status.success() && data.stdout.len() < 2_000_000).then_some(data.stdout)
 }
 
+fn valid_avatar_hash(h: &str) -> bool {
+    h.len() == 40
+        && h.bytes().all(|b| b.is_ascii_hexdigit())
+        && h.bytes().any(|b| b != b'0')
+}
+
+fn friend_avatar_dir() -> std::path::PathBuf {
+    std::env::var_os("HOME")
+        .map(std::path::PathBuf::from)
+        .map(|h| h.join(".cache/q1-avatars"))
+        .unwrap_or_else(|| std::path::PathBuf::from("/tmp/q1-avatars"))
+}
+
+fn fetch_friend_avatars(hashes: &[String], dir: &std::path::Path) {
+    let mut missing = Vec::new();
+    let mut seen = HashSet::new();
+    for h in hashes {
+        if valid_avatar_hash(h) && seen.insert(h.as_str()) {
+            let dst = dir.join(format!("{h}.jpg"));
+            if !dst.is_file() {
+                missing.push(h.as_str());
+                if missing.len() >= 32 {
+                    break;
+                }
+            }
+        }
+    }
+    if missing.is_empty() || std::fs::create_dir_all(dir).is_err() {
+        return;
+    }
+    let mut args: Vec<String> = vec![
+        "-k".into(),
+        "1".into(),
+        "6".into(),
+        "/usr/bin/curl".into(),
+        "-qfsS".into(),
+        "-Z".into(),
+        "--parallel-max".into(),
+        "8".into(),
+        "--max-time".into(),
+        "4".into(),
+        "--max-filesize".into(),
+        "200000".into(),
+    ];
+    for h in &missing {
+        args.push(format!("https://avatars.steamstatic.com/{h}_medium.jpg"));
+        args.push("-o".into());
+        args.push(dir.join(format!("{h}.jpg.part")).to_string_lossy().into_owned());
+    }
+    let _ = Process::new("/usr/bin/timeout")
+        .env_remove("LD_PRELOAD")
+        .env_remove("LD_LIBRARY_PATH")
+        .env("LC_ALL", "C")
+        .args(&args)
+        .status();
+    for h in missing {
+        let part = dir.join(format!("{h}.jpg.part"));
+        let dst = dir.join(format!("{h}.jpg"));
+        if part.metadata().is_ok_and(|m| m.len() > 0) {
+            let _ = std::fs::rename(&part, &dst);
+        } else {
+            let _ = std::fs::remove_file(&part);
+        }
+    }
+}
+
 fn split_nmcli_line(line: &str) -> Option<(bool, u32, String, String)> {
     let mut parts = Vec::with_capacity(4);
     let mut cur = String::new();
@@ -99,20 +165,44 @@ impl View {
                 } else {
                     "friends"
                 };
-                let pairs: Vec<(String, String)> =
+                let items: Vec<Vec<String>> =
                     serde_json::from_slice(&output("/usr/local/bin/q1-ui", &[cmd])?).ok()?;
+                let avatar_dir = (self == Self::Friends).then(friend_avatar_dir);
+                if let Some(dir) = &avatar_dir {
+                    let hashes: Vec<String> = items
+                        .iter()
+                        .filter_map(|v| v.get(2).cloned())
+                        .collect();
+                    fetch_friend_avatars(&hashes, dir);
+                }
                 Some(
-                    pairs
+                    items
                         .into_iter()
-                        .map(|(title, detail)| {
-                            let active =
-                                self != Self::Downloads && detail != "Offline";
-                            Row {
+                        .filter_map(|mut v| {
+                            if v.len() < 2 {
+                                return None;
+                            }
+                            let hash = if v.len() >= 3 {
+                                v.remove(2)
+                            } else {
+                                String::new()
+                            };
+                            let detail = v.remove(1);
+                            let title = v.remove(0);
+                            let active = self != Self::Downloads && detail != "Offline";
+                            let key = avatar_dir
+                                .as_ref()
+                                .filter(|_| valid_avatar_hash(&hash))
+                                .map(|d| d.join(format!("{hash}.jpg")))
+                                .filter(|p| p.is_file())
+                                .map(|p| p.to_string_lossy().into_owned())
+                                .unwrap_or_default();
+                            Some(Row {
                                 title,
                                 detail,
-                                key: String::new(),
+                                key,
                                 active,
-                            }
+                            })
                         })
                         .collect(),
                 )
@@ -507,12 +597,37 @@ impl Panel {
             p.text(76, 96, 11, SUB, "FAVORITES");
             for (i, row) in rows.iter().take(8).enumerate() {
                 let x = 104 + i as i32 * 58;
-                p.block(
-                    Rect(x - 18, 108, 40, 40),
-                    if row.active { 0x2f5a48 } else { 0x2a3a4d },
-                );
-                let initial: String = row.title.chars().next().unwrap_or('?').to_string();
-                p.text(x - 4, 134, 17, LIGHT, &initial);
+                let r = Rect(x - 18, 108, 40, 40);
+                let drawn = !row.key.is_empty() && {
+                    let path = std::path::Path::new(&row.key);
+                    let key = (crate::art::path_id(path), 40, 40);
+                    if let Some(bytes) = self.covers.file(key, path) {
+                        unsafe {
+                            let s = cairo_image_surface_create_for_data(
+                                bytes.as_mut_ptr(),
+                                0,
+                                40,
+                                40,
+                                40 * 4,
+                            );
+                            cairo_set_source_surface(p.0, s, r.0 as f64, r.1 as f64);
+                            cairo_rectangle(p.0, r.0 as f64, r.1 as f64, 40., 40.);
+                            cairo_fill(p.0);
+                            cairo_surface_destroy(s);
+                        }
+                        if row.active {
+                            p.block(Rect(r.0, r.1 + 37, 40, 3), 0x94d766);
+                        }
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if !drawn {
+                    p.block(r, if row.active { 0x2f5a48 } else { 0x2a3a4d });
+                    let initial: String = row.title.chars().next().unwrap_or('?').to_string();
+                    p.text(x - 4, 134, 17, LIGHT, &initial);
+                }
                 p.label(
                     Rect(x - 28, 150, 60, 18),
                     9,
@@ -565,7 +680,40 @@ impl Panel {
                     if self.view == News { MINT } else { 0x94d766 },
                 );
             }
-            p.label(Rect(96, y, 608, 56), 17, LIGHT, &row.title);
+            let title_x = if friends {
+                let ar = Rect(88, y + 8, 40, 40);
+                let drawn = !row.key.is_empty() && {
+                    let path = std::path::Path::new(&row.key);
+                    let key = (crate::art::path_id(path), 40, 40);
+                    if let Some(bytes) = self.covers.file(key, path) {
+                        unsafe {
+                            let s = cairo_image_surface_create_for_data(
+                                bytes.as_mut_ptr(),
+                                0,
+                                40,
+                                40,
+                                40 * 4,
+                            );
+                            cairo_set_source_surface(p.0, s, ar.0 as f64, ar.1 as f64);
+                            cairo_rectangle(p.0, ar.0 as f64, ar.1 as f64, 40., 40.);
+                            cairo_fill(p.0);
+                            cairo_surface_destroy(s);
+                        }
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if !drawn {
+                    p.block(ar, if row.active { 0x2f5a48 } else { 0x2a3a4d });
+                    let initial: String = row.title.chars().next().unwrap_or('?').to_string();
+                    p.text(ar.0 + 14, ar.1 + 26, 17, LIGHT, &initial);
+                }
+                140
+            } else {
+                96
+            };
+            p.label(Rect(title_x, y, 704 - title_x, 56), 17, LIGHT, &row.title);
             p.label(
                 Rect(718, y, 274, 56),
                 15,
@@ -606,4 +754,51 @@ fn nmcli_parsing() {
         Some((false, 45, "Open".into(), "Guest".into()))
     );
     assert_eq!(split_nmcli_line("no:45:WPA2:"), None);
+}
+
+#[test]
+fn friend_avatar_validation_and_paint() {
+    assert!(!valid_avatar_hash(""));
+    assert!(!valid_avatar_hash(&"0".repeat(40)));
+    assert!(!valid_avatar_hash("short"));
+    assert!(!valid_avatar_hash(&format!("../{}", "a".repeat(37))));
+    assert!(valid_avatar_hash(&"a1b2c3d4e5".repeat(4)));
+
+    let dir = std::env::temp_dir().join(format!("q1-favatar-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("f.bmp");
+    // 1x1 24-bit BMP filled with solid red (B=0, G=0, R=255), padded to 4 bytes.
+    let mut b = b"BM".to_vec();
+    b.extend_from_slice(&58u32.to_le_bytes());
+    b.extend_from_slice(&[0; 4]);
+    b.extend_from_slice(&54u32.to_le_bytes());
+    b.extend_from_slice(&40u32.to_le_bytes());
+    b.extend_from_slice(&1i32.to_le_bytes());
+    b.extend_from_slice(&1i32.to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes());
+    b.extend_from_slice(&24u16.to_le_bytes());
+    b.extend_from_slice(&0u32.to_le_bytes());
+    b.extend_from_slice(&4u32.to_le_bytes());
+    b.extend_from_slice(&[0; 16]);
+    b.extend_from_slice(&[0, 0, 255, 0]);
+    std::fs::write(&path, &b).unwrap();
+
+    let mut ui = Panel::default();
+    ui.view = View::Friends;
+    ui.rows = vec![Row {
+        title: "Friend".into(),
+        detail: "Online".into(),
+        key: path.to_string_lossy().into_owned(),
+        active: true,
+    }];
+    let mut px = vec![0u8; crate::memory::BYTES];
+    assert!(ui.paint(&mut px, true));
+    // Favorites avatar rect is (86..126, 108..148); center (106, 128) must be solid red (BGR = 0,0,255).
+    let fav = (128 * W as usize + 106) * 4;
+    assert_eq!((px[fav], px[fav + 1], px[fav + 2]), (0, 0, 255));
+    // List row 0 avatar rect is (88..128, 184..224); center (108, 204) must also be solid red.
+    let row = (204 * W as usize + 108) * 4;
+    assert_eq!((px[row], px[row + 1], px[row + 2]), (0, 0, 255));
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -31,10 +31,14 @@ fn call(body: &str) -> Result<Value> {
 pub fn page(kind: &str) -> Result<()> {
     let query = match kind {
         "friends" => {
-            r#"return friendStore.allFriends.slice(0,1024).map(f=>[
-          String(f.display_name||'Friend').slice(0,80),
-          String(f.current_game_name||(['Offline','Online','Busy','Away','Snooze','Looking to trade','Looking to play'][f.m_persona?.m_ePersonaState]||'Offline')).slice(0,80)
-        ]).sort((a,b)=>Number(a[1]==='Offline')-Number(b[1]==='Offline'));"#
+            r#"return friendStore.allFriends.slice(0,1024).map(f=>{
+          const h=String(f.m_persona?.m_strAvatarHash||'');
+          return [
+            String(f.display_name||'Friend').slice(0,80),
+            String(f.current_game_name||(['Offline','Online','Busy','Away','Snooze','Looking to trade','Looking to play'][f.m_persona?.m_ePersonaState]||'Offline')).slice(0,80),
+            /^[0-9a-f]{40}$/i.test(h)&&!/^0+$/.test(h)?h.toLowerCase():''
+          ];
+        }).sort((a,b)=>Number(a[1]==='Offline')-Number(b[1]==='Offline'));"#
         }
         "downloads" => {
             r#"return [...downloadsStore.QueuedTransfers,...downloadsStore.UnqueuedTransfers].slice(0,256).map(d=>{

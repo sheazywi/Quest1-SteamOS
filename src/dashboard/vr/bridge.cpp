@@ -18,6 +18,7 @@ static VROverlayHandle_t quickPanel;
 static int quickState;
 static bool triggerDown;
 static std::chrono::steady_clock::time_point triggerSince;
+static void place_overlay(VROverlayHandle_t o, float dist, float down);
 
 static void poll_trigger(bool dashboardOpen)
 {
@@ -34,10 +35,12 @@ static void poll_trigger(bool dashboardOpen)
         // The dashboard bar is the only dock now; the long press toggles the panel.
         quickState = dashboardOpen || quickState == 2 ? 0 : 2;
         if (quickPanel) {
-            if (quickState == 2)
+            if (quickState == 2) {
+                place_overlay(quickPanel, 1.6f, 0.06f);
                 VROverlay()->ShowOverlay(quickPanel);
-            else
+            } else {
                 VROverlay()->HideOverlay(quickPanel);
+            }
         }
     }
     triggerDown = down;
@@ -338,6 +341,15 @@ static bool closed;
 extern "C" void detach_panel()
 {
     auto ov = VROverlay();
+    if (quickPanel) {
+        ov->ClearOverlayTexture(quickPanel);
+        ov->DestroyOverlay(quickPanel);
+        quickPanel = 0;
+    }
+    if (barPanel) {
+        ov->DestroyOverlay(barPanel);
+        barPanel = 0;
+    }
     ov->ClearOverlayTexture(panel);
     ov->DestroyOverlay(panel);
     ov->DestroyOverlay(icon);

@@ -565,10 +565,26 @@ impl Panel {
         self.targets.clear();
         p.round(Rect(10, 54, 262, 404), 0x1b222c, 20.);
         p.block(Rect(22, 54, 238, 1), 0x2c3644);
-        p.block(Rect(24, 68, 30, 30), 0x294666);
-        p.color(0xaad2ff);
-        p.circle(39, 79, 5);
-        p.block(Rect(32, 86, 14, 9), 0xaad2ff);
+        let menu_av = self.avatar.clone().is_some_and(|path| {
+            let key = (crate::art::path_id(&path), 30, 30);
+            let Some(bytes) = self.covers.file(key, &path) else {
+                return false;
+            };
+            unsafe {
+                let s = cairo_image_surface_create_for_data(bytes.as_mut_ptr(), 0, 30, 30, 30 * 4);
+                cairo_set_source_surface(p.0, s, 24., 68.);
+                cairo_rectangle(p.0, 24., 68., 30., 30.);
+                cairo_fill(p.0);
+                cairo_surface_destroy(s);
+            }
+            true
+        });
+        if !menu_av {
+            p.block(Rect(24, 68, 30, 30), 0x294666);
+            p.color(0xaad2ff);
+            p.circle(39, 79, 5);
+            p.block(Rect(32, 86, 14, 9), 0xaad2ff);
+        }
         p.text(66, 89, 16, LIGHT, "Quest");
         let items = [
             ("Home", View::Home, 0),

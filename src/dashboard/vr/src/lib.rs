@@ -23,6 +23,7 @@ unsafe extern "C" {
     fn steam_requested() -> bool;
     fn game_running() -> bool;
     fn controller_batteries(left: *mut f32, right: *mut f32);
+    fn bar_active() -> bool;
     fn bar_submit(pixels: *const u8, w: u32, h: u32) -> bool;
     fn quick_show();
     fn time(t: *mut i64) -> i64;
@@ -181,7 +182,7 @@ fn run() -> Result<()> {
     let mut loading = refresh();
     ui.status = "Loading library…";
     renderer.draw(H, |p| ui.paint(p, true))?;
-    if ui.paint_bar(&mut bar) {
+    if unsafe { bar_active() } && ui.paint_bar(&mut bar) {
         unsafe { bar_submit(bar.as_ptr(), ui::BAR_W, ui::BAR_H) };
     }
     if !unsafe { show(W, H) } {
@@ -467,7 +468,7 @@ fn run() -> Result<()> {
         if active && (dirty || header) {
             let full = dirty || ui.warning || ui.view != View::Controls;
             renderer.draw(if full { H } else { ui::HEADER }, |p| ui.paint(p, full))?;
-            if full && ui.paint_bar(&mut bar) {
+            if full && unsafe { bar_active() } && ui.paint_bar(&mut bar) {
                 unsafe { bar_submit(bar.as_ptr(), ui::BAR_W, ui::BAR_H) };
             }
             dirty = false;
