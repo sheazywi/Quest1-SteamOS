@@ -251,7 +251,9 @@ extern "C" bool visible()
         nextTry = now + std::chrono::seconds(1);
     }
     wasOpen = open;
-    return open && ov->IsOverlayVisible(panel);
+    // The quick overlays are our UI too: stay active (50 Hz, event polling) while
+    // they are shown, or laser input would be handled at the 4 Hz idle rate.
+    return (open && ov->IsOverlayVisible(panel)) || quickState != 0;
 }
 
 extern "C" bool game_running()
