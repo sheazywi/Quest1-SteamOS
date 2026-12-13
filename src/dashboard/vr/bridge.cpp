@@ -6,6 +6,26 @@
 using namespace vr;
 static VROverlayHandle_t panel, icon, barPanel;
 static bool barReady, barShown;
+// Long press of the left menu button toggles the bar when the dashboard is closed,
+// so the bar does not depend on Steam's dashboard UI for its trigger.
+static bool quick, triggerDown;
+static std::chrono::steady_clock::time_point triggerSince;
+
+static void poll_trigger()
+{
+    auto sys = VRSystem();
+    auto idx = sys->GetTrackedDeviceIndexForControllerRole(TrackedControllerRole_LeftHand);
+    if (idx == k_unTrackedDeviceIndexInvalid) return;
+    VRControllerState_t state{};
+    if (!sys->GetControllerState(idx, &state, sizeof(state))) return;
+    bool down = (state.ulButtonPressed & ButtonMaskFromId(k_EButton_ApplicationMenu)) != 0;
+    auto now = std::chrono::steady_clock::now();
+    if (down && !triggerDown) triggerSince = now;
+    if (!down && triggerDown &&
+        now - triggerSince > std::chrono::milliseconds(700))
+        quick = !quick;
+    triggerDown = down;
+}
 static constexpr auto key = "quest1.native.panel";
 static constexpr auto steam = "valve.steam.gamepadui.main";
 // Steam's dashboard is several overlays, not one: the main panel, its bottom bar and a
@@ -163,6 +183,7 @@ extern "C" void controller_batteries(float *left, float *right)
 extern "C" bool visible()
 {
     auto ov = VROverlay();
+    poll_trigger();
     bool open = ov->IsDashboardVisible();
     auto now = std::chrono::steady_clock::now();
     bool mine = open && ov->IsActiveDashboardOverlay(panel);
@@ -170,7 +191,7 @@ extern "C" bool visible()
     if (!open || (mine && (entered || now >= grantUntil))) allowed = false;
     if (!open) selected = false;
     if (mine) selected = true;
-    bool wantBar = open && mine && barReady;
+    bool wantBar = barReady && ((open && mine) || quick);
     if (wantBar != barShown) {
         barShown = wantBar;
         if (wantBar)

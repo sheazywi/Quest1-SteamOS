@@ -83,6 +83,11 @@ apart from the dashboard's own dock in the panel snapshot: at 0.85 m and 0.34 m
 down they coincide. The separate bar is therefore only useful once it can be
 shown with the dashboard host stopped, which is still open.
 
+A long press (700 ms) of the left menu button toggles the bar when the
+dashboard is closed, read from `IVRSystem::GetControllerState`, so the bar's
+trigger does not need Steam's dashboard UI. The dashboard stays enabled as the
+fallback until that trigger is checked worn.
+
 SteamVR's supported `dashboard.enableDashboard` switch was tried the same day:
 with it false, vrdashboard and its eight vrwebhelper processes do not run at
 all (~525 MB RSS freed), but `quest1.native.panel` disappears with them,
