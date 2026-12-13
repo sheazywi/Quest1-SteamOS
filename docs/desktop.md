@@ -105,6 +105,31 @@ default. So the memory win requires making the panel and the bar normal
 overlays with a trigger of their own (a controller long-press read through
 OpenVR), not a settings change.
 
+## 2026-12-13 — Standalone Rust dashboard without vrdashboard or vrwebhelper
+
+`q1-panel` now runs standalone as a normal interactive OpenVR overlay
+(`quest1.native.quick`, `VROverlayFlags_MakeOverlaysInteractiveIfVisible`,
+`VRApplication_Background`) toggled by right Oculus button single-tap (preserving
+<=400 ms double-tap passthrough and >=1 s hold recenter) or left Menu >700 ms
+long-press, and `quest1-home.service` depends directly on `quest1-steamvr.service`.
+
+Three official SteamVR knobs keep SteamVR's dashboard host and web helpers
+completely stopped (even when `vrlink` or a game connects as `VRApplication_Scene`):
+- `dashboard.enableDashboard = false` and `steamvr.startDashboardFromAppLaunch = false`
+  in `quest1-frame-settings` (`device/holo-frame-mode.sh`), with
+  `quest1-frame-dashboard.service` removed from `quest1-steamvr.service` `Wants=`;
+- `STEAMVR_WEBHELPER=0` in `steam.service`, `steamvr-q1`, and
+  `/etc/systemd/system.conf.d/quest1-no-vrwebhelper.conf` (overridable with
+  `STEAMVR_WEBHELPER=1`).
+
+Measured on the headset (2026-12-13) with `vrlink`, `quest1-home.service`
+(11.1 MB), `quest1-apps.service` (1.7 MB), and `q1-ptprovider.service` (4.4 MB)
+all active and 0 restarts: 0 `vrdashboard` and 0 `vrwebhelper` processes, and
+`MemAvailable` rose from ~921 MB to 1,564 MB (+643 MB freed). Steam's own
+`steamwebhelper` (~1.1 GB RSS under `steam.service`) still runs because the
+arm64 Steam client spawns it even with `-silent`. Worn-headset verification of
+standalone laser input and right Oculus tap toggle is pending.
+
 ## 2026-12-12 — Touch bindings for local games
 
 SteamVR selected its stock Oculus binding even with the Quest input profile.

@@ -113,12 +113,9 @@ Changes made and checked on the table, waiting for someone to wear the headset:
   1.5-2.3 s of CPU in Valve's JS. Steam's "Low Performance Mode" and "Reduce motion": the user's call.
 - GPU per frame during a stream (docs/performance.md, docs/streaming.md): the dashboard's curved panels (1.15 ms),
   the controllers' cost worn (~2 ms), sRGB conversions in hardware.
-- Memory: vrclient's upload ring in Steam's browser keeps ~59 MB; Steam's UI renderer holds ~100 MB of live JS heap.
-- The Steam dashboard host still runs with SteamVR (vrdashboard + vrwebhelper, ~550 MB RSS measured 2026-12-13)
-  because the native panel is a dashboard overlay inside it, and vrserver restarts the host when it dies. The Rust
-  quick bar now covers a running game without the dashboard, but only making the panel independent (normal
-  overlays with our own trigger) would let the host stay stopped; Steam's dashboard would then start only when
-  chosen. That is a bigger change than the bar split and has not been done.
+- Memory: vrclient's upload ring in Steam's browser keeps ~59 MB; Steam's UI renderer (`steamwebhelper` under
+  `steam.service`) holds ~1.1 GB RSS even with `-silent` (vrdashboard + vrwebhelper were stopped on 2026-12-13,
+  freeing ~640 MB; see `docs/desktop.md`).
 - Passthrough: q1-ptprovider takes 32-33 % of a core while the room view shows; depth artifacts at object edges
   (snap the mesh across a depth step); the top cameras' part mapped at 3 m; Meta's route to depth (the Venus
   encoder's motion vectors).

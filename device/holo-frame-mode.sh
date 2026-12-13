@@ -19,7 +19,7 @@
 #             all of it (steamvr.vrsettings keeps the dashboard keys, its pre-frame backup is in
 #             ~steamos/.local/share/Steam/config/steamvr.vrsettings.pre-frame)
 set -e
-UNITS="quest1-steamvr.service quest1-vrsession.service quest1-frame-dashboard.service quest1-powerbutton.service"
+UNITS="quest1-steamvr.service quest1-vrsession.service quest1-powerbutton.service"
 # The pre-Frame way of showing Steam (device/holo-steam-session.sh): xscreen's flat quad on Monado and its virtual
 # Xbox 360 pad from the Touch controllers. In Frame mode Steam's UI is SteamVR overlays and the controllers are
 # SteamVR's, so it only left a ghost "controller" in Steam's settings (user, 2026-11-10): off while Frame mode is on.
@@ -37,6 +37,7 @@ uninstall)
 		/etc/systemd/system/reboot.target.d/quest1-timeout.conf \
 		/etc/systemd/system/poweroff.target.d/quest1-timeout.conf \
 		/etc/systemd/logind.conf.d/quest1-power.conf /etc/polkit-1/rules.d/50-quest1-power.rules \
+		/etc/systemd/system.conf.d/quest1-no-vrwebhelper.conf \
 		/usr/local/sbin/quest1-frame-settings /usr/local/sbin/quest1-standby /usr/local/sbin/quest1-frame \
 		/etc/quest1/qgl_config-steamvr.txt \
 		/usr/local/sbin/quest1-powerbutton
@@ -76,10 +77,14 @@ FRAME = {
         "allowPassthroughPortalManager": False,
         # the Frame does not render Steam's VR UI at the headset's refresh rate (CPU)
         "steamMatchesHMDFramerate": False,
+        # 2026-12-13: native Rust dashboard (q1-panel) runs standalone as a normal overlay,
+        # so SteamVR's vrdashboard + 8 vrwebhelper processes (~550 MB RSS) stay stopped.
+        "enableDashboard": False,
     },
     "steamvr": {
         # no desktop-window webhelpers (SteamVR settings/bindings windows nobody sees here)
         "omitDesktopWebhelpers": True,
+        "startDashboardFromAppLaunch": False,
         "showDashboardSettings": True,
         "laserMouseAutoHideTimeout": 7.0,
         # vrcompositor otherwise ignores the driver's per-channel distortion: no chromatic
@@ -184,7 +189,7 @@ cat > /etc/systemd/system/quest1-steamvr.service <<EOF
 [Unit]
 Description=SteamVR (Frame mode: vrserver + vrcompositor with driver_quest1)
 Requires=monado.service
-Wants=steam.service quest1-vrsession.service quest1-frame-dashboard.service
+Wants=steam.service quest1-vrsession.service
 After=monado.service xvfb.service steam.service
 StartLimitIntervalSec=120
 StartLimitBurst=5
@@ -612,7 +617,7 @@ cat > /usr/local/sbin/quest1-frame <<'EOF'
 #!/bin/sh
 # quest1-frame start|stop|restart|status: the Frame-mode SteamVR units (Steam and Monado untouched).
 # Restarts that others may be relying on should go through /root/q1restart.sh while developing.
-U="quest1-steamvr.service quest1-vrsession.service quest1-frame-dashboard.service"
+U="quest1-steamvr.service quest1-vrsession.service"
 case "$1" in
 start)   systemctl start quest1-steamvr.service ;;
 stop)    systemctl stop $U ;;
@@ -622,6 +627,14 @@ status)  systemctl --no-pager status $U | grep -E "^.? quest1|Active:" ;;
 esac
 EOF
 chmod 755 /usr/local/sbin/quest1-frame
+
+# 2026-12-13: keep SteamVR's vrwebhelper stopped across all VR units (q1-panel replaces it);
+# can still be overridden per-process with STEAMVR_WEBHELPER=1.
+mkdir -p /etc/systemd/system.conf.d
+cat > /etc/systemd/system.conf.d/quest1-no-vrwebhelper.conf <<'EOF'
+[Manager]
+DefaultEnvironment=STEAMVR_WEBHELPER=0
+EOF
 
 systemctl daemon-reload
 systemctl enable $UNITS
