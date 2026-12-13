@@ -444,7 +444,9 @@ fn run() -> Result<()> {
             dirty = false;
             header = false
         }
-        thread::sleep(Duration::from_millis(if active { 20 } else { 80 }));
+        // Closed or panels off: 4 Hz is enough to notice the dashboard opening and
+        // cuts the resident wakeups from 12.5 to 4 a second.
+        thread::sleep(Duration::from_millis(if active { 20 } else { 250 }));
     }
 }
 #[unsafe(no_mangle)]

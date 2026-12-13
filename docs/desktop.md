@@ -64,11 +64,17 @@ the only control that leads there. When a scene app (a game) is running, opening
 the dashboard shows only the dock, on a transparent surface: the game is not
 covered by the dashboard, and choosing an entry brings the full page back.
 
-Checked: 14 `q1-panel` tests in WSL (drawing and hit testing, every Home section,
-the dock-only quick bar, every page keeping its Steam hand-off behind the
-warning), the release static library cross-builds for aarch64, and on the
-headset q1-panel runs with no restarts while Steam's bar probes as hidden
-(visible=0, alpha=0). Not checked: worn input.
+While the dashboard is closed (or the panels are off) the resident panel polls
+at 4 Hz instead of 12.5: measured on the headset with the panels off, 52 -> 20
+CPU ticks over 30 s, 1.73 % -> 0.67 % of one core.
+
+Checked: 16 `q1-panel` tests in WSL (drawing and hit testing, every Home
+section, the dock-only quick bar, the separate bar surface, every page keeping
+its Steam hand-off behind the warning), the release static library
+cross-builds for aarch64, and on the headset q1-panel runs with no restarts
+while Steam's bar probes as hidden (visible=0, alpha=0) and
+`quest1.native.bar` is visible next to the active Rust dashboard. Not checked:
+worn input.
 
 ## 2026-12-12 — Touch bindings for local games
 
