@@ -9,6 +9,28 @@ E="env ANDROID_ROOT=/system ANDROID_DATA=/data ANDROID_RUNTIME_ROOT=/apex/com.an
 L=/run/android-modem
 V=/system/vendor/bin
 
+# wait_svc MAX NODE SERVICE...: wait until the kernel's IPC router lists every SERVICE on NODE (1: here, 0: the
+# modem), for MAX tenths of a second at most. These were fixed sleeps, 6 s of this unit's 6.7 s, while audio, tracking
+# and NetworkManager wait for it (2026-12-13: loading the modem itself took 2.3 s). MAX is the old sleep: without the
+# list (no debugfs) or a service it waits as long as before. cnss-daemon waits for servicemanager by itself.
+IPC=/sys/kernel/debug/msm_ipc_router/dump_servers
+NL='
+'
+wait_svc() {
+	max=$1 node=$2; shift 2
+	n=0
+	while [ $n -lt "$max" ]; do
+		list=$(cat $IPC 2>/dev/null) || list=
+		miss=
+		for s; do
+			case "$list" in *"$NL$s |"0x????????" |$node |"*) ;; *) miss="$miss $s" ;; esac
+		done
+		[ -n "$miss" ] || { echo "ready after $n tenths of a second: $*"; return 0; }
+		sleep 0.1; n=$((n + 1))
+	done
+	echo "not listed after $n tenths of a second:$miss (going on, as before)"
+}
+
 start() {
 	mkdir -p $L /dev/block/bootdevice/by-name /dev/socket
 	# Once per boot only: reloading the modem after a shutdown from Linux hangs the SoC
@@ -40,21 +62,20 @@ start() {
 	for d in "qrtr-ns -f" pd-mapper; do
 		setsid $E $V/$d > $L/${d%% *}.log 2>&1 &
 	done
-	sleep 2
+	wait_svc 20 0x00000001 0x00000040
 	for d in rmt_storage tftp_server; do
 		setsid $E $V/$d > $L/$d.log 2>&1 &
 	done
-	sleep 1
+	wait_svc 10 0x00000001 0x0000000e 0x00001000
 	# Hold a reference on the modem subsystem (pm-service does this on Android)
 	setsid sh -c 'exec 3</dev/subsys_modem; echo $$ > /run/android-modem/subsys.pid; exec sleep infinity' &
 	# cnss-daemon blocks in libbinder until a binder context manager exists, and only then sends
 	# the board data file (bdwlan.bin) the Wi-Fi firmware waits for before FW_READY.
 	setsid $E /system/bin/servicemanager > $L/servicemanager.log 2>&1 < /dev/null &
 	setsid $E $V/vndservicemanager /dev/vndbinder > $L/vndservicemanager.log 2>&1 < /dev/null &
-	sleep 1
 	# vendor binary using the system libnl: give the default linker namespace the system libs
 	setsid $E LD_LIBRARY_PATH=/system/lib64/vndk-29:/system/lib64/vndk-sp-29:/system/lib64 $V/cnss-daemon -n -l > $L/cnss-daemon.log 2>&1 &
-	sleep 2
+	wait_svc 20 0x00000000 0x00000045   # WLFW, the modem's Wi-Fi firmware service
 	echo 1 > /sys/kernel/boot_wlan/boot_wlan 2>/dev/null || true  # EALREADY once loaded
 }
 
