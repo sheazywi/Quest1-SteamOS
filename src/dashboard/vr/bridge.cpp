@@ -280,6 +280,7 @@ extern "C" bool steam_requested()
 extern "C" bool dashboard_action(bool stock)
 {
     auto ov = VROverlay();
+    bool wasQuick = quickState != 0;
     quickState = 0;
     if (quickPanel) ov->HideOverlay(quickPanel);
     VROverlayHandle_t target;
@@ -287,7 +288,10 @@ extern "C" bool dashboard_action(bool stock)
     allowed = stock;
     entered = false;
     grantUntil = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-    if (stock || ov->IsDashboardVisible()) ov->ShowDashboard(stock ? steam : nullptr);
+    if (stock || ov->IsDashboardVisible())
+        ov->ShowDashboard(stock ? steam : nullptr);
+    else if (wasQuick)
+        ov->ShowDashboard(key); // closing the quick panel goes back to the Rust dashboard
     return true;
 }
 static bool closed;
