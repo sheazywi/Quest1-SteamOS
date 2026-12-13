@@ -204,6 +204,9 @@ fn run() -> Result<()> {
             if active {
                 // Opened over a running game: only the bar, until something is chosen.
                 ui.bar_only = unsafe { game_running() };
+                // The dock only ticks every 10 s while active: refresh it now so the
+                // clock and the batteries are not the ones from the last session.
+                dock(&mut ui);
                 dirty = true;
             }
         }
