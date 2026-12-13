@@ -739,30 +739,47 @@ impl Panel {
             if live {
                 p.block(Rect(76, 98, 4, 118), 0x76c62f);
                 p.text(100, 126, 12, 0x76c62f, "●  REMOTE PC CONNECTED");
-                p.label(
-                    Rect(100, 134, 480, 32),
-                    21,
-                    LIGHT,
-                    &format!("Theater Mode  •  {active_name}"),
-                );
-                p.text(
-                    100,
-                    192,
-                    13,
-                    SUB,
-                    "Tap right Oculus button anytime to toggle this panel over your PC screen.",
-                );
-                self.tile(p, Rect(590, 116, 148, 40), "▶  Theater", TheaterFocus, true);
-                self.tile(p, Rect(746, 116, 118, 40), "Recenter", TheaterRecenter, false);
-                self.tile(p, Rect(872, 116, 118, 40), "Disconnect", Run(Action::StopStream), false);
-                if active_name == "SteamVR on PC" {
+                if self.vr_stream_active {
+                    // Steam Link VR: the PC renders the VR scene itself. There is
+                    // no Theater screen to focus, recenter, or disconnect via the
+                    // flat-stream stop; offer only the VR stop.
+                    p.label(
+                        Rect(100, 134, 480, 32),
+                        21,
+                        LIGHT,
+                        "Steam Link VR  •  SteamVR on PC",
+                    );
+                    p.text(
+                        100,
+                        192,
+                        13,
+                        SUB,
+                        "Full VR is running on your PC. Theater/cinema screens apply to flat Remote Play only.",
+                    );
                     self.tile(
                         p,
-                        Rect(590, 162, 400, 34),
-                        "Steam Link VR (PC SteamVR) — no Theater screen; press to stop",
+                        Rect(746, 116, 244, 40),
+                        "Stop SteamVR session",
                         Run(Action::StopVrStream),
-                        false,
+                        true,
                     );
+                } else {
+                    p.label(
+                        Rect(100, 134, 480, 32),
+                        21,
+                        LIGHT,
+                        &format!("Theater Mode  •  {active_name}"),
+                    );
+                    p.text(
+                        100,
+                        192,
+                        13,
+                        SUB,
+                        "Tap right Oculus button anytime to toggle this panel over your PC screen.",
+                    );
+                    self.tile(p, Rect(590, 116, 148, 40), "▶  Theater", TheaterFocus, true);
+                    self.tile(p, Rect(746, 116, 118, 40), "Recenter", TheaterRecenter, false);
+                    self.tile(p, Rect(872, 116, 118, 40), "Disconnect", Run(Action::StopStream), false);
                 }
             } else {
                 p.block(Rect(76, 98, 4, 118), 0x1a9fff);

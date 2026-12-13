@@ -64,6 +64,7 @@ static bool theaterPlaced;
 static bool cinemaEnabled = true;
 static bool cinemaPoseApplied;
 static pid_t cinemaPid;
+static bool vrSessionWasActive;
 static float theaterWidth = 3.0f;
 static float theaterDist = 2.6f;
 static float theaterCurv = 0.28f;
@@ -252,7 +253,7 @@ static void poll_trigger(bool dashboardOpen)
                 on_sys_button(false, now);
             } else if (sev.eventType == VREvent_TrackedDeviceUserInteractionStarted &&
                        sev.trackedDeviceIndex == k_unTrackedDeviceIndex_Hmd) {
-                if (VRApplications()->GetCurrentSceneProcessId() == 0) {
+                if (VRApplications()->GetCurrentSceneProcessId() == 0 && !vrSessionWasActive) {
                     quickState = 2;
                     place_overlay(quickPanel, 1.8f, 0.06f);
                     VROverlay()->ShowOverlay(quickPanel);
@@ -557,6 +558,36 @@ static void poll_stream_overlay(IVROverlay *ov, std::chrono::steady_clock::time_
     if (now < nextStreamCheck) return;
     nextStreamCheck = now + std::chrono::milliseconds(250);
     reap_cinema();
+    // Steam Link VR (vrlink) is a full OpenVR scene app, not the flat
+    // streaming_client overlay Theater mounts. While a VR scene runs, the
+    // session is active in its own right: never start cinema over it, never
+    // treat "no flat overlay" as "stream ended", and keep the quick panel
+    // hidden until the VR session actually ends.
+    const uint32_t scenePid = VRApplications()->GetCurrentSceneProcessId();
+    const bool vrActive = scenePid != 0;
+    if (vrActive && !vrSessionWasActive) {
+        vrSessionWasActive = true;
+        stop_cinema();
+        streamWasActive = false;
+        streamOv = k_ulOverlayHandleInvalid;
+        theaterPlaced = false;
+        if (standalone && quickState == 2 && quickPanel) {
+            quickState = 0;
+            ov->HideOverlay(quickPanel);
+            fprintf(stderr, "q1-panel: VR scene started, quickPanel hidden (Steam Link VR)\n");
+        }
+        fprintf(stderr, "q1-panel: VR scene active (pid=%u), Theater stands down\n", scenePid);
+    } else if (!vrActive && vrSessionWasActive) {
+        vrSessionWasActive = false;
+        fprintf(stderr, "q1-panel: VR scene ended\n");
+        if (standalone && quickState == 0 && quickPanel) {
+            quickState = 2;
+            place_overlay(quickPanel, 1.8f, 0.06f);
+            ov->ShowOverlay(quickPanel);
+            fprintf(stderr, "q1-panel: VR ended, quickPanel shown\n");
+        }
+    }
+    if (vrSessionWasActive) return;
     VROverlayHandle_t h = k_ulOverlayHandleInvalid;
     bool activeNow = find_stream_overlay(ov, &h);
     if (activeNow) {
@@ -596,7 +627,15 @@ static void poll_stream_overlay(IVROverlay *ov, std::chrono::steady_clock::time_
 
 extern "C" bool stream_active()
 {
-    return streamWasActive;
+    // A flat Remote Play overlay OR a running VR scene (Steam Link VR) both
+    // mean "the PC session is live"; the Rust UI uses this to avoid offering
+    // Theater controls/dead Disconnect over a VR session.
+    return streamWasActive || vrSessionWasActive;
+}
+
+extern "C" bool vr_stream_active()
+{
+    return vrSessionWasActive;
 }
 
 extern "C" void theater_recenter()

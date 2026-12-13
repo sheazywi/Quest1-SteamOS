@@ -27,6 +27,7 @@ unsafe extern "C" {
     fn bar_submit(pixels: *const u8, w: u32, h: u32) -> bool;
     fn quick_show();
     fn stream_active() -> bool;
+    fn vr_stream_active() -> bool;
     fn theater_recenter();
     fn theater_cinema(enable: bool);
     fn theater_config(width: f32, dist: f32, curv: f32);
@@ -318,6 +319,11 @@ fn run() -> Result<()> {
         let active =
             unsafe { visible() } && !std::path::Path::new("/tmp/quest1-panels-off").exists();
         let streaming_now = unsafe { stream_active() };
+        let vr_now = unsafe { vr_stream_active() };
+        if vr_now != ui.vr_stream_active {
+            ui.vr_stream_active = vr_now;
+            dirty = true;
+        }
         if streaming_now != ui.stream_active {
             ui.stream_active = streaming_now;
             if streaming_now && ui.active_stream_name.is_empty() {

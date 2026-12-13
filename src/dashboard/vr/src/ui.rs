@@ -227,6 +227,7 @@ pub struct Panel {
     pub quick: bool,
     pub quick_back: bool,
     pub stream_active: bool,
+    pub vr_stream_active: bool,
     pub active_stream_name: String,
     pub theater_width: f32,
     pub theater_dist: f32,
