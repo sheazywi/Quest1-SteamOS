@@ -81,10 +81,21 @@ static void *get_real_lib(void)
 	return real_lib;
 }
 
+static void *(*glibc_dlsym)(void *, const char *);
+
 static void *real_sym(const char *name)
 {
 	void *lib = get_real_lib();
-	return lib ? dlsym(lib, name) : NULL;
+	if (!lib)
+		return NULL;
+	if (!glibc_dlsym) {
+		glibc_dlsym = (void *(*)(void *, const char *))dlvsym(RTLD_NEXT, "dlsym", "GLIBC_2.34");
+		if (!glibc_dlsym)
+			glibc_dlsym = (void *(*)(void *, const char *))dlvsym(RTLD_NEXT, "dlsym", "GLIBC_2.17");
+		if (!glibc_dlsym)
+			glibc_dlsym = dlsym;
+	}
+	return glibc_dlsym(lib, name);
 }
 
 static void write_active_key(const char *key)
@@ -133,8 +144,8 @@ static int hook_create_overlay(const char *key, const char *friendly, VROverlayH
 {
 	char used[128] = {0};
 	int err = create_unique_overlay(key, friendly, out, used, sizeof(used));
-	if (err != OVR_ERR_NONE)
-		fprintf(stderr, "quest1_streamovr: CreateOverlay(%s) -> err=%d\n", key ? key : "", err);
+	fprintf(stderr, "quest1_streamovr: CreateOverlay(%s) -> '%s' err=%d handle=%llu\n",
+		key ? key : "", used, err, (unsigned long long)(out ? *out : 0));
 	return err;
 }
 
@@ -241,6 +252,8 @@ EXPORT void *VR_GetGenericInterface(const char *pchInterfaceVersion, int *peErro
 		return NULL;
 	}
 	void *iface = fn(pchInterfaceVersion, peError);
+	fprintf(stderr, "quest1_streamovr: VR_GetGenericInterface(%s) -> %p (err=%d)\n",
+		pchInterfaceVersion ? pchInterfaceVersion : "(null)", iface, peError ? *peError : 0);
 	if (iface && pchInterfaceVersion && strcmp(pchInterfaceVersion, "FnTable:IVROverlay_026") == 0) {
 		pthread_mutex_lock(&init_lock);
 		if (!table_ready) {
