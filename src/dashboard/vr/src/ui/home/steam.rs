@@ -37,9 +37,36 @@ fn top_posts(posts: &[crate::news::Post]) -> Vec<crate::news::Post> {
         .collect()
 }
 
-fn format_posted(ts: u64) -> String {
+fn format_posted_at(ts: u64, now: u64) -> String {
     if ts == 0 {
         return "STEAM NEWS".into();
+    }
+    if now >= ts {
+        let diff = now - ts;
+        if diff < 3600 {
+            let mins = (diff / 60).max(1);
+            return if mins == 1 {
+                "1 MIN AGO".into()
+            } else {
+                format!("{mins} MINS AGO")
+            };
+        }
+        if diff < 86_400 {
+            let hrs = diff / 3600;
+            return if hrs == 1 {
+                "1 HOUR AGO".into()
+            } else {
+                format!("{hrs} HOURS AGO")
+            };
+        }
+        if diff < 7 * 86_400 {
+            let days = diff / 86_400;
+            return if days == 1 {
+                "1 DAY AGO".into()
+            } else {
+                format!("{days} DAYS AGO")
+            };
+        }
     }
     let t = ts as i64;
     let mut tm = Tm::default();
@@ -53,6 +80,46 @@ fn format_posted(ts: u64) -> String {
     let wday = days.get(tm.tm_wday as usize).copied().unwrap_or("");
     let mon = months.get(tm.tm_mon as usize).copied().unwrap_or("");
     format!("POSTED {wday}, {mon} {}", tm.tm_mday)
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn format_posted(ts: u64) -> String {
+    format_posted_at(ts, unix_now())
+}
+
+pub(super) fn is_playing(detail: &str) -> bool {
+    !detail.is_empty()
+        && !matches!(
+            detail,
+            "Offline"
+                | "Online"
+                | "Busy"
+                | "Away"
+                | "Snooze"
+                | "Looking to trade"
+                | "Looking to play"
+        )
+}
+
+fn calendar_days(now: u64) -> [(String, bool); 5] {
+    let days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    let base = now as i64;
+    std::array::from_fn(|i| {
+        let t = base + (i as i64 - 2) * 86_400;
+        let mut tm = Tm::default();
+        if now == 0 || unsafe { gmtime_r(&t, &mut tm) }.is_null() {
+            let fallback = ["Mon", "Tue", "Wed", "Thu", "Fri"][i];
+            return (fallback.into(), i == 2);
+        }
+        let wday = days.get(tm.tm_wday as usize).copied().unwrap_or("");
+        (format!("{wday} {}", tm.tm_mday), i == 2)
+    })
 }
 
 impl Pen {
@@ -78,7 +145,7 @@ impl Pen {
             cairo_stroke(self.0)
         }
     }
-    fn round(&self, Rect(x, y, w, h): Rect, n: u32, radius: f64) {
+    pub(in super::super) fn round(&self, Rect(x, y, w, h): Rect, n: u32, radius: f64) {
         self.color(n);
         let q = std::f64::consts::FRAC_PI_2;
         let r = radius.min(w as f64 / 2.).min(h as f64 / 2.);
@@ -419,7 +486,7 @@ impl Panel {
                 hover_label = Some(label);
             }
             let bg = if selected {
-                0xf4f7fb
+                0x243347
             } else if focus {
                 FOCUS
             } else {
@@ -428,13 +495,14 @@ impl Panel {
             if selected || focus {
                 p.card(r, bg);
             }
+            if selected {
+                p.block(Rect(0, y + 6, 3, h - 12), 0x1a9fff);
+            }
             p.icon(
                 x + w / 2,
                 y + h / 2,
                 i,
-                if selected {
-                    0x131922
-                } else if focus {
+                if selected || focus {
                     LIGHT
                 } else {
                     0x98a4b3
@@ -812,24 +880,154 @@ impl Panel {
         }
         self.top_bar(p, true);
 
+        let playing_count = self
+            .home_friends
+            .iter()
+            .filter(|r| is_playing(&r.detail))
+            .count();
+        let online_count = self.home_friends.iter().filter(|r| r.active).count();
+        let badge_count = if playing_count > 0 {
+            playing_count
+        } else {
+            online_count
+        };
+
+        // Center in-place Home tab switcher: < WHAT'S NEW ● | FRIENDS [N] | RECOMMENDED >
         let tabs = [
-            ("WHAT'S NEW", Go(View::News), 96),
-            ("FRIENDS", Go(View::Friends), 76),
-            ("RECOMMENDED", Go(View::Store), 116),
+            ("WHAT'S NEW", 0usize, 114i32),
+            ("FRIENDS", 1usize, if badge_count > 0 { 104 } else { 82 }),
+            ("RECOMMENDED", 2usize, 118),
         ];
         let gap = 6;
-        let total: i32 = tabs.iter().map(|t| t.2).sum::<i32>() + gap * (tabs.len() as i32 - 1);
+        let nav_w = 26;
+        let tabs_w: i32 = tabs.iter().map(|t| t.2).sum::<i32>() + gap * (tabs.len() as i32 - 1);
+        let total = tabs_w + (nav_w + gap) * 2;
         let mut x = (W as i32 - total) / 2;
-        for (i, (label, cmd, width)) in tabs.into_iter().enumerate() {
+
+        let prev_r = Rect(x, 311, nav_w, 30);
+        self.targets
+            .push((prev_r, HomeTab((self.home_tab + 2) % 3)));
+        if self.hover == Some(prev_r) {
+            p.card(prev_r, FOCUS);
+        }
+        p.label(
+            prev_r,
+            16,
+            if self.hover == Some(prev_r) { LIGHT } else { SUB },
+            "‹",
+        );
+        x += nav_w + gap;
+
+        for (label, idx, width) in tabs {
             let r = Rect(x, 311, width, 30);
-            self.targets.push((r, cmd));
+            self.targets.push((r, HomeTab(idx)));
             let focus = self.hover == Some(r);
-            if i == 0 || focus {
+            let active = self.home_tab == idx;
+            if active || focus {
                 p.card(r, if focus { FOCUS } else { 0x3b4754 });
             }
-            p.label(Rect(x + 10, r.1, width - 20, r.3), 11, if i == 0 { LIGHT } else { SUB }, label);
+            let text_w = if idx == 0 && !self.posts.is_empty() {
+                width - 26
+            } else if idx == 1 && badge_count > 0 {
+                width - 36
+            } else {
+                width - 16
+            };
+            p.label(
+                Rect(x + 10, r.1, text_w, r.3),
+                11,
+                if active || focus { LIGHT } else { SUB },
+                label,
+            );
+            if idx == 0 && !self.posts.is_empty() {
+                p.color(0x1a9fff);
+                p.circle(x + width - 12, r.1 + 15, 3);
+            } else if idx == 1 && badge_count > 0 {
+                let badge = if badge_count > 99 {
+                    "99+".into()
+                } else {
+                    badge_count.to_string()
+                };
+                let br = Rect(x + width - 26, r.1 + 6, 20, 18);
+                p.round(br, if playing_count > 0 { GREEN } else { 0x2c5b84 }, 6.);
+                p.label(Rect(br.0 + 3, br.1, br.2 - 6, br.3), 10, LIGHT, &badge);
+            }
             x += width + gap;
         }
+
+        let next_r = Rect(x, 311, nav_w, 30);
+        self.targets
+            .push((next_r, HomeTab((self.home_tab + 1) % 3)));
+        if self.hover == Some(next_r) {
+            p.card(next_r, FOCUS);
+        }
+        p.label(
+            next_r,
+            16,
+            if self.hover == Some(next_r) { LIGHT } else { SUB },
+            "›",
+        );
+
+        match self.home_tab {
+            1 => self.home_friends_tab(p, playing_count),
+            2 => self.home_recommended_tab(p),
+            _ => self.home_whats_new(p),
+        }
+    }
+
+    pub(super) fn draw_friend_avatar(&mut self, p: &Pen, r: Rect, row: &Row) {
+        let drawn = !row.key.is_empty() && {
+            let path = std::path::Path::new(&row.key);
+            let key = (crate::art::path_id(path), r.2, r.3);
+            if let Some(bytes) = self.covers.file(key, path) {
+                unsafe {
+                    let s = cairo_image_surface_create_for_data(
+                        bytes.as_mut_ptr(),
+                        0,
+                        r.2,
+                        r.3,
+                        r.2 * 4,
+                    );
+                    cairo_set_source_surface(p.0, s, r.0 as f64, r.1 as f64);
+                    cairo_rectangle(p.0, r.0 as f64, r.1 as f64, r.2 as f64, r.3 as f64);
+                    cairo_fill(p.0);
+                    cairo_surface_destroy(s);
+                }
+                true
+            } else {
+                false
+            }
+        };
+        if !drawn {
+            p.block(
+                r,
+                if is_playing(&row.detail) {
+                    0x2b573b
+                } else if row.active {
+                    0x264b6e
+                } else {
+                    0x25303e
+                },
+            );
+            let initial: String = row.title.chars().next().unwrap_or('?').to_string();
+            p.label(
+                Rect(r.0 + r.2 / 2 - 7, r.1, 16, r.3),
+                if r.2 >= 48 { 20 } else { 15 },
+                LIGHT,
+                &initial,
+            );
+        }
+        let accent = if is_playing(&row.detail) {
+            0x94d766
+        } else if row.active {
+            MINT
+        } else {
+            0x445060
+        };
+        p.block(Rect(r.0, r.1 + r.3 - 3, r.2, 3), accent);
+    }
+
+    fn home_whats_new(&mut self, p: &Pen) {
         let posts = top_posts(&self.posts);
         for (i, post) in posts.iter().enumerate() {
             let x = 92 + i as i32 * 230;
@@ -844,7 +1042,7 @@ impl Panel {
                     "NEWS"
                 },
             );
-            let r = Rect(x, 367, 220, 148);
+            let r = Rect(x, 367, 220, 152);
             self.targets.push((r, Go(View::Article(post.gid))));
             p.block(
                 r,
@@ -870,20 +1068,344 @@ impl Panel {
                 },
                 false,
             );
-            p.text(x + 8, 482, 10, SUB, &format_posted(post.time));
-            p.label(Rect(x + 8, 487, 204, 22), 13, LIGHT, &post.title);
+            p.text(x + 8, 483, 10, SUB, &format_posted(post.time));
+            p.label(Rect(x + 8, 489, 204, 24), 13, LIGHT, &post.title);
         }
         if posts.is_empty() {
-            self.tile(p, Rect(92, 390, 220, 50), "What's new", Go(View::News), false)
+            self.tile(p, Rect(92, 384, 220, 50), "What's new", Go(View::News), false)
         }
+    }
+
+    fn home_friends_tab(&mut self, p: &Pen, playing_count: usize) {
+        p.text(92, 362, 11, SUB, "FAVORITES");
+        let all_r = Rect(366, 346, 80, 22);
+        self.targets.push((all_r, Go(View::Friends)));
+        p.label(
+            all_r,
+            11,
+            if self.hover == Some(all_r) { LIGHT } else { MINT },
+            "All friends ›",
+        );
+
+        let friends = self.home_friends.clone();
+        if friends.is_empty() {
+            p.card(Rect(92, 370, 908, 146), 0x171e28);
+            p.text(
+                114,
+                420,
+                16,
+                SUB,
+                "Friends list loads from Steam once signed in.",
+            );
+            self.tile(
+                p,
+                Rect(114, 444, 210, 44),
+                "Open Friends & Chat",
+                Go(View::Friends),
+                false,
+            );
+            return;
+        }
+
+        // Left: horizontal Favorites avatar cards (up to 4)
+        for (i, row) in friends.iter().take(4).enumerate() {
+            let x = 92 + i as i32 * 90;
+            let card_r = Rect(x, 370, 82, 148);
+            self.targets.push((card_r, Go(View::Friends)));
+            p.round(
+                card_r,
+                if self.hover == Some(card_r) {
+                    FOCUS
+                } else {
+                    0x1a222d
+                },
+                10.,
+            );
+            self.draw_friend_avatar(p, Rect(x + 13, 382, 56, 56), row);
+            p.label(
+                Rect(x + 6, 446, 70, 20),
+                11,
+                LIGHT,
+                &row.title.chars().take(10).collect::<String>(),
+            );
+            let status_col = if is_playing(&row.detail) {
+                0x94d766
+            } else if row.active {
+                MINT
+            } else {
+                SUB
+            };
+            let status_txt = if is_playing(&row.detail) {
+                "In-Game"
+            } else {
+                &row.detail
+            };
+            p.label(Rect(x + 6, 468, 70, 18), 10, status_col, status_txt);
+        }
+
+        // Right: "N friends are playing now" / Online Activity cards
+        let right_x = 468;
+        let heading = if playing_count == 1 {
+            "1 friend is playing now".into()
+        } else if playing_count > 1 {
+            format!("{playing_count} friends are playing now")
+        } else {
+            "Friend Activity".into()
+        };
+        if playing_count > 0 {
+            p.color(0x94d766);
+            p.circle(right_x + 5, 358, 4);
+            p.text(right_x + 15, 362, 12, LIGHT, &heading);
+        } else {
+            p.text(right_x, 362, 12, SUB, &heading);
+        }
+
+        let playing: Vec<Row> = friends
+            .iter()
+            .filter(|r| is_playing(&r.detail))
+            .take(2)
+            .cloned()
+            .collect();
+        let showcase: Vec<Row> = if !playing.is_empty() {
+            playing
+        } else {
+            friends.iter().skip(4).take(2).cloned().collect()
+        };
+
+        if showcase.is_empty() {
+            let r = Rect(right_x, 370, 532, 148);
+            self.targets.push((r, Go(View::Friends)));
+            p.round(
+                r,
+                if self.hover == Some(r) {
+                    FOCUS
+                } else {
+                    0x171e28
+                },
+                10.,
+            );
+            p.text(
+                right_x + 20,
+                428,
+                15,
+                SUB,
+                "No friends are currently in a game.",
+            );
+            p.text(
+                right_x + 20,
+                458,
+                12,
+                MINT,
+                "Select to view all friends & chat ›",
+            );
+            return;
+        }
+
+        for (i, row) in showcase.iter().enumerate() {
+            let x = right_x + i as i32 * 270;
+            let card_r = Rect(x, 370, 262, 148);
+            self.targets.push((card_r, Go(View::Friends)));
+            p.round(
+                card_r,
+                if self.hover == Some(card_r) {
+                    FOCUS
+                } else {
+                    0x171e28
+                },
+                10.,
+            );
+            let matched = self
+                .catalog
+                .iter()
+                .find(|g| g.title.eq_ignore_ascii_case(&row.detail))
+                .cloned();
+            if let Some(game) = matched {
+                self.cover(p, Rect(x, 370, 262, 86), &game, false);
+            } else {
+                p.block(Rect(x, 370, 262, 86), 0x1e2b3b);
+                p.block(Rect(x, 370, 262, 3), if is_playing(&row.detail) { 0x94d766 } else { MINT });
+                p.label(
+                    Rect(x + 12, 396, 238, 30),
+                    15,
+                    LIGHT,
+                    if is_playing(&row.detail) {
+                        &row.detail
+                    } else {
+                        &row.title
+                    },
+                );
+            }
+            self.draw_friend_avatar(p, Rect(x + 10, 466, 40, 40), row);
+            p.label(Rect(x + 60, 466, 192, 20), 13, LIGHT, &row.title);
+            p.label(
+                Rect(x + 60, 488, 192, 18),
+                11,
+                if is_playing(&row.detail) {
+                    0x94d766
+                } else {
+                    SUB
+                },
+                &row.detail,
+            );
+        }
+    }
+
+    fn home_recommended_tab(&mut self, p: &Pen) {
+        p.text(92, 362, 12, LIGHT, "Your Personal Calendar");
+        p.text(254, 362, 10, SUB, "Featured & new on Steam");
+
+        let days = calendar_days(unix_now());
+        // Source up to 10 titles from Store recommendations, falling back to catalog.
+        let recs: Vec<(String, String, bool, Option<u32>)> = if !self.home_recommended.is_empty() {
+            self.home_recommended
+                .iter()
+                .take(10)
+                .map(|r| (r.title.clone(), r.detail.clone(), r.active, None))
+                .collect()
+        } else {
+            self.catalog
+                .iter()
+                .take(10)
+                .map(|g| {
+                    (
+                        g.title.clone(),
+                        if g.pc {
+                            "PC Library".into()
+                        } else if g.installed {
+                            "Installed".into()
+                        } else {
+                            "In Library".into()
+                        },
+                        false,
+                        Some(g.id),
+                    )
+                })
+                .collect()
+        };
+
+        for (col, (day_label, is_today)) in days.iter().enumerate() {
+            let x = 92 + col as i32 * 126;
+            let hdr = Rect(x, 370, 118, 22);
+            p.block(hdr, if *is_today { 0x1a9fff } else { 0x202936 });
+            p.label(
+                Rect(x + 8, hdr.1, 102, hdr.3),
+                10,
+                if *is_today { LIGHT } else { SUB },
+                day_label,
+            );
+            for slot in 0..2 {
+                let idx = col * 2 + slot;
+                let y = 396 + slot as i32 * 64;
+                let tile_r = Rect(x, y, 118, 58);
+                if let Some((title, detail, discounted, game_id)) = recs.get(idx) {
+                    let cmd = match game_id {
+                        Some(id) => Go(View::Game(*id)),
+                        None => Go(View::Store),
+                    };
+                    self.targets.push((tile_r, cmd));
+                    p.block(
+                        tile_r,
+                        if self.hover == Some(tile_r) {
+                            FOCUS
+                        } else if *is_today {
+                            0x1d2b3c
+                        } else {
+                            0x171e28
+                        },
+                    );
+                    if *discounted {
+                        p.block(Rect(x, y, 3, 58), 0x94d766);
+                    }
+                    p.label(Rect(x + 7, y + 6, 104, 22), 11, LIGHT, title);
+                    if *discounted {
+                        p.round(Rect(x + 7, y + 32, 66, 18), GREEN, 4.);
+                        p.label(Rect(x + 11, y + 32, 58, 18), 10, LIGHT, detail);
+                    } else {
+                        p.label(Rect(x + 7, y + 32, 104, 18), 10, SUB, detail);
+                    }
+                } else {
+                    p.block(tile_r, 0x151c25);
+                }
+            }
+        }
+
+        // Right banner: Explore Your Discovery Queue
+        let dq = Rect(736, 370, 264, 148);
+        self.targets.push((dq, Go(View::Store)));
+        p.round(
+            dq,
+            if self.hover == Some(dq) {
+                FOCUS
+            } else {
+                0x1b2e44
+            },
+            12.,
+        );
+        p.block(Rect(736, 370, 264, 4), 0x1a9fff);
+        p.text(754, 396, 10, MINT, "DISCOVERY QUEUE");
+        p.text(754, 422, 17, LIGHT, "Explore Your");
+        p.text(754, 444, 17, LIGHT, "Discovery Queue");
+        p.label(
+            Rect(754, 452, 228, 22),
+            11,
+            SUB,
+            "Featured games & specials on Steam",
+        );
+        p.round(Rect(754, 480, 134, 28), 0x1a9fff, 6.);
+        p.label(Rect(764, 480, 114, 28), 12, LIGHT, "Explore Store ›");
     }
 }
 
 #[test]
 fn posted_dates() {
-    assert_eq!(format_posted(0), "STEAM NEWS");
+    assert_eq!(format_posted_at(0, 1_700_000_000), "STEAM NEWS");
     // 1700000000 = 2023-11-14T22:13:20 UTC, a Tuesday.
-    assert_eq!(format_posted(1_700_000_000), "POSTED Tue, Nov 14");
+    assert_eq!(
+        format_posted_at(1_700_000_000, 1_701_000_000),
+        "POSTED Tue, Nov 14"
+    );
+    assert_eq!(
+        format_posted_at(1_700_000_000, 1_700_007_200),
+        "2 HOURS AGO"
+    );
+    assert_eq!(
+        format_posted_at(1_700_000_000, 1_700_086_400),
+        "1 DAY AGO"
+    );
+    assert_eq!(
+        format_posted_at(1_700_000_000, 1_700_259_200),
+        "3 DAYS AGO"
+    );
+}
+
+#[test]
+fn playing_status_distinguishes_games() {
+    assert!(!is_playing("Offline"));
+    assert!(!is_playing("Online"));
+    assert!(!is_playing("Away"));
+    assert!(is_playing("Half-Life: Alyx"));
+}
+
+#[test]
+fn home_tabs_paint_cleanly() {
+    let mut ui = Panel::default();
+    ui.home_friends.push(Row {
+        title: "Alex".into(),
+        detail: "Half-Life: Alyx".into(),
+        key: String::new(),
+        active: true,
+    });
+    ui.home_recommended.push(Row {
+        title: "Portal 2".into(),
+        detail: "-80% off".into(),
+        key: "620".into(),
+        active: true,
+    });
+    let mut px = vec![0u8; crate::memory::BYTES];
+    for tab in 0..3 {
+        ui.home_tab = tab;
+        assert!(ui.paint(&mut px, true));
+    }
 }
 
 #[test]

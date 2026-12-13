@@ -27,7 +27,7 @@ pub enum View {
     Link,
 }
 impl Pen {
-    fn label(&self, r: Rect, size: i32, n: u32, text: &str) {
+    pub(super) fn label(&self, r: Rect, size: i32, n: u32, text: &str) {
         let Rect(x, y, w, h) = r;
         unsafe {
             cairo_rectangle(self.0, x as f64, y as f64, w as f64, h as f64);
@@ -77,7 +77,9 @@ impl Panel {
     pub fn step(&self) -> usize {
         match self.view {
             View::Library | View::Pc => 12,
-            View::Search | View::Home | View::Friends => 5,
+            View::Shots => 9,
+            View::Friends => 7,
+            View::Search | View::Home => 5,
             _ => 6,
         }
     }
@@ -262,69 +264,146 @@ impl Panel {
             match self.library_tab {
                 1 => indices.retain(|&i| self.catalog[i].installed),
                 2 => indices.retain(|&i| self.catalog[i].pc),
-                3 => indices.retain(|&i| self.catalog[i].vr),
+                3 => indices.retain(|&i| self.catalog[i].recent > 0),
+                _ => (),
+            }
+            match self.library_vr {
+                1 => indices.retain(|&i| self.catalog[i].vr),
+                2 => indices.retain(|&i| !self.catalog[i].vr),
                 _ => (),
             }
         }
         if matches!(self.view, View::Library | View::Pc)
-            && (self.view == View::Pc || self.library_tab != 0)
+            && (self.view == View::Pc || self.library_alpha)
         {
             indices.sort_by_cached_key(|&i| self.catalog[i].title.to_lowercase())
         }
         let n = self.step();
         self.offset = self.offset.min((indices.len().saturating_sub(1) / n) * n);
-        if self.offset > 0 {
-            self.tile(p, Rect(810, 508, 94, 40), "‹ Prev", Turn(false), false)
-        }
-        if self.offset + n < indices.len() {
-            self.tile(p, Rect(912, 508, 94, 40), "Next ›", Turn(true), false)
-        }
-        let title = match self.view {
-            View::Search => "Search results",
-            View::Library => "Library",
-            View::Pc => "Installed on PC",
-            _ => "Recent games",
-        };
-        p.text(76, 72, 22, LIGHT, title);
-        p.text(900, 72, 15, SUB, &format!("{} games", indices.len()));
         if self.view == View::Library {
-            for (i, label) in ["RECENT", "INSTALLED", "PC", "VR"].into_iter().enumerate() {
-                let r = Rect(320 + i as i32 * 104, 50, 96, 28);
+            // Screenshot_5 style: centered category pills with counts
+            let all_n = self.catalog.len();
+            let inst_n = self.catalog.iter().filter(|g| g.installed).count();
+            let pc_n = self.catalog.iter().filter(|g| g.pc).count();
+            let rec_n = self.catalog.iter().filter(|g| g.recent > 0).count();
+            let tabs = [
+                (format!("ALL GAMES  {all_n}"), 136),
+                (format!("INSTALLED  {inst_n}"), 132),
+                (format!("PC GAMES  {pc_n}"), 126),
+                (format!("RECENT  {rec_n}"), 114),
+            ];
+            let gap = 8;
+            let total: i32 = tabs.iter().map(|t| t.1).sum::<i32>() + gap * (tabs.len() as i32 - 1);
+            let mut x = 76 + (932 - total) / 2;
+            for (i, (label, w)) in tabs.into_iter().enumerate() {
+                let r = Rect(x, 46, w, 28);
                 self.targets.push((r, LibraryTab(i)));
                 let active = i == self.library_tab;
                 if active || self.hover == Some(r) {
-                    p.card(r, if active { 0x3b4754 } else { FOCUS });
+                    p.round(r, if active { 0x3b4754 } else { FOCUS }, 14.);
                 }
                 p.label(
-                    Rect(r.0 + 10, r.1, r.2 - 20, r.3),
+                    Rect(r.0 + 12, r.1, r.2 - 24, r.3),
                     11,
                     if active { LIGHT } else { SUB },
+                    &label,
+                );
+                x += w + gap;
+            }
+            // Second row: [ ALL | VR | NON-VR ] segmented capsule with white active pill
+            let seg = Rect(412, 80, 260, 28);
+            p.round(seg, 0x1a212b, 14.);
+            for (i, (label, w, ox)) in [("ALL", 84, 0), ("VR", 84, 86), ("NON-VR", 88, 172)]
+                .into_iter()
+                .enumerate()
+            {
+                let r = Rect(seg.0 + ox, seg.1, w, seg.3);
+                self.targets.push((r, LibraryVr(i)));
+                let active = i == self.library_vr;
+                let focus = self.hover == Some(r);
+                if active {
+                    p.round(r, 0xf4f7fb, 14.);
+                } else if focus {
+                    p.round(r, FOCUS, 14.);
+                }
+                p.label(
+                    Rect(r.0 + 18, r.1, r.2 - 24, r.3),
+                    11,
+                    if active { 0x131922 } else if focus { LIGHT } else { SUB },
                     label,
                 );
             }
+        } else {
+            let title = match self.view {
+                View::Search => "Search results",
+                View::Pc => "Installed on PC",
+                _ => "Recent games",
+            };
+            p.text(76, 72, 22, LIGHT, title);
+            p.text(900, 72, 15, SUB, &format!("{} games", indices.len()));
         }
         if indices.is_empty() {
-            p.text(76, 146, 19, SUB, "No matching games");
-            self.tile(p, Rect(76, 180, 220, 48), "Library", Go(View::Library), false)
+            p.text(76, 156, 19, SUB, "No matching games");
+            self.tile(p, Rect(76, 190, 220, 48), "Library", Go(View::Library), false)
         }
         for (i, &idx) in indices.iter().skip(self.offset).take(n).enumerate() {
             let g = self.catalog[idx].clone();
             let i = i as i32;
             let (x, y, w, h) = match self.view {
-                View::Library | View::Pc => (76 + i % 6 * 156, 90 + i / 6 * 206, 142, 162),
+                View::Library => (76 + i % 6 * 156, 118 + i / 6 * 204, 144, 184),
+                View::Pc => (76 + i % 6 * 156, 90 + i / 6 * 206, 142, 162),
                 _ => (76 + i * 188, 90, 174, 140),
             };
             self.cover(p, Rect(x, y, w, h), &g, true);
-            p.label(Rect(x, y + h + 2, w, 30), 15, LIGHT, &g.title);
+            if self.view != View::Library {
+                p.label(Rect(x, y + h + 2, w, 30), 15, LIGHT, &g.title);
+            }
             if g.pc {
-                p.block(Rect(x + 4, y + 4, if g.vr { 68 } else { 36 }, 23), 0x214969);
+                p.block(Rect(x + 4, y + 4, if g.vr { 68 } else { 36 }, 22), 0x214969);
                 p.text(
                     x + 10,
-                    y + 21,
-                    14,
+                    y + 20,
+                    13,
                     LIGHT,
                     if g.vr { "PC + VR" } else { "PC" },
                 )
+            }
+        }
+        // Bottom-right floating sort/filter pill on Library + pagination
+        if self.view == View::Library {
+            let sort_r = Rect(836, 504, 172, 32);
+            self.targets.push((sort_r, LibrarySort));
+            p.round(
+                sort_r,
+                if self.hover == Some(sort_r) {
+                    FOCUS
+                } else {
+                    0x262f3b
+                },
+                8.,
+            );
+            p.label(
+                Rect(sort_r.0 + 12, sort_r.1, sort_r.2 - 24, sort_r.3),
+                11,
+                LIGHT,
+                if self.library_alpha {
+                    "↑↓ ALPHABETICAL"
+                } else {
+                    "↑↓ RECENT"
+                },
+            );
+            if self.offset > 0 {
+                self.tile(p, Rect(662, 504, 78, 32), "‹ Prev", Turn(false), false)
+            }
+            if self.offset + n < indices.len() {
+                self.tile(p, Rect(748, 504, 78, 32), "Next ›", Turn(true), false)
+            }
+        } else {
+            if self.offset > 0 {
+                self.tile(p, Rect(810, 508, 94, 40), "‹ Prev", Turn(false), false)
+            }
+            if self.offset + n < indices.len() {
+                self.tile(p, Rect(912, 508, 94, 40), "Next ›", Turn(true), false)
             }
         }
         if self.view == View::Search {

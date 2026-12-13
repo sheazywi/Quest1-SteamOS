@@ -126,6 +126,11 @@ pub enum Command {
     Menu,
     MenuDismiss,
     LibraryTab(usize),
+    LibraryVr(usize),
+    LibrarySort,
+    HomeTab(usize),
+    SelectFriend(usize),
+    FriendsFilter(usize),
 }
 #[derive(Default)]
 pub struct Panel {
@@ -152,6 +157,13 @@ pub struct Panel {
     pub bar_targets: Vec<(Rect, Command)>,
     pub menu: bool,
     pub library_tab: usize,
+    pub library_vr: usize,
+    pub library_alpha: bool,
+    pub home_tab: usize,
+    pub home_friends: Vec<Row>,
+    pub home_recommended: Vec<Row>,
+    pub selected_friend: usize,
+    pub friends_filter: usize,
     pub bar_only: bool,
     pub quick: bool,
     pub quick_back: bool,
@@ -266,80 +278,228 @@ impl Panel {
             p.text(x + 14, 100, 20, LIGHT, value);
         }
     }
+    fn ctrl_button(&mut self, p: &Pen, r: Rect, title: &str, action: Command, on: bool) {
+        let Rect(x, y, w, h) = r;
+        self.targets.push((r, action));
+        let focus = self.hover == Some(r);
+        p.block(
+            r,
+            if focus {
+                FOCUS
+            } else if on {
+                CARD_ACTIVE
+            } else {
+                CARD
+            },
+        );
+        if on {
+            p.block(Rect(x, y, 4, h), MINT);
+        }
+        unsafe {
+            cairo_rectangle(p.0, (x + 10) as f64, y as f64, (w - 18) as f64, h as f64);
+            cairo_clip(p.0)
+        }
+        p.text(
+            x + 14,
+            y + h / 2 + 6,
+            if title == "Performance" { 15 } else { 16 },
+            LIGHT,
+            title,
+        );
+        unsafe { cairo_reset_clip(p.0) }
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn seg_row(
+        &mut self,
+        p: &Pen,
+        y: i32,
+        label: &str,
+        left_lbl: &str,
+        left_cmd: Command,
+        left_on: bool,
+        right_lbl: &str,
+        right_cmd: Command,
+        right_on: bool,
+    ) {
+        p.block(Rect(236, y, 296, 44), 0x18202b);
+        p.label(Rect(246, y, 126, 44), 14, LIGHT, label);
+        let lr = Rect(376, y + 6, 72, 32);
+        let rr = Rect(452, y + 6, 72, 32);
+        self.targets.push((lr, left_cmd));
+        self.targets.push((rr, right_cmd));
+        p.round(
+            lr,
+            if self.hover == Some(lr) {
+                FOCUS
+            } else if left_on {
+                0x3e4c5e
+            } else {
+                0x222a36
+            },
+            6.,
+        );
+        p.round(
+            rr,
+            if self.hover == Some(rr) {
+                FOCUS
+            } else if right_on {
+                0x3e4c5e
+            } else {
+                0x222a36
+            },
+            6.,
+        );
+        p.label(
+            Rect(lr.0 + 10, lr.1, lr.2 - 20, lr.3),
+            12,
+            if left_on { LIGHT } else { SUB },
+            left_lbl,
+        );
+        p.label(
+            Rect(rr.0 + 10, rr.1, rr.2 - 20, rr.3),
+            12,
+            if right_on { LIGHT } else { SUB },
+            right_lbl,
+        );
+    }
     fn body(&mut self, p: &Pen) {
         use Action::*;
         use Command::*;
-        let mut button = |r: Rect, title: &str, action: Command, on: bool| {
-            let Rect(x, y, w, h) = r;
-            self.targets.push((r, action));
-            let focus = self.hover == Some(r);
-            p.block(
-                r,
-                if focus {
-                    FOCUS
-                } else if on {
-                    CARD_ACTIVE
-                } else {
-                    CARD
-                },
-            );
-            if on {
-                p.block(Rect(x, y, 4, h), MINT);
-            }
-            unsafe {
-                cairo_rectangle(p.0, (x + 10) as f64, y as f64, (w - 18) as f64, h as f64);
-                cairo_clip(p.0)
-            }
-            p.text(
-                x + 14,
-                y + h / 2 + 6,
-                if title == "Performance" { 15 } else { 16 },
-                LIGHT,
-                title,
-            );
-            unsafe { cairo_reset_clip(p.0) }
-        };
-        p.text(92, 146, 17, LIGHT, "Settings & Headset Controls");
-        p.text(350, 146, 13, SUB, &self.stats.refresh);
-        p.text(544, 146, 17, LIGHT, "Installed games");
-        let s = &self.stats;
-        let hands = s.hands == "hands";
-        for (i, (label, cmd, on)) in [
-            ("Volume −", Run(Volume(false)), false),
-            ("Volume +", Run(Volume(true)), false),
-            ("Mute", Run(Mute), false),
-            ("Room view", Run(Room(!s.room)), s.room),
-            ("Hands", Run(Hands(!hands)), hands),
-            ("Steam Link", Go(View::Link), s.link),
-            ("Wi-Fi", Go(View::Wifi), false),
-            ("Bluetooth", Go(View::Blue), false),
-            ("Performance", Go(View::Performance), false),
-            ("Library", Go(View::Library), false),
-            ("Sleep", Run(Sleep), self.confirm == Some(Sleep)),
-            ("Power", Go(View::Power), false),
+        // Left settings category sidebar (Screenshot_10 / Screenshot_11 style)
+        p.block(Rect(76, 134, 146, 396), 0x161d27);
+        for (i, (label, view, selected)) in [
+            ("General", View::Controls, true),
+            ("Internet", View::Wifi, false),
+            ("Bluetooth", View::Blue, false),
+            ("Performance", View::Performance, false),
+            ("Steam Link", View::Link, false),
+            ("Power", View::Power, false),
         ]
         .into_iter()
         .enumerate()
         {
-            let i = i as i32;
-            button(
-                Rect(92 + i % 3 * 144, 162 + i / 3 * 64, 136, 56),
+            let y = 142 + i as i32 * 44;
+            let r = Rect(76, y, 146, 38);
+            self.targets.push((r, Go(view)));
+            let focus = self.hover == Some(r);
+            if selected || focus {
+                p.block(r, if focus { FOCUS } else { 0x243347 });
+            }
+            if selected {
+                p.block(Rect(76, y, 3, 38), 0x1a9fff);
+            }
+            p.label(
+                Rect(90, y, 126, 38),
+                14,
+                if selected || focus { LIGHT } else { SUB },
                 label,
-                cmd,
-                on,
             );
         }
-        button(
-            Rect(92, 434, 280, 48),
-            "Open Steam dashboard",
-            Steam,
-            false,
+        self.ctrl_button(p, Rect(84, 482, 130, 38), "Steam UI", Steam, false);
+
+        // Middle: VR Settings segmented toggles (Screenshot_11 style)
+        p.text(236, 152, 16, LIGHT, "VR Settings");
+        p.text(544, 152, 16, LIGHT, "Installed games");
+        let room = self.stats.room;
+        let hands = self.stats.hands == "hands";
+        let refresh = self.stats.refresh.clone();
+        let battery = self.stats.battery.clone();
+        let charging = self.stats.charging.clone();
+        let link = self.stats.link;
+
+        // Refresh rate info row
+        p.block(Rect(236, 164, 296, 40), 0x18202b);
+        p.label(Rect(246, 164, 136, 40), 14, LIGHT, "Refresh Rate");
+        p.label(Rect(390, 164, 134, 40), 14, MINT, &refresh);
+
+        self.seg_row(
+            p,
+            212,
+            "Room View",
+            "Off",
+            Run(Room(false)),
+            !room,
+            "On",
+            Run(Room(true)),
+            room,
+        );
+        self.seg_row(
+            p,
+            264,
+            "Input Mode",
+            "Ctrl",
+            Run(Hands(false)),
+            !hands,
+            "Hands",
+            Run(Hands(true)),
+            hands,
+        );
+
+        // Audio controls row
+        p.block(Rect(236, 316, 296, 44), 0x18202b);
+        p.label(Rect(246, 316, 86, 44), 14, LIGHT, "Audio");
+        for (idx, (lbl, cmd)) in [
+            ("−", Run(Volume(false))),
+            ("Mute", Run(Mute)),
+            ("+", Run(Volume(true))),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let r = Rect(336 + idx as i32 * 64, 322, 58, 32);
+            self.targets.push((r, cmd));
+            p.round(
+                r,
+                if self.hover == Some(r) {
+                    FOCUS
+                } else {
+                    0x26303d
+                },
+                6.,
+            );
+            p.label(Rect(r.0 + 10, r.1, r.2 - 20, r.3), 12, LIGHT, lbl);
+        }
+
+        // Quick Sleep & Library actions
+        self.ctrl_button(
+            p,
+            Rect(236, 372, 142, 46),
+            "Sleep",
+            Run(Sleep),
+            self.confirm == Some(Sleep),
+        );
+        self.ctrl_button(p, Rect(390, 372, 142, 46), "Library", Go(View::Library), false);
+        p.block(Rect(236, 430, 296, 90), 0x18202b);
+        p.text(248, 454, 11, SUB, "HEADSET STATUS");
+        p.label(
+            Rect(248, 462, 272, 24),
+            13,
+            LIGHT,
+            &format!("Battery {battery} · {charging}"),
+        );
+        p.label(
+            Rect(248, 488, 272, 22),
+            12,
+            if link { 0x94d766 } else { SUB },
+            if link {
+                "Steam Link active"
+            } else {
+                "Steam Link idle"
+            },
         );
         if self.games.is_empty() {
             p.text(544, 198, 15, SUB, "No installed games found")
         }
-        for (i, (id, name)) in self.games.iter().skip(self.page * 4).take(4).enumerate() {
-            button(
+        let games: Vec<_> = self
+            .games
+            .iter()
+            .skip(self.page * 4)
+            .take(4)
+            .cloned()
+            .collect();
+        for (i, (id, name)) in games.iter().enumerate() {
+            self.ctrl_button(
+                p,
                 Rect(544, 162 + i as i32 * 66, 452, 56),
                 name,
                 Run(Start(*id)),
@@ -347,14 +507,14 @@ impl Panel {
             )
         }
         if self.page > 0 {
-            button(Rect(544, 438, 118, 42), "‹ Previous", Prev, false)
+            self.ctrl_button(p, Rect(544, 438, 118, 42), "‹ Previous", Prev, false)
         }
         let pages = self.games.len().div_ceil(4);
         if pages > 1 {
             p.text(746, 464, 15, SUB, &format!("{} / {}", self.page + 1, pages))
         }
         if self.page + 1 < pages {
-            button(Rect(878, 438, 118, 42), "Next ›", Next, false)
+            self.ctrl_button(p, Rect(878, 438, 118, 42), "Next ›", Next, false)
         }
     }
 }

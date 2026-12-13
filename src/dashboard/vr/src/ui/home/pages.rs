@@ -144,6 +144,10 @@ impl View {
                     for item in json[key]["items"].as_array().into_iter().flatten().take(20) {
                         if let Some(name) = item["name"].as_str() {
                             let discount = item["discount_percent"].as_u64().unwrap_or_default();
+                            let app_id = item["id"]
+                                .as_u64()
+                                .map(|n| n.to_string())
+                                .unwrap_or_default();
                             rows.push(Row {
                                 title: name.chars().take(100).collect(),
                                 detail: if discount > 0 {
@@ -151,7 +155,7 @@ impl View {
                                 } else {
                                     label.into()
                                 },
-                                key: String::new(),
+                                key: app_id,
                                 active: discount > 0,
                             })
                         }
@@ -334,43 +338,310 @@ impl Panel {
             self.view,
             Store | Friends | Downloads | Notifications | Wifi | Blue
         );
-        self.page_header(p, title, refresh, steam_btn);
-
         if self.view == Shots {
             let shots = crate::library::screenshots();
             if shots.is_empty() {
+                self.page_header(p, title, false, None);
                 p.card(Rect(76, 102, 932, 72), CARD);
                 p.text(100, 145, 17, SUB, "No screenshots yet");
+                return true;
             }
-            let n = 6;
+            // Screenshot_8 style: full-bleed 3x3 media grid right under the top bar
+            let n = 9;
             self.offset = self.offset.min(shots.len().saturating_sub(1) / n * n);
             for (i, (_, name, path)) in shots.iter().skip(self.offset).take(n).enumerate() {
                 let idx = self.offset + i;
-                let x = 76 + (i as i32 % 3) * 312;
-                let y = 100 + (i as i32 / 3) * 176;
-                let r = Rect(x, y, 296, 166);
+                let x = 76 + (i as i32 % 3) * 313;
+                let y = 46 + (i as i32 / 3) * 164;
+                let r = Rect(x, y, 306, 156);
                 self.targets.push((r, Go(Shot(idx))));
-                let key = (crate::art::path_id(path), 296, 166);
+                let key = (crate::art::path_id(path), 306, 156);
                 if let Some(bytes) = self.covers.file(key, path) {
                     unsafe {
                         let s = cairo_image_surface_create_for_data(
                             bytes.as_mut_ptr(),
                             0,
-                            296,
-                            166,
-                            296 * 4,
+                            306,
+                            156,
+                            306 * 4,
                         );
                         cairo_set_source_surface(p.0, s, x as f64, y as f64);
                         cairo_paint(p.0);
                         cairo_surface_destroy(s)
                     }
+                    if self.hover == Some(r) {
+                        p.block(Rect(x, y, 306, 3), 0x1a9fff);
+                    }
                 } else {
-                    p.card(r, CARD);
-                    p.text(x + 10, y + 20, 12, SUB, name);
+                    p.card(r, if self.hover == Some(r) { FOCUS } else { CARD });
+                    p.text(x + 10, y + 24, 12, SUB, name);
                 }
+            }
+            if self.offset > 0 {
+                self.tile(p, Rect(810, 504, 94, 34), "‹ Prev", Turn(false), false)
+            }
+            if self.offset + n < shots.len() {
+                self.tile(p, Rect(912, 504, 94, 34), "Next ›", Turn(true), false)
             }
             return true;
         }
+
+        if self.view == Friends {
+            // Screenshot_7 style: two-column split Friends & Chat
+            let source = if !self.rows.is_empty() {
+                self.rows.clone()
+            } else {
+                self.home_friends.clone()
+            };
+            let filtered: Vec<Row> = match self.friends_filter {
+                1 => source.iter().filter(|r| r.active).cloned().collect(),
+                2 => source
+                    .iter()
+                    .filter(|r| steam::is_playing(&r.detail))
+                    .cloned()
+                    .collect(),
+                _ => source,
+            };
+            let n = self.step();
+            self.offset = self.offset.min(filtered.len().saturating_sub(1) / n * n);
+
+            // Left sidebar
+            p.block(Rect(76, 46, 238, 490), 0x151c26);
+            p.text(90, 72, 16, LIGHT, "Favorites");
+            for (i, (lbl, x, w)) in [("All", 88, 52), ("Online", 144, 68), ("Playing", 216, 86)]
+                .into_iter()
+                .enumerate()
+            {
+                let r = Rect(x, 82, w, 24);
+                self.targets.push((r, FriendsFilter(i)));
+                let active = self.friends_filter == i;
+                if active || self.hover == Some(r) {
+                    p.round(r, if active { 0x3b4754 } else { FOCUS }, 10.);
+                }
+                p.label(
+                    Rect(r.0 + 8, r.1, r.2 - 16, r.3),
+                    10,
+                    if active { LIGHT } else { SUB },
+                    lbl,
+                );
+            }
+            if filtered.is_empty() {
+                p.text(
+                    90,
+                    146,
+                    13,
+                    SUB,
+                    if self.status.is_empty() {
+                        "No friends found"
+                    } else {
+                        self.status
+                    },
+                );
+            }
+            for (i, row) in filtered.iter().skip(self.offset).take(n).enumerate() {
+                let idx = self.offset + i;
+                let y = 114 + i as i32 * 54;
+                let r = Rect(76, y, 238, 50);
+                self.targets.push((r, SelectFriend(idx)));
+                let selected = idx == self.selected_friend;
+                let focus = self.hover == Some(r);
+                if selected || focus {
+                    p.block(r, if focus { FOCUS } else { 0x243347 });
+                }
+                if selected {
+                    p.block(Rect(76, y, 3, 50), 0x1a9fff);
+                }
+                self.draw_friend_avatar(p, Rect(88, y + 7, 36, 36), row);
+                p.label(Rect(132, y + 6, 174, 20), 13, LIGHT, &row.title);
+                let col = if steam::is_playing(&row.detail) {
+                    0x94d766
+                } else if row.active {
+                    MINT
+                } else {
+                    SUB
+                };
+                p.label(Rect(132, y + 26, 174, 18), 11, col, &row.detail);
+            }
+            if self.offset > 0 {
+                self.tile(p, Rect(84, 500, 96, 30), "‹ Prev", Turn(false), false)
+            }
+            if self.offset + n < filtered.len() {
+                self.tile(p, Rect(210, 500, 96, 30), "Next ›", Turn(true), false)
+            }
+
+            // Right detail & chat pane
+            p.block(Rect(320, 46, 688, 490), 0x10161e);
+            p.block(Rect(320, 46, 688, 58), 0x1b232e);
+            let sel = filtered
+                .get(self.selected_friend)
+                .or_else(|| filtered.first())
+                .cloned();
+            if let Some(ref f) = sel {
+                self.draw_friend_avatar(p, Rect(334, 56, 38, 38), f);
+                p.label(Rect(382, 54, 340, 24), 16, LIGHT, &f.title);
+                let col = if steam::is_playing(&f.detail) {
+                    0x94d766
+                } else if f.active {
+                    MINT
+                } else {
+                    SUB
+                };
+                p.label(Rect(382, 78, 340, 20), 12, col, &f.detail);
+
+                // Profile card inside right pane
+                p.round(Rect(344, 128, 640, 172), 0x18202b, 12.);
+                self.draw_friend_avatar(p, Rect(366, 152, 72, 72), f);
+                p.label(Rect(456, 152, 500, 30), 22, LIGHT, &f.title);
+                p.label(Rect(456, 188, 500, 24), 14, col, &f.detail);
+                p.text(
+                    456,
+                    244,
+                    12,
+                    SUB,
+                    "Direct chat and game invites open in Steam Friends & Chat.",
+                );
+                if let Some(game) = self
+                    .catalog
+                    .iter()
+                    .find(|g| g.title.eq_ignore_ascii_case(&f.detail))
+                    .cloned()
+                {
+                    self.tile(
+                        p,
+                        Rect(456, 254, 184, 34),
+                        "View Game ›",
+                        Go(View::Game(game.id)),
+                        true,
+                    );
+                }
+            } else {
+                p.text(344, 82, 16, SUB, "Friends & Chat");
+            }
+            self.tile(p, Rect(736, 58, 92, 34), "Refresh", RefreshPage, false);
+            self.tile(p, Rect(836, 58, 160, 34), "Open Steam Chat", Steam, false);
+
+            // Bottom quick-message bar
+            let msg_r = Rect(344, 484, 640, 40);
+            self.targets.push((msg_r, Steam));
+            p.round(
+                msg_r,
+                if self.hover == Some(msg_r) {
+                    FOCUS
+                } else {
+                    0x1b232e
+                },
+                8.,
+            );
+            p.label(
+                Rect(360, 484, 520, 40),
+                13,
+                SUB,
+                "Select to open Steam Friends & Chat to send a message...",
+            );
+            p.label(Rect(932, 484, 40, 40), 16, MINT, "➤");
+            return true;
+        }
+
+        if self.view == Downloads {
+            // Screenshot_9 style: MANAGING DOWNLOADS FOR THIS DEVICE + Up Next + Scheduled
+            p.round(Rect(76, 52, 266, 26), 0x1a222d, 6.);
+            p.text(86, 69, 10, SUB, "MANAGING DOWNLOADS FOR");
+            p.text(246, 69, 10, 0x1a9fff, "THIS DEVICE");
+            self.tile(p, Rect(706, 48, 96, 34), "Refresh", RefreshPage, false);
+            self.tile(
+                p,
+                Rect(810, 48, 198, 34),
+                "Open Steam Downloads",
+                Steam,
+                false,
+            );
+
+            let active_dl: Vec<Row> = self
+                .rows
+                .iter()
+                .filter(|r| r.detail != "Queued" && r.detail != "0%")
+                .cloned()
+                .collect();
+            let scheduled: Vec<Row> = self
+                .rows
+                .iter()
+                .filter(|r| r.detail == "Queued" || r.detail == "0%")
+                .cloned()
+                .collect();
+
+            p.text(76, 106, 15, LIGHT, &format!("Up Next ({})", active_dl.len()));
+            p.text(838, 106, 11, SUB, "AUTO-UPDATES ENABLED");
+            p.block(Rect(76, 114, 932, 1), 0x283240);
+            if let Some(top) = active_dl.first() {
+                p.block(Rect(76, 124, 932, 54), 0x18202b);
+                p.block(Rect(76, 124, 4, 54), 0x1a9fff);
+                p.label(Rect(92, 128, 620, 26), 15, LIGHT, &top.title);
+                p.label(Rect(92, 154, 400, 18), 11, MINT, &top.detail);
+            } else {
+                p.text(
+                    76,
+                    146,
+                    13,
+                    SUB,
+                    if self.status.is_empty() {
+                        "There are no downloads in the queue"
+                    } else {
+                        self.status
+                    },
+                );
+            }
+
+            p.text(
+                76,
+                206,
+                15,
+                LIGHT,
+                &format!("Scheduled ({})", scheduled.len()),
+            );
+            p.block(Rect(76, 214, 932, 1), 0x283240);
+            let n = 4;
+            self.offset = self.offset.min(scheduled.len().saturating_sub(1) / n * n);
+            for (i, row) in scheduled.iter().skip(self.offset).take(n).enumerate() {
+                let y = 224 + i as i32 * 68;
+                p.block(Rect(76, y, 932, 60), 0x171e28);
+                if let Some(game) = self
+                    .catalog
+                    .iter()
+                    .find(|g| g.title.eq_ignore_ascii_case(&row.title))
+                    .cloned()
+                {
+                    self.cover(p, Rect(84, y + 6, 102, 48), &game, false);
+                } else {
+                    p.block(Rect(84, y + 6, 102, 48), 0x222c3a);
+                }
+                p.label(Rect(202, y + 8, 540, 24), 15, LIGHT, &row.title);
+                p.label(Rect(202, y + 34, 300, 18), 11, SUB, &row.detail);
+                let btn = Rect(956, y + 12, 38, 36);
+                self.targets.push((btn, Steam));
+                p.round(
+                    btn,
+                    if self.hover == Some(btn) {
+                        FOCUS
+                    } else {
+                        0x2a3544
+                    },
+                    6.,
+                );
+                p.label(Rect(btn.0 + 11, btn.1, 20, btn.3), 15, LIGHT, "↓");
+            }
+            if scheduled.is_empty() {
+                p.text(76, 250, 13, SUB, "No scheduled updates.");
+            }
+            if self.offset > 0 {
+                self.tile(p, Rect(810, 504, 94, 34), "‹ Prev", Turn(false), false)
+            }
+            if self.offset + n < scheduled.len() {
+                self.tile(p, Rect(912, 504, 94, 34), "Next ›", Turn(true), false)
+            }
+            return true;
+        }
+
+        self.page_header(p, title, refresh, steam_btn);
 
         if let Article(gid) = self.view {
             if let Some(post) = self.posts.iter().find(|post| post.gid == gid) {
@@ -794,11 +1065,11 @@ fn friend_avatar_validation_and_paint() {
     }];
     let mut px = vec![0u8; crate::memory::BYTES];
     assert!(ui.paint(&mut px, true));
-    // Favorites avatar rect is (86..126, 108..148); center (106, 128) must be solid red (BGR = 0,0,255).
-    let fav = (128 * W as usize + 106) * 4;
-    assert_eq!((px[fav], px[fav + 1], px[fav + 2]), (0, 0, 255));
-    // List row 0 avatar rect is (88..128, 184..224); center (108, 204) must also be solid red.
-    let row = (204 * W as usize + 108) * 4;
+    // Sidebar row 0 avatar rect is (88..124, 121..157); center (106, 139) must be solid red (BGR = 0,0,255).
+    let row = (139 * W as usize + 106) * 4;
     assert_eq!((px[row], px[row + 1], px[row + 2]), (0, 0, 255));
+    // Right pane header avatar rect is (334..372, 56..94); center (353, 75) must also be solid red.
+    let hdr = (75 * W as usize + 353) * 4;
+    assert_eq!((px[hdr], px[hdr + 1], px[hdr + 2]), (0, 0, 255));
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -96,6 +96,28 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
             ui.library_tab = tab;
             ui.offset = 0
         }
+        Command::LibraryVr(vr) => {
+            ui.library_vr = vr % 3;
+            ui.offset = 0
+        }
+        Command::LibrarySort => {
+            ui.library_alpha = !ui.library_alpha;
+            ui.offset = 0
+        }
+        Command::HomeTab(tab) => {
+            ui.home_tab = tab % 3;
+            ui.hover = None
+        }
+        Command::SelectFriend(idx) => {
+            ui.selected_friend = idx;
+            ui.hover = None
+        }
+        Command::FriendsFilter(f) => {
+            ui.friends_filter = f % 3;
+            ui.selected_friend = 0;
+            ui.offset = 0;
+            ui.hover = None
+        }
         Command::Go(v) => {
             ui.menu = false;
             if ui.view != v {
@@ -175,7 +197,10 @@ fn run() -> Result<()> {
             .spawn(|| {
                 let list = device::games();
                 let catalog = library::load(&list);
-                (list, catalog, news::load(), library::avatar())
+                let posts = news::load();
+                let avatar = library::avatar();
+                let friends = View::Friends.fetch(false);
+                (list, catalog, posts, avatar, friends)
             })
             .ok()
     };
@@ -431,6 +456,17 @@ fn run() -> Result<()> {
                     dirty = true
                 }
                 page_time = Instant::now()
+            } else if ui.view == View::Home
+                && ui.home_tab == 2
+                && ui.home_recommended.is_empty()
+                && page_task.is_none()
+                && page_time.elapsed() >= Duration::from_secs(30)
+            {
+                page_task = thread::Builder::new()
+                    .stack_size(1024 * 1024)
+                    .spawn(|| (View::Store, View::Store.fetch(false)))
+                    .ok();
+                page_time = Instant::now()
             }
             if loading.is_none() && games.elapsed() >= Duration::from_secs(30) {
                 loading = refresh();
@@ -439,19 +475,29 @@ fn run() -> Result<()> {
         }
         if page_task.as_ref().is_some_and(|w| w.is_finished())
             && let Ok((view, rows)) = page_task.take().unwrap().join()
-            && ui.view == view
             && !idle
         {
-            ui.status = if rows.is_some() {
-                ""
-            } else {
-                "Data unavailable"
-            };
-            ui.rows = rows.unwrap_or_default();
-            dirty = true;
+            if let Some(ref list) = rows {
+                if view == View::Friends {
+                    ui.home_friends = list.clone();
+                } else if view == View::Store {
+                    ui.home_recommended = list.clone();
+                }
+            }
+            if ui.view == view {
+                ui.status = if rows.is_some() {
+                    ""
+                } else {
+                    "Data unavailable"
+                };
+                ui.rows = rows.unwrap_or_default();
+                dirty = true;
+            } else if ui.view == View::Home && view == View::Store && rows.is_some() {
+                dirty = true;
+            }
         }
         if loading.as_ref().is_some_and(|w| w.is_finished())
-            && let Ok((list, catalog, posts, avatar)) = loading.take().unwrap().join()
+            && let Ok((list, catalog, posts, avatar, friends)) = loading.take().unwrap().join()
         {
             if ui.status == "Loading library…" {
                 ui.status = ""
@@ -460,6 +506,9 @@ fn run() -> Result<()> {
             ui.catalog = catalog;
             ui.posts = posts;
             ui.avatar = avatar;
+            if let Some(friends) = friends {
+                ui.home_friends = friends;
+            }
             ui.covers = crate::art::Cache::default();
             ui.games = list;
             ui.page = ui.page.min(ui.games.len().saturating_sub(1) / 4);
