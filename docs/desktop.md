@@ -83,6 +83,14 @@ apart from the dashboard's own dock in the panel snapshot: at 0.85 m and 0.34 m
 down they coincide. The separate bar is therefore only useful once it can be
 shown with the dashboard host stopped, which is still open.
 
+SteamVR's supported `dashboard.enableDashboard` switch was tried the same day:
+with it false, vrdashboard and its eight vrwebhelper processes do not run at
+all (~525 MB RSS freed), but `quest1.native.panel` disappears with them,
+because our UI is itself a dashboard overlay. The switch is back at its
+default. So the memory win requires making the panel and the bar normal
+overlays with a trigger of their own (a controller long-press read through
+OpenVR), not a settings change.
+
 ## 2026-12-12 — Touch bindings for local games
 
 SteamVR selected its stock Oculus binding even with the Quest input profile.
