@@ -90,6 +90,12 @@ UI. Both are normal overlays (`quest1.native.bar`, `quest1.native.quick`) that
 share the dashboard's texture. The dashboard stays enabled as the fallback
 until that trigger is checked worn.
 
+`Media` lists Steam's saved screenshots
+(`userdata/*/760/remote/<appid>/screenshots`) and opens one full size through the
+path-based art cache, with a Back to Media tile; with none saved it says so. A
+bar entry opens the quick panel, since the bar is too small for a menu or a
+page, and only the main panel's stick scrolling pages lists.
+
 SteamVR's supported `dashboard.enableDashboard` switch was tried the same day:
 with it false, vrdashboard and its eight vrwebhelper processes do not run at
 all (~525 MB RSS freed), but `quest1.native.panel` disappears with them,
