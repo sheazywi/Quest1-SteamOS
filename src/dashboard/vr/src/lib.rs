@@ -23,6 +23,7 @@ unsafe extern "C" {
     fn steam_requested() -> bool;
     fn game_running() -> bool;
     fn controller_batteries(left: *mut f32, right: *mut f32);
+    fn bar_submit(pixels: *const u8, w: u32, h: u32) -> bool;
     fn time(t: *mut i64) -> i64;
     fn localtime_r(t: *const i64, tm: *mut Tm) -> *mut Tm;
 }
@@ -155,6 +156,7 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
 fn run() -> Result<()> {
     let resident = std::env::var_os("Q1_HOME_SERVICE").is_some();
     let mut ui = Panel::default();
+    let mut bar = vec![0; (ui::BAR_W * ui::BAR_H * 4) as usize];
     let mut previous = None;
     let mut counter = 0;
     let mut renderer = gpu::Renderer::new()?;
@@ -173,6 +175,9 @@ fn run() -> Result<()> {
     let mut loading = refresh();
     ui.status = "Loading library…";
     renderer.draw(H, |p| ui.paint(p, true))?;
+    if ui.paint_bar(&mut bar) {
+        unsafe { bar_submit(bar.as_ptr(), ui::BAR_W, ui::BAR_H) };
+    }
     if !unsafe { show(W, H) } {
         return Err(ash::vk::Result::ERROR_INITIALIZATION_FAILED);
     }
@@ -266,19 +271,24 @@ fn run() -> Result<()> {
             if !active {
                 continue;
             }
-            let hit = ui.hit(x, y);
+            // 1/2/3 are the main panel, 4/5/6 the bar overlay.
+            let hit = match event {
+                4 | 5 => ui.hit_bar(x, y),
+                1 | 2 => ui.hit(x, y),
+                _ => None,
+            };
             let hover = hit.map(|v| v.0);
             if hover != ui.hover {
                 ui.hover = hover;
                 dirty = true
             }
-            if event == 3 {
+            if matches!(event, 3 | 6) {
                 let delta = if x != 0. { x } else { y };
                 activate(&mut ui, Command::Turn(delta < 0.));
                 dirty = true;
                 break;
             }
-            if event == 2
+            if matches!(event, 2 | 5)
                 && let Some((_, cmd)) = hit
             {
                 if worker.is_some() {
@@ -428,6 +438,9 @@ fn run() -> Result<()> {
         if active && (dirty || header) {
             let full = dirty || ui.warning || ui.view != View::Controls;
             renderer.draw(if full { H } else { ui::HEADER }, |p| ui.paint(p, full))?;
+            if full && ui.paint_bar(&mut bar) {
+                unsafe { bar_submit(bar.as_ptr(), ui::BAR_W, ui::BAR_H) };
+            }
             dirty = false;
             header = false
         }

@@ -148,6 +148,7 @@ pub struct Panel {
     pub confirm: Option<Action>,
     pub hover: Option<Rect>,
     pub targets: Vec<(Rect, Command)>,
+    pub bar_targets: Vec<(Rect, Command)>,
     pub menu: bool,
     pub library_tab: usize,
     pub bar_only: bool,
@@ -164,9 +165,12 @@ impl Panel {
     }
     // The bar surface is the dock's area of the panel: translate its coordinates back.
     // The dock's bottom edge is 8 px above the panel's (608 - 600).
-    #[allow(dead_code)] // used once the bar is its own overlay
     pub fn hit_bar(&self, x: f32, y: f32) -> Option<(Rect, Command)> {
-        self.find(x + 112., y + (H - 600) as f32)
+        let (x, y) = (x + 112., y + (H - 600) as f32);
+        self.bar_targets
+            .iter()
+            .copied()
+            .find(|(r, _)| r.contains(x, H as f32 - 1. - y))
     }
     pub fn paint(&mut self, pixels: &mut [u8], full: bool) -> bool {
         if pixels.len() != super::memory::BYTES {
@@ -210,13 +214,15 @@ impl Panel {
     }
     // Draws only the bottom dock into its own BAR_W x BAR_H surface, for the bar
     // overlay that can outlive the dashboard. Hit testing for it is hit_bar.
-    #[allow(dead_code)] // used once the bar is its own overlay
     pub fn paint_bar(&mut self, pixels: &mut [u8]) -> bool {
         if pixels.len() != (BAR_W * BAR_H * 4) as usize {
             return false;
         }
+        // The dock's targets go to their own list: both surfaces can be painted in
+        // one frame and each keeps its hit testing.
+        std::mem::swap(&mut self.targets, &mut self.bar_targets);
         self.targets.clear();
-        unsafe {
+        let ok = unsafe {
             let s = cairo_image_surface_create_for_data(
                 pixels.as_mut_ptr(),
                 0,
@@ -233,7 +239,9 @@ impl Panel {
             cairo_destroy(p.0);
             cairo_surface_destroy(s);
             ok
-        }
+        };
+        std::mem::swap(&mut self.targets, &mut self.bar_targets);
+        ok
     }
     fn controls_header(&mut self, p: &Pen, interactive: bool) {
         self.rail(p, interactive);
@@ -378,8 +386,13 @@ fn bar_surface() {
     let mut ui = Panel::default();
     ui.clock = "9:25 AM".into();
     ui.ctrl_bat = [Some(50), None];
+    // Both surfaces are painted in one frame: the main panel keeps its targets.
+    let mut panel = vec![0; super::memory::BYTES];
+    assert!(ui.paint(&mut panel, true));
+    let main = ui.targets.len();
     let mut pixels = vec![0; (BAR_W * BAR_H * 4) as usize];
     assert!(ui.paint_bar(&mut pixels));
+    assert_eq!(ui.targets.len(), main);
     assert!(pixels.chunks_exact(4).any(|px| px[3] != 0));
     // Quest Home is (466, 545)-(524, 599) in the panel, so (354, 1)-(412, 55) here.
     assert_eq!(
@@ -387,6 +400,10 @@ fn bar_surface() {
         Some(Command::Go(View::Home))
     );
     // Only the dock is drawn: no rail entries on the bar surface.
-    assert!(!ui.targets.iter().any(|t| t.1 == Command::Go(View::Library)));
+    assert!(
+        !ui.bar_targets
+            .iter()
+            .any(|t| t.1 == Command::Go(View::Library))
+    );
     assert!(!ui.paint_bar(&mut []));
 }

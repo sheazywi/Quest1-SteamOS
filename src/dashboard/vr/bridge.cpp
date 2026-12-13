@@ -4,7 +4,8 @@
 #include <chrono>
 #include <cstdlib>
 using namespace vr;
-static VROverlayHandle_t panel, icon;
+static VROverlayHandle_t panel, icon, barPanel;
+static bool barReady, barShown;
 static constexpr auto key = "quest1.native.panel";
 static constexpr auto steam = "valve.steam.gamepadui.main";
 // Steam's dashboard is several overlays, not one: the main panel, its bottom bar and a
@@ -113,6 +114,38 @@ extern "C" bool show(uint32_t w, uint32_t h)
     return true;
 }
 
+// The bar is a normal overlay of its own (not a dashboard overlay), so it does not
+// depend on Steam's dashboard UI. It is head-locked under the view, the placement
+// q1perfhud uses for its HUD. It is only shown while our dashboard is the active
+// one; the dashboard's own dock stays as the fallback until input is checked worn.
+static bool init_bar()
+{
+    if (barPanel) return true;
+    auto ov = VROverlay();
+    if (ov->CreateOverlay("quest1.native.bar", "Quest Bar", &barPanel) != VROverlayError_None)
+        return false;
+    HmdMatrix34_t m = {{{1, 0, 0, 0}, {0, 1, 0, -0.34f}, {0, 0, 1, -0.85f}}};
+    ov->SetOverlayTransformTrackedDeviceRelative(barPanel, k_unTrackedDeviceIndex_Hmd, &m);
+    ov->SetOverlayWidthInMeters(barPanel, 1.1f);
+    ov->SetOverlayInputMethod(barPanel, VROverlayInputMethod_Mouse);
+    ov->SetOverlayCurvature(barPanel, 0.18f);
+    ov->SetOverlayFlag(barPanel, VROverlayFlags_EnableClickStabilization, true);
+    return true;
+}
+
+extern "C" bool bar_submit(const uint8_t *pixels, uint32_t w, uint32_t h)
+{
+    if (!pixels || !w || !h || !init_bar()) return false;
+    auto ov = VROverlay();
+    if (!barReady) {
+        HmdVector2_t scale = {(float)w, (float)h};
+        ov->SetOverlayMouseScale(barPanel, &scale);
+    }
+    if (ov->SetOverlayRaw(barPanel, (void *)pixels, w, h, 4) != VROverlayError_None) return false;
+    barReady = true;
+    return true;
+}
+
 extern "C" void controller_batteries(float *left, float *right)
 {
     auto sys = VRSystem();
@@ -137,6 +170,14 @@ extern "C" bool visible()
     if (!open || (mine && (entered || now >= grantUntil))) allowed = false;
     if (!open) selected = false;
     if (mine) selected = true;
+    bool wantBar = open && mine && barReady;
+    if (wantBar != barShown) {
+        barShown = wantBar;
+        if (wantBar)
+            ov->ShowOverlay(barPanel);
+        else
+            ov->HideOverlay(barPanel);
+    }
     if (open && now >= nextBar) {
         set_bar(ov, allowed && !mine);
         nextBar = now + std::chrono::milliseconds(500);
@@ -202,6 +243,21 @@ extern "C" int next_event(float *x, float *y)
             VRSystem()->AcknowledgeQuit_Exiting();
             return -1;
         }
+    while (barShown && VROverlay()->PollNextOverlayEvent(barPanel, &ev, sizeof(ev))) {
+        if (ev.eventType == VREvent_Quit || ev.eventType == VREvent_OverlayClosed)
+            return -1;
+        if (ev.eventType == VREvent_MouseMove || (ev.eventType == VREvent_MouseButtonDown &&
+            ev.data.mouse.button == VRMouseButton_Left)) {
+            *x = ev.data.mouse.x;
+            *y = ev.data.mouse.y;
+            return ev.eventType == VREvent_MouseMove ? 4 : 5;
+        }
+        if (ev.eventType == VREvent_ScrollDiscrete || ev.eventType == VREvent_ScrollSmooth) {
+            *x = ev.data.scroll.xdelta;
+            *y = ev.data.scroll.ydelta;
+            return 6;
+        }
+    }
     while (VROverlay()->PollNextOverlayEvent(panel, &ev, sizeof(ev))) {
         if (ev.eventType == VREvent_Quit || ev.eventType == VREvent_OverlayClosed)
             return -1;
