@@ -341,17 +341,42 @@ impl Panel {
         if interactive {
             self.targets.push((avatar_r, Go(View::Friends)));
         }
-        p.block(
-            avatar_r,
+        let avatar_drawn = self.avatar.clone().is_some_and(|path| {
+            let key = (crate::art::path_id(&path), 38, 38);
+            let Some(bytes) = self.covers.file(key, &path) else {
+                return false;
+            };
+            unsafe {
+                let s = cairo_image_surface_create_for_data(bytes.as_mut_ptr(), 0, 38, 38, 38 * 4);
+                cairo_set_source_surface(p.0, s, 14., 60.);
+                cairo_rectangle(p.0, 14., 60., 38., 38.);
+                cairo_fill(p.0);
+                cairo_surface_destroy(s);
+            }
             if self.hover == Some(avatar_r) {
-                0x3b6ea5
-            } else {
-                0x294666
-            },
-        );
-        p.color(0xaad2ff);
-        p.circle(33, 73, 6);
-        p.block(Rect(24, 82, 18, 12), 0xaad2ff);
+                p.color(MINT);
+                unsafe {
+                    cairo_new_path(p.0);
+                    cairo_set_line_width(p.0, 2.);
+                    cairo_rectangle(p.0, 15., 61., 36., 36.);
+                    cairo_stroke(p.0);
+                }
+            }
+            true
+        });
+        if !avatar_drawn {
+            p.block(
+                avatar_r,
+                if self.hover == Some(avatar_r) {
+                    0x3b6ea5
+                } else {
+                    0x294666
+                },
+            );
+            p.color(0xaad2ff);
+            p.circle(33, 73, 6);
+            p.block(Rect(24, 82, 18, 12), 0xaad2ff);
+        }
 
         let active_rail = match self.view {
             View::Home => 0,
@@ -858,4 +883,36 @@ fn news_cards_are_unique() {
     let top = top_posts(&list);
     assert_eq!(top.len(), 4);
     assert_eq!(top.iter().map(|p| p.gid).collect::<Vec<_>>(), [1, 2, 3, 4]);
+}
+
+#[test]
+fn rail_avatar_paints_image() {
+    let dir = std::env::temp_dir().join(format!("q1-rail-avatar-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("av.bmp");
+    // 1x1 24-bit BMP filled with solid green (B=0, G=255, R=0), padded to 4 bytes.
+    let mut b = b"BM".to_vec();
+    b.extend_from_slice(&58u32.to_le_bytes());
+    b.extend_from_slice(&[0; 4]);
+    b.extend_from_slice(&54u32.to_le_bytes());
+    b.extend_from_slice(&40u32.to_le_bytes());
+    b.extend_from_slice(&1i32.to_le_bytes());
+    b.extend_from_slice(&1i32.to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes());
+    b.extend_from_slice(&24u16.to_le_bytes());
+    b.extend_from_slice(&0u32.to_le_bytes());
+    b.extend_from_slice(&4u32.to_le_bytes());
+    b.extend_from_slice(&[0; 16]);
+    b.extend_from_slice(&[0, 255, 0, 0]);
+    std::fs::write(&path, &b).unwrap();
+
+    let mut ui = Panel::default();
+    ui.avatar = Some(path);
+    let mut px = vec![0u8; crate::memory::BYTES];
+    assert!(ui.paint(&mut px, true));
+    // Center of avatar_r (14..52, 60..98) is (33, 79), BGRA in Cairo ARGB32.
+    let off = (79 * W as usize + 33) * 4;
+    assert_eq!((px[off], px[off + 1], px[off + 2]), (0, 255, 0));
+    let _ = std::fs::remove_dir_all(&dir);
 }

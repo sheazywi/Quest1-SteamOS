@@ -135,6 +135,7 @@ pub struct Panel {
     pub posts: Vec<crate::news::Post>,
     pub view: View,
     pub catalog: Vec<crate::library::Game>,
+    pub avatar: Option<std::path::PathBuf>,
     pub covers: crate::art::Cache,
     pub offset: usize,
     pub query: String,

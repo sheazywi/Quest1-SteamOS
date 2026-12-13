@@ -299,6 +299,59 @@ pub fn cover(root: &Path, id: u32, wide: bool) -> Option<std::path::PathBuf> {
     }
     None
 }
+pub fn avatar_in(root: &Path) -> Option<std::path::PathBuf> {
+    const STEAM_ID64_BASE: u64 = 76561197960265728;
+    let cache = root.join("config/avatarcache");
+    let mut users: Vec<(std::time::SystemTime, u64)> = fs::read_dir(root.join("userdata"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|d| {
+            let id = d.file_name().to_string_lossy().parse::<u64>().ok()?;
+            let mtime = d
+                .path()
+                .join("config/localconfig.vdf")
+                .metadata()
+                .and_then(|m| m.modified())
+                .unwrap_or(std::time::UNIX_EPOCH);
+            Some((mtime, id))
+        })
+        .collect();
+    users.sort_by_key(|&(mtime, id)| (std::cmp::Reverse(mtime), id));
+    for (_, id32) in users {
+        let id64 = STEAM_ID64_BASE.saturating_add(id32);
+        for ext in ["png", "jpg"] {
+            let path = cache.join(format!("{id64}.{ext}"));
+            if path.is_file() {
+                return Some(path);
+            }
+        }
+    }
+    let mut fallback: Vec<(std::time::SystemTime, std::path::PathBuf)> = fs::read_dir(&cache)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|f| {
+            let path = f.path();
+            let ext = path.extension()?.to_str()?;
+            if !matches!(ext, "png" | "jpg") || !f.file_type().ok()?.is_file() {
+                return None;
+            }
+            let mtime = f
+                .metadata()
+                .and_then(|m| m.modified())
+                .unwrap_or(std::time::UNIX_EPOCH);
+            Some((mtime, path))
+        })
+        .collect();
+    fallback.sort_by_key(|(mtime, path)| (std::cmp::Reverse(*mtime), path.clone()));
+    fallback.into_iter().next().map(|(_, p)| p)
+}
+
+pub fn avatar() -> Option<std::path::PathBuf> {
+    avatar_in(&root())
+}
+
 #[test]
 fn recent() {
     let h = history(
@@ -319,4 +372,20 @@ fn cache() {
     for i in 0..b.len() {
         assert!(name(&b[..i], &keys).is_none())
     }
+}
+#[test]
+fn avatar_lookup() {
+    let dir = std::env::temp_dir().join(format!("q1-avatar-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("userdata/42/config")).unwrap();
+    fs::create_dir_all(dir.join("config/avatarcache")).unwrap();
+    let other = dir.join("config/avatarcache/1.png");
+    fs::write(&other, b"x").unwrap();
+    // Fallback picks any cached avatar when the user's own file is absent.
+    assert_eq!(avatar_in(&dir).as_deref(), Some(other.as_path()));
+    let mine = dir.join(format!("config/avatarcache/{}.png", 76561197960265728u64 + 42));
+    fs::write(&mine, b"y").unwrap();
+    // Userdata-matched SteamID64 wins over unrelated cached avatars.
+    assert_eq!(avatar_in(&dir).as_deref(), Some(mine.as_path()));
+    let _ = fs::remove_dir_all(&dir);
 }

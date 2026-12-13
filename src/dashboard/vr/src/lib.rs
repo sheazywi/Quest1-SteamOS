@@ -174,7 +174,7 @@ fn run() -> Result<()> {
             .spawn(|| {
                 let list = device::games();
                 let catalog = library::load(&list);
-                (list, catalog, news::load())
+                (list, catalog, news::load(), library::avatar())
             })
             .ok()
     };
@@ -450,7 +450,7 @@ fn run() -> Result<()> {
             dirty = true;
         }
         if loading.as_ref().is_some_and(|w| w.is_finished())
-            && let Ok((list, catalog, posts)) = loading.take().unwrap().join()
+            && let Ok((list, catalog, posts, avatar)) = loading.take().unwrap().join()
         {
             if ui.status == "Loading library…" {
                 ui.status = ""
@@ -458,6 +458,7 @@ fn run() -> Result<()> {
             dirty = true;
             ui.catalog = catalog;
             ui.posts = posts;
+            ui.avatar = avatar;
             ui.covers = crate::art::Cache::default();
             ui.games = list;
             ui.page = ui.page.min(ui.games.len().saturating_sub(1) / 4);

@@ -85,8 +85,7 @@ impl Cache {
     pub fn get(&mut self, key: Key) -> Option<&mut [u8]> {
         self.fetch(key, None)
     }
-    // An image from any file: the viewer's screenshots are not in Steam's cover cache.
-    #[allow(dead_code)] // used by the screenshot viewer
+    // An image from any file: screenshots and the rail avatar are not in Steam's cover cache.
     pub fn file(&mut self, key: Key, path: &std::path::Path) -> Option<&mut [u8]> {
         self.fetch(key, Some(path.to_path_buf()))
     }
