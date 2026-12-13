@@ -76,6 +76,13 @@ while Steam's bar probes as hidden (visible=0, alpha=0) and
 `quest1.native.bar` is visible next to the active Rust dashboard. Not checked:
 worn input.
 
+The unworn bench (2026-12-13: `QUEST1_IGNORE_PROX`, brightness 2, Monado and
+the frame stack restarted through the lock, then everything undone) confirmed
+the bar overlay shows next to the dashboard, but its dock could not be told
+apart from the dashboard's own dock in the panel snapshot: at 0.85 m and 0.34 m
+down they coincide. The separate bar is therefore only useful once it can be
+shown with the dashboard host stopped, which is still open.
+
 ## 2026-12-12 — Touch bindings for local games
 
 SteamVR selected its stock Oculus binding even with the Quest input profile.
