@@ -9,6 +9,14 @@ Theater Mode lets you stream PC games ("Play on PC") or your full PC Desktop to 
 2. Select **▶ PC Desktop**.
 3. Your PC connects and the **3D Luxury Cinema** opens automatically with your desktop mounted on the front screen.
 
+### Play SteamVR on PC (Steam Link VR) — instead of Theater
+Theater Mode (below) is for the flat Remote Play picture. If you want to play VR
+games with SteamVR running **on your PC**, use **▶ SteamVR on PC** in the same
+Remote PC & Theater tab. Steam then spawns `run_vrlink.sh` and your PC renders
+the VR scene (Steam Link VR) — there is no cinema screen, and the panel's
+Disconnect there stops Steam Link VR cleanly. Make sure SteamVR is installed
+and running on the PC first, with `driver_vrlink` enabled.
+
 ### Stream a PC game ("Play on PC")
 1. Open **Library** or **PC Games** and choose any PC-hosted title.
 2. Select **Play on PC**.
@@ -34,7 +42,7 @@ Theater Mode lets you stream PC games ("Play on PC") or your full PC Desktop to 
 | Stream overlay wrapper | [quest1_streamovr.c](../src/v4l2shim/quest1_streamovr.c) | `/usr/local/lib/libquest1_streamovr.so` (symlinked at `/usr/local/lib/quest1-streamclient/libopenvr_api.so`) | Redirects `streaming_client`'s `FnTable:IVROverlay_026[67]` (`CreateDashboardOverlay`) to `CreateOverlay` so video renders with `vrdashboard` stopped, resolves `VROverlayError_KeyInUse (17)` automatically, and writes the active overlay key to `/tmp/q1-stream-overlay-key`. |
 | 3D Luxury Cinema | [q1-cinema.cpp](../src/cinema/q1-cinema.cpp), [cinema.vert](../src/cinema/cinema.vert), [cinema.frag](../src/cinema/cinema.frag) | `/usr/local/bin/q1-cinema` + `/usr/local/share/q1-cinema/*.spv` | Native 72 fps Vulkan + OpenVR `VRApplication_Scene` renderer (5,028 triangles, dynamic Vulkan loading via `VK_NO_PROTOTYPES` for `quest1_vkshim`). Anchors to the HMD on launch and on `SIGUSR1`, and publishes the front screen world pose to `/tmp/q1-cinema-screen.pose`. |
 | Dashboard & Theater controller | [bridge.cpp](../src/dashboard/vr/bridge.cpp), [pages.rs](../src/dashboard/vr/src/ui/home/pages.rs) | `/usr/local/lib/q1-panel` (`quest1-home.service`) | Watches `/tmp/q1-stream-overlay-key`, starts/stops/recenters `q1-cinema`, mounts the stream overlay onto `/tmp/q1-cinema-screen.pose`, and renders the **Remote PC & Theater** controls. |
-| Steam CLI bridge | `q1-ui` | `/usr/local/bin/q1-ui` | Runs `q1-ui desktop` (PC Desktop stream) and `q1-ui stop-stream` (clean disconnect + PID termination of `streaming_client`). |
+| Steam CLI bridge | `q1-ui` | `/usr/local/bin/q1-ui` | Runs `q1-ui desktop` (PC Desktop stream), `q1-ui stop-stream` (clean disconnect + PID termination of `streaming_client`), `q1-ui vr-stream` (Steam Link VR on the PC via app 250820; Steam spawns vrlink) and `q1-ui stop-vr-stream` (SIGTERM to the `vrlinkrunthread` PID, verified exit). |
 
 ## 3. Rebuilding & Deploying
 

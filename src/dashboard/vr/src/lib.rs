@@ -224,6 +224,8 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
             | Action::Stream(_)
             | Action::Desktop
             | Action::StopStream
+            | Action::VrStream
+            | Action::StopVrStream
             | Action::Hands(_)
             | Action::Volume(_)
             | Action::Mute
@@ -250,6 +252,14 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
                 Action::StopStream => {
                     ui.active_stream_name.clear();
                     ui.status = "Disconnecting PC…";
+                }
+                Action::VrStream => {
+                    ui.active_stream_name = "SteamVR on PC".into();
+                    ui.status = "Starting Steam Link VR on PC…";
+                }
+                Action::StopVrStream => {
+                    ui.active_stream_name.clear();
+                    ui.status = "Stopping Steam Link VR…";
                 }
                 _ => ui.status = "Requesting…",
             }

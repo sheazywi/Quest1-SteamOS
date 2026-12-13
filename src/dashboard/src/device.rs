@@ -205,6 +205,8 @@ pub enum Action {
     Stream(u32),
     Desktop,
     StopStream,
+    VrStream,
+    StopVrStream,
     Start(u32),
     Volume(bool),
     Mute,
@@ -311,6 +313,8 @@ pub fn perform(action: Action) -> bool {
         Stream(id) => command("/usr/local/bin/q1-ui", &["stream", &id.to_string()]),
         Desktop => command("/usr/local/bin/q1-ui", &["desktop"]),
         StopStream => command("/usr/local/bin/q1-ui", &["stop-stream"]),
+        VrStream => command("/usr/local/bin/q1-ui", &["vr-stream"]),
+        StopVrStream => command("/usr/local/bin/q1-ui", &["stop-vr-stream"]),
         Volume(up) => command(
             "wpctl",
             &[

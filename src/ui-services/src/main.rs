@@ -187,6 +187,8 @@ fn main() -> Result<()> {
         Some("stream") => stream::start(std::env::args().nth(2).ok_or("missing game")?.parse()?),
         Some("desktop") => stream::desktop(),
         Some("stop-stream") => stream::stop(),
-        _ => Err("expected patch, menu, catalog, stream, desktop or stop-stream".into()),
+        Some("vr-stream") => stream::vr_start(),
+        Some("stop-vr-stream") => stream::vr_stop(),
+        _ => Err("expected patch, menu, catalog, stream, desktop, stop-stream, vr-stream or stop-vr-stream".into()),
     }
 }

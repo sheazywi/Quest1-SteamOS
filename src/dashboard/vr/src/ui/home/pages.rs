@@ -755,6 +755,15 @@ impl Panel {
                 self.tile(p, Rect(590, 116, 148, 40), "▶  Theater", TheaterFocus, true);
                 self.tile(p, Rect(746, 116, 118, 40), "Recenter", TheaterRecenter, false);
                 self.tile(p, Rect(872, 116, 118, 40), "Disconnect", Run(Action::StopStream), false);
+                if active_name == "SteamVR on PC" {
+                    self.tile(
+                        p,
+                        Rect(590, 162, 400, 34),
+                        "Steam Link VR (PC SteamVR) — no Theater screen; press to stop",
+                        Run(Action::StopVrStream),
+                        false,
+                    );
+                }
             } else {
                 p.block(Rect(76, 98, 4, 118), 0x1a9fff);
                 p.text(100, 126, 12, 0x1a9fff, "REMOTE PC & THEATER");
@@ -773,7 +782,15 @@ impl Panel {
                     "Connect directly to your PC desktop without launching a game, or pick a PC title below.",
                 );
                 self.tile(p, Rect(610, 122, 198, 46), "▶  PC Desktop", Run(Action::Desktop), true);
-                self.tile(p, Rect(816, 122, 174, 46), "PC Games", Go(Pc), false);
+                self.tile(p, Rect(816, 122, 174, 46), "▶  SteamVR on PC", Run(Action::VrStream), false);
+                self.tile(p, Rect(610, 172, 198, 34), "PC Games", Go(Pc), false);
+                p.text(
+                    816,
+                    178,
+                    12,
+                    SUB,
+                    "SteamVR on PC = full VR on your PC (Steam Link VR), not this Theater screen.",
+                );
             }
 
             // Middle row: Left = Theater Screen Adjustments, Right = Multi-Screen Presets

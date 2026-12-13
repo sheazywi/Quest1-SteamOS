@@ -124,7 +124,35 @@ pub fn stop() -> Result<()> {
     return true;
     "#;
     let _ = call(body);
-    // Also terminate streaming_client directly by PID if Steam's JS call left it running.
+    kill_by_comm(&["streaming_client"]);
+    Ok(())
+}
+
+/// PID of the first process whose /proc/<pid>/comm is exactly `comm`.
+fn pid_by_comm(comm: &str) -> Option<String> {
+    let entries = std::fs::read_dir("/proc").ok()?;
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(pid) = name.to_str() else { continue };
+        if !pid.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        let c = std::fs::read_to_string(entry.path().join("comm")).unwrap_or_default();
+        if c.trim() == comm {
+            return Some(pid.to_owned());
+        }
+    }
+    None
+}
+
+fn term_pid(pid: &str) {
+    let _ = std::process::Command::new("/usr/bin/kill")
+        .args(["-TERM", pid])
+        .status();
+}
+
+/// SIGTERM every process whose comm is in `comms` (exact match, by PID).
+fn kill_by_comm(comms: &[&str]) {
     if let Ok(entries) = std::fs::read_dir("/proc") {
         for entry in entries.flatten() {
             let name = entry.file_name();
@@ -133,14 +161,61 @@ pub fn stop() -> Result<()> {
                 continue;
             }
             let comm = std::fs::read_to_string(entry.path().join("comm")).unwrap_or_default();
-            if comm.trim() == "streaming_client" {
-                let _ = std::process::Command::new("/usr/bin/kill")
-                    .args(["-TERM", pid])
-                    .status();
+            if comms.contains(&comm.trim()) {
+                term_pid(pid);
             }
         }
     }
-    Ok(())
+}
+
+/// Steam Link VR = SteamVR on the PC (app 250820). Starting uses the same
+/// StreamGame call as a PC game, but Steam then spawns run_vrlink.sh instead
+/// of streaming_client, and the session is a full VR scene (vrlink), not the
+/// flat Theater overlay. Stopping such a session has no SteamClient call:
+/// SIGTERM to the vrlink process (comm vrlinkrunthread) ends it cleanly.
+pub fn vr_start() -> Result<()> {
+    // Already running? Then this is a no-op success.
+    if pid_by_comm("vrlinkrunthread").is_some() {
+        return Ok(());
+    }
+    // SteamVR (250820) is not a regular game app_type in the catalog sense, so
+    // reuse the generic request path but accept the VR app overview: pick the
+    // host SteamVR is installed on and StreamGame it.
+    let body = r#"
+    const pc = pickHost();
+    if (!pc) return false;
+    if (pc.streaming_to_local_client) return true;
+    const r = await SteamClient.Apps.StreamGame(250820, pc.clientid, -1);
+    return r !== false;
+    "#;
+    if call(body)? != true {
+        return Err("SteamVR on PC unavailable".into());
+    }
+    // Wait (bounded) for vrlink to appear, like vrstream.sh does.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while std::time::Instant::now() < deadline {
+        if pid_by_comm("vrlinkrunthread").is_some() {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    Err("Steam Link VR did not start (no vrlink process)".into())
+}
+
+pub fn vr_stop() -> Result<()> {
+    // No SteamClient call ends a client-side VR session (StopStreamingSession
+    // is the host's API and throws without a session id). SIGTERM to the
+    // vrlinkrunthread PID is the documented clean stop: gone in ~1 s, Steam
+    // and SteamVR stay up, and a new session can start immediately.
+    kill_by_comm(&["vrlinkrunthread", "vrlink"]);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while std::time::Instant::now() < deadline {
+        if pid_by_comm("vrlinkrunthread").is_none() && pid_by_comm("vrlink").is_none() {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    Err("Steam Link VR did not stop".into())
 }
 
 #[test]
