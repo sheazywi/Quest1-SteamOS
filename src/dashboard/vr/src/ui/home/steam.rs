@@ -788,12 +788,21 @@ impl Panel {
             return;
         }
         self.rail(p, true);
-        self.offset = self
-            .offset
-            .min(self.catalog.len().saturating_sub(1) / 5 * 5);
+        let clip = Rect(92, 74, 924, 184);
+        let content_w = if self.catalog.is_empty() {
+            0
+        } else {
+            376 + self.catalog.len().saturating_sub(1) as i32 * 126
+        };
+        let scroll = self.set_scroll_max((content_w - clip.2).max(0) as f32);
 
-        let first = self.catalog.get(self.offset).cloned();
-        if let Some(g) = &first {
+        if !self.catalog.is_empty() {
+            let featured_idx = if self.scroll < 200.0 {
+                0
+            } else {
+                (1 + ((self.scroll - 200.0) / 126.0) as usize).min(self.catalog.len() - 1)
+            };
+            let g = self.catalog[featured_idx].clone();
             for i in 0..95 {
                 let a = 1. - i as f64 / 95.;
                 unsafe {
@@ -802,11 +811,24 @@ impl Panel {
                     cairo_fill(p.0)
                 }
             }
-            self.cover(p, Rect(92, 78, 376, 176), g, true);
-            if g.vr {
-                p.block(Rect(426, 224, 34, 22), 0x0e1218);
-                p.text(433, 240, 12, LIGHT, "VR");
-            }
+            let catalog = self.catalog.clone();
+            self.with_clip(p, clip, |this| {
+                for (i, game) in catalog.iter().enumerate() {
+                    let (x, w) = if i == 0 {
+                        (92 - scroll, 376)
+                    } else {
+                        (478 + (i as i32 - 1) * 126 - scroll, 116)
+                    };
+                    if x + w < clip.0 || x > clip.0 + clip.2 {
+                        continue;
+                    }
+                    this.cover(p, Rect(x, 78, w, 176), game, true);
+                    if i == 0 && game.vr {
+                        p.block(Rect(x + 334, 224, 34, 22), 0x0e1218);
+                        p.text(x + 341, 240, 12, LIGHT, "VR");
+                    }
+                }
+            });
             p.label(Rect(92, 256, 620, 24), 17, LIGHT, &g.title);
             let sub_text = if g.pc {
                 format!("INSTALLED ON PC  •  {:.1} HRS", g.recent as f64 / 60.)
@@ -827,21 +849,7 @@ impl Panel {
             if g.pc {
                 self.play_pc(p, Rect(842, 266, 158, 36), g.id);
             }
-            unsafe {
-                cairo_rectangle(p.0, 476., 76., 540., 182.);
-                cairo_clip(p.0);
-            }
-            for i in 1..6 {
-                if let Some(game) = self.catalog.get(self.offset + i).cloned() {
-                    self.cover(
-                        p,
-                        Rect(478 + (i as i32 - 1) * 126, 78, 116, 176),
-                        &game,
-                        true,
-                    );
-                }
-            }
-            unsafe { cairo_reset_clip(p.0) }
+            p.scrollbar_h(Rect(92, 304, 924, 3), self.scroll, self.scroll_max);
         } else {
             self.tile(
                 p,
@@ -858,9 +866,9 @@ impl Panel {
         {
             let r = Rect(x, 46, 40, 26);
             let available = if i == 0 {
-                self.offset > 0
+                self.scroll > 1.0
             } else {
-                self.offset + 5 < self.catalog.len()
+                self.scroll + 1.0 < self.scroll_max
             };
             if available {
                 self.targets.push((r, cmd));

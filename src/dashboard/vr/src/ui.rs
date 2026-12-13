@@ -22,6 +22,8 @@ unsafe extern "C" {
     fn cairo_status(c: C) -> i32;
     fn cairo_set_source_rgb(c: C, r: f64, g: f64, b: f64);
     fn cairo_rectangle(c: C, x: f64, y: f64, w: f64, h: f64);
+    fn cairo_save(c: C);
+    fn cairo_restore(c: C);
     fn cairo_clip(c: C);
     fn cairo_arc(c: C, x: f64, y: f64, r: f64, a: f64, b: f64);
     fn cairo_fill(c: C);
@@ -57,9 +59,59 @@ impl Rect {
         let Self(a, b, w, h) = self;
         (a as f32..(a + w) as f32).contains(&x) && (b as f32..(b + h) as f32).contains(&y)
     }
+    pub(super) fn intersect(self, other: Rect) -> Option<Rect> {
+        let x0 = self.0.max(other.0);
+        let y0 = self.1.max(other.1);
+        let x1 = (self.0 + self.2).min(other.0 + other.2);
+        let y1 = (self.1 + self.3).min(other.1 + other.3);
+        if x1 > x0 && y1 > y0 {
+            Some(Rect(x0, y0, x1 - x0, y1 - y0))
+        } else {
+            None
+        }
+    }
 }
 struct Pen(C);
 impl Pen {
+    pub(super) fn clip(&self, r: Rect, f: impl FnOnce()) {
+        unsafe {
+            cairo_save(self.0);
+            cairo_rectangle(self.0, r.0 as f64, r.1 as f64, r.2 as f64, r.3 as f64);
+            cairo_clip(self.0);
+        }
+        f();
+        unsafe { cairo_restore(self.0) }
+    }
+    pub(super) fn scrollbar_v(&self, track: Rect, scroll: f32, max_scroll: f32) {
+        if max_scroll <= 1.0 {
+            return;
+        }
+        let total = track.3 as f32 + max_scroll;
+        let thumb_h = ((track.3 as f32 / total) * track.3 as f32).clamp(28.0, track.3 as f32);
+        let thumb_y = track.1 as f32 + (scroll / max_scroll) * (track.3 as f32 - thumb_h);
+        let rad = track.2 as f64 / 2.0;
+        self.round(track, 0x1a222d, rad);
+        self.round(
+            Rect(track.0, thumb_y.round() as i32, track.2, thumb_h.round() as i32),
+            0x4f6176,
+            rad,
+        );
+    }
+    pub(super) fn scrollbar_h(&self, track: Rect, scroll: f32, max_scroll: f32) {
+        if max_scroll <= 1.0 {
+            return;
+        }
+        let total = track.2 as f32 + max_scroll;
+        let thumb_w = ((track.2 as f32 / total) * track.2 as f32).clamp(40.0, track.2 as f32);
+        let thumb_x = track.0 as f32 + (scroll / max_scroll) * (track.2 as f32 - thumb_w);
+        let rad = track.3 as f64 / 2.0;
+        self.round(track, 0x1a222d, rad);
+        self.round(
+            Rect(thumb_x.round() as i32, track.1, thumb_w.round() as i32, track.3),
+            0x4f6176,
+            rad,
+        );
+    }
     fn color(&self, n: u32) {
         let v = |shift: u32| ((n >> shift) & 255) as f64 / 255.;
         unsafe { cairo_set_source_rgb(self.0, v(16), v(8), v(0)) }
@@ -115,8 +167,6 @@ pub enum Command {
     Turn(bool),
     Back,
     Run(Action),
-    Prev,
-    Next,
     Cancel,
     Close,
     Steam,
@@ -142,14 +192,16 @@ pub struct Panel {
     pub catalog: Vec<crate::library::Game>,
     pub avatar: Option<std::path::PathBuf>,
     pub covers: crate::art::Cache,
-    pub offset: usize,
+    pub scroll: f32,
+    pub scroll_target: f32,
+    pub scroll_max: f32,
+    pub clip_rect: Option<Rect>,
     pub query: String,
-    pub history: Vec<(View, usize)>,
+    pub history: Vec<(View, f32)>,
     pub stats: Stats,
     pub ctrl_bat: [Option<u8>; 2],
     pub clock: String,
     pub games: Vec<(u32, String)>,
-    pub page: usize,
     pub status: &'static str,
     pub confirm: Option<Action>,
     pub hover: Option<Rect>,
@@ -169,6 +221,85 @@ pub struct Panel {
     pub quick_back: bool,
 }
 impl Panel {
+    pub fn reset_scroll(&mut self) {
+        self.scroll = 0.0;
+        self.scroll_target = 0.0;
+        self.scroll_max = 0.0;
+    }
+    pub fn scroll_is_horizontal(&self) -> bool {
+        matches!(self.view, View::Home | View::Search)
+    }
+    pub(super) fn set_scroll_max(&mut self, max_scroll: f32) -> i32 {
+        self.scroll_max = max_scroll.max(0.0);
+        self.scroll_target = self.scroll_target.clamp(0.0, self.scroll_max);
+        self.scroll = self.scroll.clamp(0.0, self.scroll_max);
+        self.scroll.round() as i32
+    }
+    pub fn scroll_by(&mut self, x: f32, y: f32) {
+        let delta = if self.scroll_is_horizontal() {
+            if x.abs() >= y.abs() { x } else { -y }
+        } else if y != 0.0 {
+            -y
+        } else {
+            x
+        };
+        if delta == 0.0 {
+            return;
+        }
+        const PX_PER_UNIT: f32 = 260.0;
+        let next = (self.scroll_target + delta * PX_PER_UNIT).max(0.0);
+        self.scroll_target = if self.scroll_max > 0.0 {
+            next.min(self.scroll_max)
+        } else {
+            next
+        };
+    }
+    pub fn nudge_scroll(&mut self, forward: bool) {
+        let step = if self.scroll_is_horizontal() { 378.0 } else { 260.0 };
+        let next = (self.scroll_target + if forward { step } else { -step }).max(0.0);
+        self.scroll_target = if self.scroll_max > 0.0 {
+            next.min(self.scroll_max)
+        } else {
+            next
+        };
+    }
+    pub fn tick_scroll(&mut self) -> bool {
+        let diff = self.scroll_target - self.scroll;
+        if diff.abs() < 0.5 {
+            if diff != 0.0 {
+                self.scroll = self.scroll_target;
+                return true;
+            }
+            return false;
+        }
+        self.scroll += diff * 0.35;
+        true
+    }
+    pub(super) fn push_target(&mut self, r: Rect, cmd: Command) {
+        if let Some(clip) = self.clip_rect {
+            if let Some(vis) = r.intersect(clip) {
+                self.targets.push((vis, cmd));
+            }
+        } else {
+            self.targets.push((r, cmd));
+        }
+    }
+    pub(super) fn is_hovered(&self, r: Rect) -> bool {
+        match (self.hover, self.clip_rect) {
+            (Some(h), Some(clip)) => r.intersect(clip) == Some(h),
+            (Some(h), None) => h == r,
+            _ => false,
+        }
+    }
+    fn with_clip(&mut self, p: &Pen, clip: Rect, f: impl FnOnce(&mut Self)) {
+        let prev = self.clip_rect;
+        self.clip_rect = Some(match prev {
+            Some(outer) => outer.intersect(clip).unwrap_or(Rect(0, 0, 0, 0)),
+            None => clip,
+        });
+        p.clip(clip, || f(self));
+        self.clip_rect = prev;
+    }
     fn find(&self, x: f32, y: f32) -> Option<(Rect, Command)> {
         self.targets
             .iter()
@@ -280,8 +411,8 @@ impl Panel {
     }
     fn ctrl_button(&mut self, p: &Pen, r: Rect, title: &str, action: Command, on: bool) {
         let Rect(x, y, w, h) = r;
-        self.targets.push((r, action));
-        let focus = self.hover == Some(r);
+        self.push_target(r, action);
+        let focus = self.is_hovered(r);
         p.block(
             r,
             if focus {
@@ -295,18 +426,15 @@ impl Panel {
         if on {
             p.block(Rect(x, y, 4, h), MINT);
         }
-        unsafe {
-            cairo_rectangle(p.0, (x + 10) as f64, y as f64, (w - 18) as f64, h as f64);
-            cairo_clip(p.0)
-        }
-        p.text(
-            x + 14,
-            y + h / 2 + 6,
-            if title == "Performance" { 15 } else { 16 },
-            LIGHT,
-            title,
-        );
-        unsafe { cairo_reset_clip(p.0) }
+        p.clip(Rect(x + 10, y, w - 18, h), || {
+            p.text(
+                x + 14,
+                y + h / 2 + 6,
+                if title == "Performance" { 15 } else { 16 },
+                LIGHT,
+                title,
+            );
+        });
     }
     #[allow(clippy::too_many_arguments)]
     fn seg_row(
@@ -488,38 +616,31 @@ impl Panel {
             },
         );
         if self.games.is_empty() {
-            p.text(544, 198, 15, SUB, "No installed games found")
+            self.set_scroll_max(0.0);
+            p.text(544, 198, 15, SUB, "No installed games found");
+            return;
         }
-        let games: Vec<_> = self
-            .games
-            .iter()
-            .skip(self.page * 4)
-            .take(4)
-            .cloned()
-            .collect();
-        for (i, (id, name)) in games.iter().enumerate() {
-            self.ctrl_button(
-                p,
-                Rect(544, 162 + i as i32 * 66, 452, 56),
-                name,
-                Run(Start(*id)),
-                false,
-            )
-        }
-        if self.page > 0 {
-            self.ctrl_button(p, Rect(544, 438, 118, 42), "‹ Previous", Prev, false)
-        }
-        let pages = self.games.len().div_ceil(4);
-        if pages > 1 {
-            p.text(746, 464, 15, SUB, &format!("{} / {}", self.page + 1, pages))
-        }
-        if self.page + 1 < pages {
-            self.ctrl_button(p, Rect(878, 438, 118, 42), "Next ›", Next, false)
-        }
+        let clip = Rect(540, 158, 460, 362);
+        let content_h = self.games.len() as i32 * 66 - 10;
+        let scroll = self.set_scroll_max((content_h - clip.3).max(0) as f32);
+        let games = self.games.clone();
+        self.with_clip(p, clip, |this| {
+            for (i, (id, name)) in games.iter().enumerate() {
+                let y = 162 + i as i32 * 66 - scroll;
+                if y + 56 < clip.1 || y > clip.1 + clip.3 {
+                    continue;
+                }
+                this.ctrl_button(
+                    p,
+                    Rect(544, y, 452, 56),
+                    name,
+                    Run(Start(*id)),
+                    false,
+                )
+            }
+        });
+        p.scrollbar_v(Rect(1002, 162, 4, 354), self.scroll, self.scroll_max);
     }
-}
-unsafe extern "C" {
-    fn cairo_reset_clip(c: C);
 }
 #[test]
 fn render_and_hit() {

@@ -94,15 +94,15 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
         Command::MenuDismiss => ui.menu = false,
         Command::LibraryTab(tab) => {
             ui.library_tab = tab;
-            ui.offset = 0
+            ui.reset_scroll()
         }
         Command::LibraryVr(vr) => {
             ui.library_vr = vr % 3;
-            ui.offset = 0
+            ui.reset_scroll()
         }
         Command::LibrarySort => {
             ui.library_alpha = !ui.library_alpha;
-            ui.offset = 0
+            ui.reset_scroll()
         }
         Command::HomeTab(tab) => {
             ui.home_tab = tab % 3;
@@ -115,7 +115,7 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
         Command::FriendsFilter(f) => {
             ui.friends_filter = f % 3;
             ui.selected_friend = 0;
-            ui.offset = 0;
+            ui.reset_scroll();
             ui.hover = None
         }
         Command::Go(v) => {
@@ -124,9 +124,9 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
                 if ui.history.len() >= 16 {
                     ui.history.remove(0);
                 }
-                ui.history.push((ui.view, ui.offset));
+                ui.history.push((ui.view, ui.scroll_target));
                 ui.view = v;
-                ui.offset = 0;
+                ui.reset_scroll();
                 ui.hover = None;
             }
         }
@@ -136,28 +136,23 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
                 // Back on the quick panel leaves it for the Rust dashboard.
                 ui.quick_back = true;
             } else {
-                (ui.view, ui.offset) = ui.history.pop().unwrap_or_default();
+                let (view, scroll) = ui.history.pop().unwrap_or((View::default(), 0.0));
+                ui.view = view;
+                ui.scroll = scroll;
+                ui.scroll_target = scroll;
+                ui.scroll_max = 0.0;
             }
             ui.hover = None
         }
-        Command::Turn(right) => {
-            let step = ui.step();
-            ui.offset = if right {
-                ui.offset.saturating_add(step)
-            } else {
-                ui.offset.saturating_sub(step)
-            };
-        }
+        Command::Turn(right) => ui.nudge_scroll(right),
         Command::Key(c) => {
             if c == '<' {
                 ui.query.pop();
             } else if ui.query.len() < 32 {
                 ui.query.push(c)
             }
-            ui.offset = 0
+            ui.reset_scroll()
         }
-        Command::Prev => ui.page = ui.page.saturating_sub(1),
-        Command::Next => ui.page = (ui.page + 1).min(ui.games.len().saturating_sub(1) / 4),
         Command::Run(a @ (Action::Sleep | Action::Restart | Action::Shutdown))
             if confirm != Some(a) =>
         {
@@ -329,12 +324,11 @@ fn run() -> Result<()> {
             {
                 unsafe { quick_show() };
             }
-            // Only the main panel has a list to page: the bar is just the dock.
+            // Smoothly scroll the active list/grid; accumulate all deltas in the frame.
             if event == 3 {
-                let delta = if x != 0. { x } else { y };
-                activate(&mut ui, Command::Turn(delta < 0.));
+                ui.scroll_by(x, y);
                 dirty = true;
-                break;
+                continue;
             }
             if matches!(event, 2 | 5 | 8)
                 && let Some((_, cmd)) = hit
@@ -412,7 +406,7 @@ fn run() -> Result<()> {
                     unsafe { dashboard_action(false) };
                     ui.quick = false;
                     ui.view = View::Home;
-                    ui.offset = 0;
+                    ui.reset_scroll();
                 }
                 confirm_time = Instant::now();
                 dirty = true;
@@ -511,8 +505,11 @@ fn run() -> Result<()> {
             }
             ui.covers = crate::art::Cache::default();
             ui.games = list;
-            ui.page = ui.page.min(ui.games.len().saturating_sub(1) / 4);
             games = Instant::now()
+        }
+        let scrolling = ui.tick_scroll();
+        if scrolling {
+            dirty = true;
         }
         if active && (dirty || header) {
             let full = dirty || ui.warning || ui.view != View::Controls;
@@ -524,8 +521,15 @@ fn run() -> Result<()> {
             header = false
         }
         // Closed or panels off: 4 Hz is enough to notice the dashboard opening and
-        // cuts the resident wakeups from 12.5 to 4 a second.
-        thread::sleep(Duration::from_millis(if active { 20 } else { 250 }));
+        // cuts the resident wakeups from 12.5 to 4 a second. During smooth scrolling,
+        // pace at ~72 Hz (14 ms) to match the headset panels.
+        thread::sleep(Duration::from_millis(if scrolling {
+            14
+        } else if active {
+            20
+        } else {
+            250
+        }));
     }
 }
 #[unsafe(no_mangle)]
@@ -556,7 +560,7 @@ fn quick_back_returns_to_dashboard() {
 }
 
 #[test]
-fn scroll_pages() {
+fn smooth_scrolling() {
     let mut ui = Panel::default();
     for i in 0..30 {
         ui.catalog.push(crate::library::Game {
@@ -566,10 +570,15 @@ fn scroll_pages() {
         });
     }
     ui.view = View::Library;
-    activate(&mut ui, Command::Turn(true));
-    assert_eq!(ui.offset, 12);
-    activate(&mut ui, Command::Turn(false));
-    assert_eq!(ui.offset, 0);
+    let mut pixels = vec![0; memory::BYTES];
+    assert!(ui.paint(&mut pixels, true));
+    assert!(ui.scroll_max > 0.0);
+    ui.scroll_by(0.0, -0.5); // stick down -> scrolls down smoothly
+    assert!(ui.scroll_target > 0.0);
+    assert!(ui.tick_scroll());
+    assert!(ui.scroll > 0.0 && ui.scroll < ui.scroll_target);
+    ui.scroll_by(0.0, 10.0); // stick up past top -> clamps at 0
+    assert_eq!(ui.scroll_target, 0.0);
 }
 
 #[test]

@@ -28,13 +28,10 @@ pub enum View {
 }
 impl Pen {
     pub(super) fn label(&self, r: Rect, size: i32, n: u32, text: &str) {
-        let Rect(x, y, w, h) = r;
-        unsafe {
-            cairo_rectangle(self.0, x as f64, y as f64, w as f64, h as f64);
-            cairo_clip(self.0)
-        }
-        self.text(x, y + h / 2 + size / 3, size, n, text);
-        unsafe { cairo_reset_clip(self.0) }
+        let Rect(x, y, _, h) = r;
+        self.clip(r, || {
+            self.text(x, y + h / 2 + size / 3, size, n, text);
+        });
     }
 }
 impl Panel {
@@ -74,18 +71,9 @@ impl Panel {
             false,
         );
     }
-    pub fn step(&self) -> usize {
-        match self.view {
-            View::Library | View::Pc => 12,
-            View::Shots => 9,
-            View::Friends => 7,
-            View::Search | View::Home => 5,
-            _ => 6,
-        }
-    }
     fn tile(&mut self, p: &Pen, r: Rect, title: &str, cmd: Command, selected: bool) {
-        self.targets.push((r, cmd));
-        let focus = self.hover == Some(r);
+        self.push_target(r, cmd);
+        let focus = self.is_hovered(r);
         let Rect(x, y, w, h) = r;
         p.block(
             r,
@@ -105,9 +93,9 @@ impl Panel {
     fn cover(&mut self, p: &Pen, r: Rect, g: &Game, interactive: bool) {
         let Rect(x, y, w, h) = r;
         if interactive {
-            self.targets.push((r, Go(View::Game(g.id))))
+            self.push_target(r, Go(View::Game(g.id)))
         }
-        if interactive && self.hover == Some(r) {
+        if interactive && self.is_hovered(r) {
             p.card(Rect(x - 4, y - 4, w + 8, h + 8), MINT)
         }
         if let Some(bytes) = self.covers.get((g.id, w, h)) {
@@ -278,8 +266,6 @@ impl Panel {
         {
             indices.sort_by_cached_key(|&i| self.catalog[i].title.to_lowercase())
         }
-        let n = self.step();
-        self.offset = self.offset.min((indices.len().saturating_sub(1) / n) * n);
         if self.view == View::Library {
             // Screenshot_5 style: centered category pills with counts
             let all_n = self.catalog.len();
@@ -343,33 +329,77 @@ impl Panel {
             p.text(900, 72, 15, SUB, &format!("{} games", indices.len()));
         }
         if indices.is_empty() {
+            self.set_scroll_max(0.0);
             p.text(76, 156, 19, SUB, "No matching games");
             self.tile(p, Rect(76, 190, 220, 48), "Library", Go(View::Library), false)
-        }
-        for (i, &idx) in indices.iter().skip(self.offset).take(n).enumerate() {
-            let g = self.catalog[idx].clone();
-            let i = i as i32;
-            let (x, y, w, h) = match self.view {
-                View::Library => (76 + i % 6 * 156, 118 + i / 6 * 204, 144, 184),
-                View::Pc => (76 + i % 6 * 156, 90 + i / 6 * 206, 142, 162),
-                _ => (76 + i * 188, 90, 174, 140),
+        } else if self.view == View::Search {
+            let clip = Rect(70, 86, 944, 184);
+            let content_w = indices.len() as i32 * 188;
+            let scroll = self.set_scroll_max((content_w - clip.2).max(0) as f32);
+            self.with_clip(p, clip, |this| {
+                for (i, &idx) in indices.iter().enumerate() {
+                    let x = 76 + i as i32 * 188 - scroll;
+                    if x + 174 < clip.0 || x > clip.0 + clip.2 {
+                        continue;
+                    }
+                    let g = this.catalog[idx].clone();
+                    this.cover(p, Rect(x, 90, 174, 140), &g, true);
+                    p.label(Rect(x, 232, 174, 30), 15, LIGHT, &g.title);
+                    if g.pc {
+                        p.block(Rect(x + 4, 94, if g.vr { 68 } else { 36 }, 22), 0x214969);
+                        p.text(x + 10, 110, 13, LIGHT, if g.vr { "PC + VR" } else { "PC" });
+                    }
+                }
+            });
+            p.scrollbar_h(Rect(76, 266, 932, 4), self.scroll, self.scroll_max);
+        } else {
+            let is_lib = self.view == View::Library;
+            let clip = if is_lib {
+                Rect(70, 114, 944, 424)
+            } else {
+                Rect(70, 86, 944, 452)
             };
-            self.cover(p, Rect(x, y, w, h), &g, true);
-            if self.view != View::Library {
-                p.label(Rect(x, y + h + 2, w, 30), 15, LIGHT, &g.title);
-            }
-            if g.pc {
-                p.block(Rect(x + 4, y + 4, if g.vr { 68 } else { 36 }, 22), 0x214969);
-                p.text(
-                    x + 10,
-                    y + 20,
-                    13,
-                    LIGHT,
-                    if g.vr { "PC + VR" } else { "PC" },
-                )
-            }
+            let rows = indices.len().div_ceil(6) as i32;
+            let pitch = if is_lib { 204 } else { 206 };
+            let content_h = rows * pitch + if is_lib { 32 } else { 8 };
+            let scroll = self.set_scroll_max((content_h - clip.3).max(0) as f32);
+            self.with_clip(p, clip, |this| {
+                for (i, &idx) in indices.iter().enumerate() {
+                    let i = i as i32;
+                    let (x, y, w, h) = if is_lib {
+                        (76 + i % 6 * 156, 118 + i / 6 * 204 - scroll, 144, 184)
+                    } else {
+                        (76 + i % 6 * 156, 90 + i / 6 * 206 - scroll, 142, 162)
+                    };
+                    let item_h = if is_lib { h } else { h + 32 };
+                    if y + item_h < clip.1 || y > clip.1 + clip.3 {
+                        continue;
+                    }
+                    let g = this.catalog[idx].clone();
+                    this.cover(p, Rect(x, y, w, h), &g, true);
+                    if !is_lib {
+                        p.label(Rect(x, y + h + 2, w, 30), 15, LIGHT, &g.title);
+                    }
+                    if g.pc {
+                        p.block(Rect(x + 4, y + 4, if g.vr { 68 } else { 36 }, 22), 0x214969);
+                        p.text(
+                            x + 10,
+                            y + 20,
+                            13,
+                            LIGHT,
+                            if g.vr { "PC + VR" } else { "PC" },
+                        );
+                    }
+                }
+            });
+            let track = if is_lib {
+                Rect(1010, 118, 4, 378)
+            } else {
+                Rect(1010, 90, 4, 444)
+            };
+            p.scrollbar_v(track, self.scroll, self.scroll_max);
         }
-        // Bottom-right floating sort/filter pill on Library + pagination
+        // Bottom-right floating sort/filter pill on Library
         if self.view == View::Library {
             let sort_r = Rect(836, 504, 172, 32);
             self.targets.push((sort_r, LibrarySort));
@@ -392,19 +422,6 @@ impl Panel {
                     "↑↓ RECENT"
                 },
             );
-            if self.offset > 0 {
-                self.tile(p, Rect(662, 504, 78, 32), "‹ Prev", Turn(false), false)
-            }
-            if self.offset + n < indices.len() {
-                self.tile(p, Rect(748, 504, 78, 32), "Next ›", Turn(true), false)
-            }
-        } else {
-            if self.offset > 0 {
-                self.tile(p, Rect(810, 508, 94, 40), "‹ Prev", Turn(false), false)
-            }
-            if self.offset + n < indices.len() {
-                self.tile(p, Rect(912, 508, 94, 40), "Next ›", Turn(true), false)
-            }
         }
         if self.view == View::Search {
             for (row, chars) in ["1234567890", "QWERTYUIOP", "ASDFGHJKL<", "ZXCVBNM .-"]

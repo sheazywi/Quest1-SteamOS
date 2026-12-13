@@ -346,43 +346,44 @@ impl Panel {
                 p.text(100, 145, 17, SUB, "No screenshots yet");
                 return true;
             }
-            // Screenshot_8 style: full-bleed 3x3 media grid right under the top bar
-            let n = 9;
-            self.offset = self.offset.min(shots.len().saturating_sub(1) / n * n);
-            for (i, (_, name, path)) in shots.iter().skip(self.offset).take(n).enumerate() {
-                let idx = self.offset + i;
-                let x = 76 + (i as i32 % 3) * 313;
-                let y = 46 + (i as i32 / 3) * 164;
-                let r = Rect(x, y, 306, 156);
-                self.targets.push((r, Go(Shot(idx))));
-                let key = (crate::art::path_id(path), 306, 156);
-                if let Some(bytes) = self.covers.file(key, path) {
-                    unsafe {
-                        let s = cairo_image_surface_create_for_data(
-                            bytes.as_mut_ptr(),
-                            0,
-                            306,
-                            156,
-                            306 * 4,
-                        );
-                        cairo_set_source_surface(p.0, s, x as f64, y as f64);
-                        cairo_paint(p.0);
-                        cairo_surface_destroy(s)
+            // Screenshot_8 style: full-bleed 3-column media grid right under the top bar
+            let clip = Rect(70, 44, 944, 494);
+            let rows = shots.len().div_ceil(3) as i32;
+            let content_h = rows * 164;
+            let scroll = self.set_scroll_max((content_h - clip.3).max(0) as f32);
+            self.with_clip(p, clip, |this| {
+                for (idx, (_, name, path)) in shots.iter().enumerate() {
+                    let x = 76 + (idx as i32 % 3) * 313;
+                    let y = 46 + (idx as i32 / 3) * 164 - scroll;
+                    if y + 156 < clip.1 || y > clip.1 + clip.3 {
+                        continue;
                     }
-                    if self.hover == Some(r) {
-                        p.block(Rect(x, y, 306, 3), 0x1a9fff);
+                    let r = Rect(x, y, 306, 156);
+                    this.push_target(r, Go(Shot(idx)));
+                    let key = (crate::art::path_id(path), 306, 156);
+                    if let Some(bytes) = this.covers.file(key, path) {
+                        unsafe {
+                            let s = cairo_image_surface_create_for_data(
+                                bytes.as_mut_ptr(),
+                                0,
+                                306,
+                                156,
+                                306 * 4,
+                            );
+                            cairo_set_source_surface(p.0, s, x as f64, y as f64);
+                            cairo_paint(p.0);
+                            cairo_surface_destroy(s)
+                        }
+                        if this.is_hovered(r) {
+                            p.block(Rect(x, y, 306, 3), 0x1a9fff);
+                        }
+                    } else {
+                        p.card(r, if this.is_hovered(r) { FOCUS } else { CARD });
+                        p.text(x + 10, y + 24, 12, SUB, name);
                     }
-                } else {
-                    p.card(r, if self.hover == Some(r) { FOCUS } else { CARD });
-                    p.text(x + 10, y + 24, 12, SUB, name);
                 }
-            }
-            if self.offset > 0 {
-                self.tile(p, Rect(810, 504, 94, 34), "‹ Prev", Turn(false), false)
-            }
-            if self.offset + n < shots.len() {
-                self.tile(p, Rect(912, 504, 94, 34), "Next ›", Turn(true), false)
-            }
+            });
+            p.scrollbar_v(Rect(1010, 48, 4, 486), self.scroll, self.scroll_max);
             return true;
         }
 
@@ -402,9 +403,6 @@ impl Panel {
                     .collect(),
                 _ => source,
             };
-            let n = self.step();
-            self.offset = self.offset.min(filtered.len().saturating_sub(1) / n * n);
-
             // Left sidebar
             p.block(Rect(76, 46, 238, 490), 0x151c26);
             p.text(90, 72, 16, LIGHT, "Favorites");
@@ -425,6 +423,9 @@ impl Panel {
                     lbl,
                 );
             }
+            let clip = Rect(76, 112, 238, 424);
+            let content_h = filtered.len() as i32 * 54;
+            let scroll = self.set_scroll_max((content_h - clip.3).max(0) as f32);
             if filtered.is_empty() {
                 p.text(
                     90,
@@ -437,36 +438,36 @@ impl Panel {
                         self.status
                     },
                 );
-            }
-            for (i, row) in filtered.iter().skip(self.offset).take(n).enumerate() {
-                let idx = self.offset + i;
-                let y = 114 + i as i32 * 54;
-                let r = Rect(76, y, 238, 50);
-                self.targets.push((r, SelectFriend(idx)));
-                let selected = idx == self.selected_friend;
-                let focus = self.hover == Some(r);
-                if selected || focus {
-                    p.block(r, if focus { FOCUS } else { 0x243347 });
-                }
-                if selected {
-                    p.block(Rect(76, y, 3, 50), 0x1a9fff);
-                }
-                self.draw_friend_avatar(p, Rect(88, y + 7, 36, 36), row);
-                p.label(Rect(132, y + 6, 174, 20), 13, LIGHT, &row.title);
-                let col = if steam::is_playing(&row.detail) {
-                    0x94d766
-                } else if row.active {
-                    MINT
-                } else {
-                    SUB
-                };
-                p.label(Rect(132, y + 26, 174, 18), 11, col, &row.detail);
-            }
-            if self.offset > 0 {
-                self.tile(p, Rect(84, 500, 96, 30), "‹ Prev", Turn(false), false)
-            }
-            if self.offset + n < filtered.len() {
-                self.tile(p, Rect(210, 500, 96, 30), "Next ›", Turn(true), false)
+            } else {
+                self.with_clip(p, clip, |this| {
+                    for (idx, row) in filtered.iter().enumerate() {
+                        let y = 114 + idx as i32 * 54 - scroll;
+                        if y + 50 < clip.1 || y > clip.1 + clip.3 {
+                            continue;
+                        }
+                        let r = Rect(76, y, 238, 50);
+                        this.push_target(r, SelectFriend(idx));
+                        let selected = idx == this.selected_friend;
+                        let focus = this.is_hovered(r);
+                        if selected || focus {
+                            p.block(r, if focus { FOCUS } else { 0x243347 });
+                        }
+                        if selected {
+                            p.block(Rect(76, y, 3, 50), 0x1a9fff);
+                        }
+                        this.draw_friend_avatar(p, Rect(88, y + 7, 36, 36), row);
+                        p.label(Rect(132, y + 6, 174, 20), 13, LIGHT, &row.title);
+                        let col = if steam::is_playing(&row.detail) {
+                            0x94d766
+                        } else if row.active {
+                            MINT
+                        } else {
+                            SUB
+                        };
+                        p.label(Rect(132, y + 26, 174, 18), 11, col, &row.detail);
+                    }
+                });
+                p.scrollbar_v(Rect(310, 116, 3, 416), self.scroll, self.scroll_max);
             }
 
             // Right detail & chat pane
@@ -599,44 +600,46 @@ impl Panel {
                 &format!("Scheduled ({})", scheduled.len()),
             );
             p.block(Rect(76, 214, 932, 1), 0x283240);
-            let n = 4;
-            self.offset = self.offset.min(scheduled.len().saturating_sub(1) / n * n);
-            for (i, row) in scheduled.iter().skip(self.offset).take(n).enumerate() {
-                let y = 224 + i as i32 * 68;
-                p.block(Rect(76, y, 932, 60), 0x171e28);
-                if let Some(game) = self
-                    .catalog
-                    .iter()
-                    .find(|g| g.title.eq_ignore_ascii_case(&row.title))
-                    .cloned()
-                {
-                    self.cover(p, Rect(84, y + 6, 102, 48), &game, false);
-                } else {
-                    p.block(Rect(84, y + 6, 102, 48), 0x222c3a);
-                }
-                p.label(Rect(202, y + 8, 540, 24), 15, LIGHT, &row.title);
-                p.label(Rect(202, y + 34, 300, 18), 11, SUB, &row.detail);
-                let btn = Rect(956, y + 12, 38, 36);
-                self.targets.push((btn, Steam));
-                p.round(
-                    btn,
-                    if self.hover == Some(btn) {
-                        FOCUS
-                    } else {
-                        0x2a3544
-                    },
-                    6.,
-                );
-                p.label(Rect(btn.0 + 11, btn.1, 20, btn.3), 15, LIGHT, "↓");
-            }
+            let clip = Rect(70, 220, 944, 318);
+            let content_h = scheduled.len() as i32 * 68;
+            let scroll = self.set_scroll_max((content_h - clip.3).max(0) as f32);
             if scheduled.is_empty() {
                 p.text(76, 250, 13, SUB, "No scheduled updates.");
-            }
-            if self.offset > 0 {
-                self.tile(p, Rect(810, 504, 94, 34), "‹ Prev", Turn(false), false)
-            }
-            if self.offset + n < scheduled.len() {
-                self.tile(p, Rect(912, 504, 94, 34), "Next ›", Turn(true), false)
+            } else {
+                self.with_clip(p, clip, |this| {
+                    for (i, row) in scheduled.iter().enumerate() {
+                        let y = 224 + i as i32 * 68 - scroll;
+                        if y + 60 < clip.1 || y > clip.1 + clip.3 {
+                            continue;
+                        }
+                        p.block(Rect(76, y, 932, 60), 0x171e28);
+                        if let Some(game) = this
+                            .catalog
+                            .iter()
+                            .find(|g| g.title.eq_ignore_ascii_case(&row.title))
+                            .cloned()
+                        {
+                            this.cover(p, Rect(84, y + 6, 102, 48), &game, false);
+                        } else {
+                            p.block(Rect(84, y + 6, 102, 48), 0x222c3a);
+                        }
+                        p.label(Rect(202, y + 8, 540, 24), 15, LIGHT, &row.title);
+                        p.label(Rect(202, y + 34, 300, 18), 11, SUB, &row.detail);
+                        let btn = Rect(956, y + 12, 38, 36);
+                        this.push_target(btn, Steam);
+                        p.round(
+                            btn,
+                            if this.is_hovered(btn) {
+                                FOCUS
+                            } else {
+                                0x2a3544
+                            },
+                            6.,
+                        );
+                        p.label(Rect(btn.0 + 11, btn.1, 20, btn.3), 15, LIGHT, "↓");
+                    }
+                });
+                p.scrollbar_v(Rect(1010, 224, 4, 310), self.scroll, self.scroll_max);
             }
             return true;
         }
@@ -848,14 +851,6 @@ impl Panel {
         } else {
             rows
         };
-        let n = if hero.is_some() { 3 } else { self.step() };
-        self.offset = self.offset.min(rows.len().saturating_sub(1) / n * n);
-        if self.offset > 0 {
-            self.tile(p, Rect(810, 508, 94, 40), "‹ Prev", Turn(false), false)
-        }
-        if self.offset + n < rows.len() {
-            self.tile(p, Rect(912, 508, 94, 40), "Next ›", Turn(true), false)
-        }
         let friends = self.view == Friends;
         let top = if friends {
             176
@@ -908,6 +903,7 @@ impl Panel {
             }
         }
         if rows.is_empty() {
+            self.set_scroll_max(0.0);
             p.card(Rect(76, top, 932, 72), CARD);
             p.text(
                 100,
@@ -928,88 +924,96 @@ impl Panel {
                     self.status
                 },
             );
+            return true;
         }
-        for (i, row) in rows.iter().skip(self.offset).take(n).enumerate() {
-            let idx = self.offset + i;
-            let y = top + i as i32 * 66;
-            let r = Rect(76, y, 932, 56);
-            let interactive = matches!(self.view, News | Wifi | Blue);
-            let focus = interactive && self.hover == Some(r);
-            p.block(
-                r,
-                if focus {
-                    FOCUS
-                } else if row.active && matches!(self.view, Wifi | Blue) {
-                    CARD_ACTIVE
-                } else {
-                    CARD
-                },
-            );
-            if row.active {
+        let clip = Rect(70, top - 4, 944, 538 - (top - 4));
+        let content_h = rows.len() as i32 * 66;
+        let scroll = self.set_scroll_max((content_h - clip.3).max(0) as f32);
+        self.with_clip(p, clip, |this| {
+            for (idx, row) in rows.iter().enumerate() {
+                let y = top + idx as i32 * 66 - scroll;
+                if y + 56 < clip.1 || y > clip.1 + clip.3 {
+                    continue;
+                }
+                let r = Rect(76, y, 932, 56);
+                let interactive = matches!(this.view, News | Wifi | Blue | Notifications | Shots);
+                let focus = interactive && this.is_hovered(r);
                 p.block(
-                    Rect(76, y, 4, 56),
-                    if self.view == News { MINT } else { 0x94d766 },
-                );
-            }
-            let title_x = if friends {
-                let ar = Rect(88, y + 8, 40, 40);
-                let drawn = !row.key.is_empty() && {
-                    let path = std::path::Path::new(&row.key);
-                    let key = (crate::art::path_id(path), 40, 40);
-                    if let Some(bytes) = self.covers.file(key, path) {
-                        unsafe {
-                            let s = cairo_image_surface_create_for_data(
-                                bytes.as_mut_ptr(),
-                                0,
-                                40,
-                                40,
-                                40 * 4,
-                            );
-                            cairo_set_source_surface(p.0, s, ar.0 as f64, ar.1 as f64);
-                            cairo_rectangle(p.0, ar.0 as f64, ar.1 as f64, 40., 40.);
-                            cairo_fill(p.0);
-                            cairo_surface_destroy(s);
-                        }
-                        true
+                    r,
+                    if focus {
+                        FOCUS
+                    } else if row.active && matches!(this.view, Wifi | Blue) {
+                        CARD_ACTIVE
                     } else {
-                        false
-                    }
-                };
-                if !drawn {
-                    p.block(ar, if row.active { 0x2f5a48 } else { 0x2a3a4d });
-                    let initial: String = row.title.chars().next().unwrap_or('?').to_string();
-                    p.text(ar.0 + 14, ar.1 + 26, 17, LIGHT, &initial);
-                }
-                140
-            } else {
-                96
-            };
-            p.label(Rect(title_x, y, 704 - title_x, 56), 17, LIGHT, &row.title);
-            p.label(
-                Rect(718, y, 274, 56),
-                15,
+                        CARD
+                    },
+                );
                 if row.active {
-                    if self.view == News { MINT } else { 0x94d766 }
-                } else {
-                    SUB
-                },
-                &row.detail,
-            );
-            if self.view == News {
-                self.targets
-                    .push((r, Go(Article(self.posts[idx].gid))))
-            } else if self.view == Notifications {
-                if idx < online {
-                    self.targets.push((r, Go(Friends)))
-                } else if let Some(post) = self.posts.get(idx - online) {
-                    self.targets.push((r, Go(Article(post.gid))))
+                    p.block(
+                        Rect(76, y, 4, 56),
+                        if this.view == News { MINT } else { 0x94d766 },
+                    );
                 }
-            } else if self.view == Shots {
-                self.targets.push((r, Go(Shot(idx))))
-            } else if matches!(self.view, Wifi | Blue) {
-                self.targets.push((r, RowAction(idx)))
+                let title_x = if friends {
+                    let ar = Rect(88, y + 8, 40, 40);
+                    let drawn = !row.key.is_empty() && {
+                        let path = std::path::Path::new(&row.key);
+                        let key = (crate::art::path_id(path), 40, 40);
+                        if let Some(bytes) = this.covers.file(key, path) {
+                            unsafe {
+                                let s = cairo_image_surface_create_for_data(
+                                    bytes.as_mut_ptr(),
+                                    0,
+                                    40,
+                                    40,
+                                    40 * 4,
+                                );
+                                cairo_set_source_surface(p.0, s, ar.0 as f64, ar.1 as f64);
+                                cairo_rectangle(p.0, ar.0 as f64, ar.1 as f64, 40., 40.);
+                                cairo_fill(p.0);
+                                cairo_surface_destroy(s);
+                            }
+                            true
+                        } else {
+                            false
+                        }
+                    };
+                    if !drawn {
+                        p.block(ar, if row.active { 0x2f5a48 } else { 0x2a3a4d });
+                        let initial: String = row.title.chars().next().unwrap_or('?').to_string();
+                        p.text(ar.0 + 14, ar.1 + 26, 17, LIGHT, &initial);
+                    }
+                    140
+                } else {
+                    96
+                };
+                p.label(Rect(title_x, y, 704 - title_x, 56), 17, LIGHT, &row.title);
+                p.label(
+                    Rect(718, y, 274, 56),
+                    15,
+                    if row.active {
+                        if this.view == News { MINT } else { 0x94d766 }
+                    } else {
+                        SUB
+                    },
+                    &row.detail,
+                );
+                if this.view == News {
+                    this.push_target(r, Go(Article(this.posts[idx].gid)))
+                } else if this.view == Notifications {
+                    if idx < online {
+                        this.push_target(r, Go(Friends))
+                    } else if let Some(post) = this.posts.get(idx - online) {
+                        this.push_target(r, Go(Article(post.gid)))
+                    }
+                } else if this.view == Shots {
+                    this.push_target(r, Go(Shot(idx)))
+                } else if matches!(this.view, Wifi | Blue) {
+                    this.push_target(r, RowAction(idx))
+                }
             }
-        }
+        });
+        p.scrollbar_v(Rect(1010, top, 4, 534 - top), self.scroll, self.scroll_max);
         true
     }
 }

@@ -295,7 +295,7 @@ extern "C" bool show(uint32_t w, uint32_t h)
         ov->SetOverlayCurvature(panel, 0.24f);
         ov->SetOverlayFlag(panel, VROverlayFlags_EnableClickStabilization, true);
         // Thumbstick scrolling arrives only when the overlay asks for it.
-        ov->SetOverlayFlag(panel, VROverlayFlags_SendVRDiscreteScrollEvents, true);
+        ov->SetOverlayFlag(panel, VROverlayFlags_SendVRSmoothScrollEvents, true);
     }
     if (icon) {
         uint32_t pixels[32][32]{};
@@ -317,7 +317,7 @@ extern "C" bool show(uint32_t w, uint32_t h)
         ov->SetOverlayMouseScale(quickPanel, &scale);
         ov->SetOverlayCurvature(quickPanel, 0.24f);
         ov->SetOverlayFlag(quickPanel, VROverlayFlags_EnableClickStabilization, true);
-        ov->SetOverlayFlag(quickPanel, VROverlayFlags_SendVRDiscreteScrollEvents, true);
+        ov->SetOverlayFlag(quickPanel, VROverlayFlags_SendVRSmoothScrollEvents, true);
         ov->SetOverlayFlag(quickPanel, VROverlayFlags_MakeOverlaysInteractiveIfVisible, true);
         ov->SetOverlayFlag(quickPanel, VROverlayFlags_VisibleInDashboard, true);
     }
