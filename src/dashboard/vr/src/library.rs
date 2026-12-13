@@ -233,6 +233,37 @@ pub fn load(installed: &[(u32, String)]) -> Vec<Game> {
     list.sort_by_key(|g| (std::cmp::Reverse(g.last), g.id));
     list
 }
+pub fn screenshots() -> Vec<(u32, String)> {
+    let mut out = vec![];
+    for user in fs::read_dir(root().join("userdata"))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        for app in fs::read_dir(user.path().join("760/remote"))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let Ok(id) = app.file_name().to_string_lossy().parse::<u32>() else {
+                continue;
+            };
+            for file in fs::read_dir(app.path().join("screenshots"))
+                .into_iter()
+                .flatten()
+                .flatten()
+            {
+                let name = file.file_name().to_string_lossy().into_owned();
+                if name.ends_with(".jpg") || name.ends_with(".png") {
+                    out.push((id, name))
+                }
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
 pub fn cover(root: &Path, id: u32, wide: bool) -> Option<std::path::PathBuf> {
     let path = root.join(id.to_string());
     let mut dirs = vec![path.clone()];

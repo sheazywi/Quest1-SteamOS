@@ -18,6 +18,7 @@ pub enum View {
     News,
     Article(u64),
     Notifications,
+    Shots,
     Wifi,
     Blue,
     Performance,
