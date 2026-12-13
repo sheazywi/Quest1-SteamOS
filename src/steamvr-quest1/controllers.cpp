@@ -410,6 +410,42 @@ public:
 		return lastPose;
 	}
 
+	//! Shared memory for standalone dashboard toggle (2026-12-13): SteamVR's compositor consumes
+	//! /user/hand/right/input/system before apps can see it; expose raw right Oculus & left Menu
+	//! state in /dev/shm/quest1-sysbtn for q1-panel.
+	struct SysBtnShm {
+		uint32_t magic;      // 0x51315342 ("Q1SB")
+		uint32_t right_down; // 1 while right Oculus button or hand system pinch is held
+		uint32_t left_down;  // 1 while left Menu button is held
+		uint32_t seq;
+	};
+	static void PublishSysBtn(bool isLeft, bool down)
+	{
+		static SysBtnShm *shm = nullptr;
+		static bool tried = false;
+		if (!tried) {
+			tried = true;
+			int fd = open("/dev/shm/quest1-sysbtn", O_CREAT | O_RDWR, 0666);
+			if (fd >= 0) {
+				if (ftruncate(fd, sizeof(SysBtnShm)) == 0) {
+					void *p = mmap(nullptr, sizeof(SysBtnShm), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+					if (p != MAP_FAILED) {
+						shm = (SysBtnShm *)p;
+						shm->magic = 0x51315342u;
+					}
+				}
+				close(fd);
+			}
+		}
+		if (!shm)
+			return;
+		if (isLeft)
+			__atomic_store_n(&shm->left_down, down ? 1u : 0u, __ATOMIC_RELEASE);
+		else
+			__atomic_store_n(&shm->right_down, down ? 1u : 0u, __ATOMIC_RELEASE);
+		__atomic_add_fetch(&shm->seq, 1u, __ATOMIC_RELEASE);
+	}
+
 	//! Update thread: a component value; only changes reach vrserver.
 	void Set(Comp c, float v)
 	{
@@ -417,9 +453,18 @@ public:
 			v = forcedValue[c];
 		if (left && c == C_SYSTEM_CLICK)
 			Set(C_MENU_CLICK, v);
+		if (c == C_SYSTEM_CLICK) {
+			static bool shmInit = false;
+			if (!shmInit) {
+				shmInit = true;
+				PublishSysBtn(left, false);
+			}
+		}
 		if (!activated || last[c] == v)
 			return;
 		last[c] = v;
+		if (c == C_SYSTEM_CLICK)
+			PublishSysBtn(left, v != 0);
 		if (c == C_TRIGGER_VALUE || c == C_GRIP_VALUE || c == C_STICK_X || c == C_STICK_Y)
 			VRDriverInput()->UpdateScalarComponent(comp[c], v, 0);
 		else

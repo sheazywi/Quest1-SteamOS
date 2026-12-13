@@ -4,7 +4,38 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <unistd.h>
 using namespace vr;
+
+struct Q1SysBtnShm {
+    uint32_t magic;
+    uint32_t right_down;
+    uint32_t left_down;
+    uint32_t seq;
+};
+static const Q1SysBtnShm *sysBtnShm;
+static std::chrono::steady_clock::time_point nextShmTry;
+
+static const Q1SysBtnShm *get_sysbtn_shm(std::chrono::steady_clock::time_point now)
+{
+    if (sysBtnShm) return sysBtnShm;
+    if (now < nextShmTry) return nullptr;
+    nextShmTry = now + std::chrono::seconds(1);
+    int fd = open("/dev/shm/quest1-sysbtn", O_RDONLY);
+    if (fd < 0) return nullptr;
+    void *p = mmap(nullptr, sizeof(Q1SysBtnShm), PROT_READ, MAP_SHARED, fd, 0);
+    close(fd);
+    if (p == MAP_FAILED) return nullptr;
+    auto *s = (const Q1SysBtnShm *)p;
+    if (s->magic != 0x51315342u) {
+        munmap(p, sizeof(Q1SysBtnShm));
+        return nullptr;
+    }
+    sysBtnShm = s;
+    return sysBtnShm;
+}
 static VROverlayHandle_t panel, icon, barPanel;
 static bool barReady, barShown;
 // Dragging the bar by the handle under it moves it in the room.
@@ -31,50 +62,91 @@ static void toggle_quick(bool dashboardOpen)
     if (quickPanel) {
         if (quickState == 2) {
             place_overlay(quickPanel, 1.8f, 0.06f);
-            VROverlay()->ShowOverlay(quickPanel);
+            auto err = VROverlay()->ShowOverlay(quickPanel);
+            fprintf(stderr, "q1-panel: quickPanel shown (err=%d)\n", (int)err);
         } else {
             VROverlay()->HideOverlay(quickPanel);
+            fprintf(stderr, "q1-panel: quickPanel hidden\n");
         }
     }
+}
+
+static void on_sys_button(bool down, std::chrono::steady_clock::time_point now)
+{
+    if (down && !sysDown) sysDownSince = now;
+    if (!down && sysDown) {
+        if (now - sysDownSince < std::chrono::milliseconds(700)) {
+            if (sysPendingTap && now - sysTapAt < std::chrono::milliseconds(400)) {
+                sysPendingTap = false; // double tap: passthrough
+            } else {
+                sysPendingTap = true;
+                sysTapAt = now;
+            }
+        }
+    }
+    sysDown = down;
 }
 
 static void poll_trigger(bool dashboardOpen)
 {
     auto sys = VRSystem();
     auto now = std::chrono::steady_clock::now();
-    // Left Menu long press (>700 ms): fallback toggle in both dashboard and standalone modes.
-    auto leftIdx = sys->GetTrackedDeviceIndexForControllerRole(TrackedControllerRole_LeftHand);
-    if (leftIdx != k_unTrackedDeviceIndexInvalid) {
-        VRControllerState_t state{};
-        if (sys->GetControllerState(leftIdx, &state, sizeof(state))) {
-            bool down = (state.ulButtonPressed & ButtonMaskFromId(k_EButton_ApplicationMenu)) != 0;
-            if (down && !triggerDown) triggerSince = now;
-            if (!down && triggerDown &&
-                now - triggerSince > std::chrono::milliseconds(700))
-                toggle_quick(dashboardOpen);
-            triggerDown = down;
+    // Poll system events for dashboard requests, system button, and headset-worn transitions.
+    VREvent_t sev{};
+    while (sys->PollNextEvent(&sev, sizeof(sev))) {
+        if (standalone) {
+            if (sev.eventType == VREvent_DashboardRequested) {
+                fprintf(stderr, "q1-panel: VREvent_DashboardRequested\n");
+                toggle_quick(false);
+            } else if (sev.eventType == VREvent_ButtonPress &&
+                       sev.data.controller.button == k_EButton_System) {
+                on_sys_button(true, now);
+            } else if (sev.eventType == VREvent_ButtonUnpress &&
+                       sev.data.controller.button == k_EButton_System) {
+                on_sys_button(false, now);
+            } else if (sev.eventType == VREvent_TrackedDeviceUserInteractionStarted &&
+                       sev.trackedDeviceIndex == k_unTrackedDeviceIndex_Hmd) {
+                if (VRApplications()->GetCurrentSceneProcessId() == 0) {
+                    quickState = 2;
+                    place_overlay(quickPanel, 1.8f, 0.06f);
+                    VROverlay()->ShowOverlay(quickPanel);
+                    fprintf(stderr, "q1-panel: headset worn, quickPanel shown\n");
+                }
+            }
         }
+    }
+    const Q1SysBtnShm *shm = get_sysbtn_shm(now);
+    // Left Menu long press (>700 ms): fallback toggle in both dashboard and standalone modes.
+    {
+        bool down = shm ? (__atomic_load_n(&shm->left_down, __ATOMIC_ACQUIRE) != 0) : false;
+        if (!shm) {
+            auto leftIdx = sys->GetTrackedDeviceIndexForControllerRole(TrackedControllerRole_LeftHand);
+            if (leftIdx != k_unTrackedDeviceIndexInvalid) {
+                VRControllerState_t state{};
+                if (sys->GetControllerState(leftIdx, &state, sizeof(state)))
+                    down = (state.ulButtonPressed & ButtonMaskFromId(k_EButton_ApplicationMenu)) != 0;
+            }
+        }
+        if (down && !triggerDown) triggerSince = now;
+        if (!down && triggerDown &&
+            now - triggerSince > std::chrono::milliseconds(700))
+            toggle_quick(dashboardOpen);
+        triggerDown = down;
     }
     // Right Oculus button single tap toggles the standalone overlay while preserving
     // double-tap passthrough (<=400 ms) and 1 s hold recenter.
     if (standalone) {
-        auto rightIdx = sys->GetTrackedDeviceIndexForControllerRole(TrackedControllerRole_RightHand);
-        if (rightIdx != k_unTrackedDeviceIndexInvalid) {
-            VRControllerState_t state{};
-            if (sys->GetControllerState(rightIdx, &state, sizeof(state))) {
-                bool down = (state.ulButtonPressed & ButtonMaskFromId(k_EButton_System)) != 0;
-                if (down && !sysDown) sysDownSince = now;
-                if (!down && sysDown) {
-                    if (now - sysDownSince < std::chrono::milliseconds(700)) {
-                        if (sysPendingTap && now - sysTapAt < std::chrono::milliseconds(400)) {
-                            sysPendingTap = false; // double tap: passthrough
-                        } else {
-                            sysPendingTap = true;
-                            sysTapAt = now;
-                        }
-                    }
+        if (shm) {
+            bool down = __atomic_load_n(&shm->right_down, __ATOMIC_ACQUIRE) != 0;
+            if (down != sysDown) on_sys_button(down, now);
+        } else {
+            auto rightIdx = sys->GetTrackedDeviceIndexForControllerRole(TrackedControllerRole_RightHand);
+            if (rightIdx != k_unTrackedDeviceIndexInvalid) {
+                VRControllerState_t state{};
+                if (sys->GetControllerState(rightIdx, &state, sizeof(state))) {
+                    bool down = (state.ulButtonPressed & ButtonMaskFromId(k_EButton_System)) != 0;
+                    if (down != sysDown) on_sys_button(down, now);
                 }
-                sysDown = down;
             }
         }
         if (sysPendingTap && now - sysTapAt >= std::chrono::milliseconds(400)) {
@@ -255,7 +327,9 @@ extern "C" bool show(uint32_t w, uint32_t h)
         if (!resident || !prevScenePid) {
             quickState = 2;
             place_overlay(quickPanel, 1.8f, 0.06f);
-            ov->ShowOverlay(quickPanel);
+            auto err = ov->ShowOverlay(quickPanel);
+            fprintf(stderr, "q1-panel: standalone show quickPanel (err=%d, scene=%u)\n",
+                    (int)err, prevScenePid);
         }
     } else if (panel && (!resident || !VRApplications()->GetCurrentSceneProcessId())) {
         ov->ShowDashboard(key);
@@ -294,7 +368,7 @@ static void place_overlay(VROverlayHandle_t o, float dist, float down)
     float fx = m.m[0][2], fz = m.m[2][2];
     float len = std::sqrt(fx * fx + fz * fz);
     if (len < 0.001f) {
-        fx = 0, fz = -1;
+        fx = 0, fz = 1;
     } else {
         fx /= len, fz /= len;
     }
@@ -342,6 +416,11 @@ extern "C" bool visible()
         if (pid != 0 && prevScenePid == 0 && quickState == 2) {
             quickState = 0;
             if (quickPanel) ov->HideOverlay(quickPanel);
+        } else if (pid == 0 && prevScenePid != 0 && quickState == 0) {
+            quickState = 2;
+            place_overlay(quickPanel, 1.8f, 0.06f);
+            if (quickPanel) ov->ShowOverlay(quickPanel);
+            fprintf(stderr, "q1-panel: scene exited, quickPanel shown\n");
         }
         prevScenePid = pid;
         if (now >= nextBar) {
@@ -564,7 +643,7 @@ int main()
 {
     resident = std::getenv("Q1_HOME_SERVICE") != nullptr;
     EVRInitError err;
-    VR_Init(&err, VRApplication_Background);
+    VR_Init(&err, VRApplication_Overlay);
     if (err != VRInitError_None) return 1;
     int rc = 1;
     auto ov = VROverlay();
