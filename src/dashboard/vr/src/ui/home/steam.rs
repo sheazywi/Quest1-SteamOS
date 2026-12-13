@@ -25,6 +25,18 @@ struct Tm {
     tm_zone: *const c_char,
 }
 
+// The four cards are one per news entry: two posts of the same app can share a gid,
+// and the old code deduplicated the first pass by app id.
+fn top_posts(posts: &[crate::news::Post]) -> Vec<crate::news::Post> {
+    let mut seen = std::collections::HashSet::new();
+    posts
+        .iter()
+        .filter(|p| seen.insert(p.gid))
+        .take(4)
+        .cloned()
+        .collect()
+}
+
 fn format_posted(ts: u64) -> String {
     if ts == 0 {
         return "STEAM NEWS".into();
@@ -744,22 +756,7 @@ impl Panel {
             p.label(Rect(x + 10, r.1, width - 20, r.3), 11, if i == 0 { LIGHT } else { SUB }, label);
             x += width + gap;
         }
-        let mut ids = std::collections::HashSet::new();
-        let mut posts: Vec<_> = self
-            .posts
-            .iter()
-            .filter(|v| ids.insert(v.id))
-            .take(4)
-            .cloned()
-            .collect();
-        for post in &self.posts {
-            if posts.len() >= 4 {
-                break;
-            }
-            if !posts.iter().any(|v| v.gid == post.gid) {
-                posts.push(post.clone())
-            }
-        }
+        let posts = top_posts(&self.posts);
         for (i, post) in posts.iter().enumerate() {
             let x = 92 + i as i32 * 230;
             p.text(
@@ -806,4 +803,19 @@ impl Panel {
             self.tile(p, Rect(92, 390, 220, 50), "What's new", Go(View::News), false)
         }
     }
+}
+
+#[test]
+fn news_cards_are_unique() {
+    let post = |gid| crate::news::Post {
+        id: 1,
+        gid,
+        title: format!("P{gid}"),
+        summary: String::new(),
+        time: 0,
+    };
+    let list = [post(1), post(1), post(2), post(3), post(4), post(5)];
+    let top = top_posts(&list);
+    assert_eq!(top.len(), 4);
+    assert_eq!(top.iter().map(|p| p.gid).collect::<Vec<_>>(), [1, 2, 3, 4]);
 }
