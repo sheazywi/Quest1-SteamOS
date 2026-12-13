@@ -67,7 +67,9 @@ static void *get_real_lib(void)
 			NULL,
 		};
 		for (int i = 0; paths[i]; i++) {
+			setenv("QUEST1_STREAMOVR_BYPASS", "1", 1);
 			real_lib = dlopen(paths[i], RTLD_NOW | RTLD_LOCAL);
+			unsetenv("QUEST1_STREAMOVR_BYPASS");
 			if (real_lib)
 				break;
 		}

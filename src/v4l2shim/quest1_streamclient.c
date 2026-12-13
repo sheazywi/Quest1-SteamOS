@@ -11,6 +11,7 @@
 // starts itself again once with /usr/local/lib/quest1-streamclient first in its library path. Nothing of Valve's
 // is changed.
 #define _GNU_SOURCE
+#include <dlfcn.h>
 #include <libgen.h>
 #include <limits.h>
 #include <stdio.h>
@@ -19,6 +20,42 @@
 #include <unistd.h>
 
 #define GLDIR "/usr/local/lib/quest1-streamclient"
+#define STREAMOVR_LIB "/usr/local/lib/libquest1_streamovr.so"
+
+static int is_streaming_client_proc;
+
+static int ends_with(const char *s, const char *suffix)
+{
+	if (!s || !suffix)
+		return 0;
+	size_t sl = strlen(s), su = strlen(suffix);
+	return sl >= su && strcmp(s + sl - su, suffix) == 0;
+}
+
+// streaming_client passes SDL_OPENVR_LIBRARY as a full path to Valve's libopenvr_api.so,
+// which bypasses LD_LIBRARY_PATH. Redirect that dlopen to libquest1_streamovr.so so
+// SDL_openvrvideo creates a normal world overlay instead of a hidden dashboard overlay.
+__attribute__((visibility("default")))
+void *dlopen(const char *filename, int flags)
+{
+	static void *(*real_dlopen)(const char *, int);
+	if (!real_dlopen)
+		*(void **)&real_dlopen = dlsym(RTLD_NEXT, "dlopen");
+	if (!real_dlopen)
+		return NULL;
+	if (is_streaming_client_proc && filename &&
+	    !getenv("QUEST1_STREAMOVR_BYPASS") &&
+	    (ends_with(filename, "/libopenvr_api.so") ||
+	     ends_with(filename, "/openvr_api.so") ||
+	     strcmp(filename, "libopenvr_api.so") == 0 ||
+	     strcmp(filename, "openvr_api.so") == 0) &&
+	    access(STREAMOVR_LIB, R_OK) == 0) {
+		fprintf(stderr, "quest1_v4l2: stream client: redirecting dlopen(%s) -> %s\n",
+			filename, STREAMOVR_LIB);
+		return real_dlopen(STREAMOVR_LIB, flags);
+	}
+	return real_dlopen(filename, flags);
+}
 
 __attribute__((constructor)) static void quest1_streamclient_init(int argc, char **argv, char **envp)
 {
@@ -30,7 +67,10 @@ __attribute__((constructor)) static void quest1_streamclient_init(int argc, char
 		return;
 	exe[n] = 0;
 	const char *base = strrchr(exe, '/');
-	if (!base || strcmp(base + 1, "streaming_client") != 0 || getenv("QUEST1_ANGLE_EGL"))
+	if (!base || strcmp(base + 1, "streaming_client") != 0)
+		return;
+	is_streaming_client_proc = 1;
+	if (getenv("QUEST1_ANGLE_EGL"))
 		return;
 	strcpy(dir, exe);
 	snprintf(lib, sizeof(lib), "%s/libEGL.so", dirname(dir));
