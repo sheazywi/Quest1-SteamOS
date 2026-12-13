@@ -181,6 +181,12 @@ pub enum Command {
     HomeTab(usize),
     SelectFriend(usize),
     FriendsFilter(usize),
+    TheaterRecenter,
+    TheaterFocus,
+    TheaterSize(i8),
+    TheaterDist(i8),
+    TheaterCurve(i8),
+    SelectScreen(usize),
 }
 #[derive(Default)]
 pub struct Panel {
@@ -219,8 +225,24 @@ pub struct Panel {
     pub bar_only: bool,
     pub quick: bool,
     pub quick_back: bool,
+    pub stream_active: bool,
+    pub active_stream_name: String,
+    pub theater_width: f32,
+    pub theater_dist: f32,
+    pub theater_curve: f32,
+    pub active_screen: usize,
+    pub remote_recent: Vec<(u32, String)>,
 }
 impl Panel {
+    pub fn theater_w(&self) -> f32 {
+        if self.theater_width >= 1.5 { self.theater_width } else { 3.0 }
+    }
+    pub fn theater_d(&self) -> f32 {
+        if self.theater_dist >= 1.4 { self.theater_dist } else { 2.6 }
+    }
+    pub fn theater_c(&self) -> f32 {
+        if self.theater_width >= 1.5 { self.theater_curve } else { 0.28 }
+    }
     pub fn reset_scroll(&mut self) {
         self.scroll = 0.0;
         self.scroll_target = 0.0;

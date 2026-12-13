@@ -7,8 +7,21 @@ const hosts = a => (a?.remote_per_client_data ?? []).filter(d => d.installed &&
 const active = hosts(appStore.GetAppOverviewByAppID(250820)).filter(d => d.streaming_to_local_client);
 const pick = a => {
     const list = hosts(a);
-    if (active.length === 1) return list.find(d => d.clientid === active[0].clientid);
-    return list.length === 1 ? list[0] : undefined;
+    if (active.length === 1) {
+        const m = list.find(d => d.clientid === active[0].clientid);
+        if (m) return m;
+    }
+    return list[0];
+};
+const pickHost = () => {
+    if (active.length >= 1) return active[0];
+    const sv = hosts(appStore.GetAppOverviewByAppID(250820));
+    if (sv.length >= 1) return sv[0];
+    for (const a of appStore.allApps) {
+        const list = hosts(a);
+        if (list.length >= 1) return list[0];
+    }
+    return undefined;
 };
 "#;
 const LIST: &str = r#"
@@ -69,8 +82,10 @@ fn request(id: u32) -> String {
     const a=appStore.GetAppOverviewByAppID({id});
     if (!a || a.appid !== {id} || a.app_type !== 1) return false;
     const pc=pick(a);
-    if (!pc || pc.streaming_to_local_client) return false;
-    return (await SteamClient.Apps.StreamGame({id},pc.clientid,-1)) !== false;
+    if (!pc) return false;
+    if (pc.streaming_to_local_client) return true;
+    const r = await SteamClient.Apps.StreamGame({id},pc.clientid,-1);
+    return r !== false;
     "#
     )
 }
@@ -78,6 +93,52 @@ fn request(id: u32) -> String {
 pub fn start(id: u32) -> Result<()> {
     if id == 0 || call(&request(id))? != true {
         return Err("PC game unavailable".into());
+    }
+    Ok(())
+}
+
+pub fn desktop() -> Result<()> {
+    let body = r#"
+    const pc = pickHost();
+    if (!pc) return false;
+    if (SteamClient?.RemotePlay?.StartDesktopStream) {
+        await SteamClient.RemotePlay.StartDesktopStream(pc.clientid);
+        return true;
+    }
+    return false;
+    "#;
+    if call(body)? != true {
+        return Err("PC desktop stream unavailable".into());
+    }
+    Ok(())
+}
+
+pub fn stop() -> Result<()> {
+    let body = r#"
+    if (SteamClient?.RemotePlay?.StopRemoteClientStream) {
+        await SteamClient.RemotePlay.StopRemoteClientStream();
+    }
+    if (SteamClient?.RemotePlay?.StopStreamingSession) {
+        await SteamClient.RemotePlay.StopStreamingSession();
+    }
+    return true;
+    "#;
+    let _ = call(body);
+    // Also terminate streaming_client directly by PID if Steam's JS call left it running.
+    if let Ok(entries) = std::fs::read_dir("/proc") {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(pid) = name.to_str() else { continue };
+            if !pid.bytes().all(|b| b.is_ascii_digit()) {
+                continue;
+            }
+            let comm = std::fs::read_to_string(entry.path().join("comm")).unwrap_or_default();
+            if comm.trim() == "streaming_client" {
+                let _ = std::process::Command::new("/usr/bin/kill")
+                    .args(["-TERM", pid])
+                    .status();
+            }
+        }
     }
     Ok(())
 }

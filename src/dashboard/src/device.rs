@@ -203,6 +203,8 @@ pub fn games() -> Vec<(u32, String)> {
 #[allow(dead_code)]
 pub enum Action {
     Stream(u32),
+    Desktop,
+    StopStream,
     Start(u32),
     Volume(bool),
     Mute,
@@ -307,6 +309,8 @@ pub fn perform(action: Action) -> bool {
     };
     match action {
         Stream(id) => command("/usr/local/bin/q1-ui", &["stream", &id.to_string()]),
+        Desktop => command("/usr/local/bin/q1-ui", &["desktop"]),
+        StopStream => command("/usr/local/bin/q1-ui", &["stop-stream"]),
         Volume(up) => command(
             "wpctl",
             &[

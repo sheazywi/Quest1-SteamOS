@@ -326,7 +326,25 @@ impl Panel {
                 _ => "Recent games",
             };
             p.text(76, 72, 22, LIGHT, title);
-            p.text(900, 72, 15, SUB, &format!("{} games", indices.len()));
+            if self.view == View::Pc {
+                p.text(286, 72, 14, SUB, &format!("{} games", indices.len()));
+                self.tile(
+                    p,
+                    Rect(652, 46, 168, 34),
+                    "▶  PC Desktop",
+                    Run(Action::Desktop),
+                    self.stream_active,
+                );
+                self.tile(
+                    p,
+                    Rect(828, 46, 180, 34),
+                    "Theater & Screens",
+                    Go(View::Link),
+                    false,
+                );
+            } else {
+                p.text(900, 72, 15, SUB, &format!("{} games", indices.len()));
+            }
         }
         if indices.is_empty() {
             self.set_scroll_max(0.0);

@@ -26,6 +26,10 @@ unsafe extern "C" {
     fn bar_active() -> bool;
     fn bar_submit(pixels: *const u8, w: u32, h: u32) -> bool;
     fn quick_show();
+    fn stream_active() -> bool;
+    fn theater_recenter();
+    fn theater_config(width: f32, dist: f32, curv: f32);
+    fn theater_focus();
     fn time(t: *mut i64) -> i64;
     fn localtime_r(t: *const i64, tm: *mut Tm) -> *mut Tm;
 }
@@ -118,6 +122,50 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
             ui.reset_scroll();
             ui.hover = None
         }
+        Command::TheaterSize(delta) => {
+            let w = (ui.theater_w() + delta as f32 * 0.25).clamp(1.75, 4.75);
+            ui.theater_width = w;
+            ui.theater_dist = ui.theater_d();
+            ui.theater_curve = ui.theater_c();
+            ui.status = "Theater size updated";
+        }
+        Command::TheaterDist(delta) => {
+            let d = (ui.theater_d() + delta as f32 * 0.2).clamp(1.6, 4.0);
+            ui.theater_width = ui.theater_w();
+            ui.theater_dist = d;
+            ui.theater_curve = ui.theater_c();
+            ui.status = "Theater distance updated";
+        }
+        Command::TheaterCurve(delta) => {
+            let c = (ui.theater_c() + delta as f32 * 0.06).clamp(0.0, 0.54);
+            ui.theater_width = ui.theater_w();
+            ui.theater_dist = ui.theater_d();
+            ui.theater_curve = c;
+            ui.status = "Theater curve updated";
+        }
+        Command::SelectScreen(idx) => {
+            ui.active_screen = idx % 3;
+            let (w, d, c) = match ui.active_screen {
+                0 => (3.0, 2.6, 0.28), // Display 1 · Standard 16:9
+                1 => (2.4, 2.2, 0.16), // Display 2 · Compact Desk
+                _ => (4.2, 3.0, 0.42), // Cinema · Ultrawide IMAX
+            };
+            ui.theater_width = w;
+            ui.theater_dist = d;
+            ui.theater_curve = c;
+            ui.status = match ui.active_screen {
+                0 => "Display 1 (Standard)",
+                1 => "Display 2 (Desk)",
+                _ => "Cinema Screen (Large)",
+            };
+        }
+        Command::TheaterRecenter => {
+            ui.status = "Screen recentered";
+        }
+        Command::TheaterFocus => {
+            ui.menu = false;
+            ui.status = "Returning to Theater";
+        }
         Command::Go(v) => {
             ui.menu = false;
             if ui.view != v {
@@ -165,12 +213,37 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
             | Action::Shutdown
             | Action::Start(_)
             | Action::Stream(_)
+            | Action::Desktop
+            | Action::StopStream
             | Action::Hands(_)
             | Action::Volume(_)
             | Action::Mute
             | Action::Room(_)),
         ) => {
-            ui.status = "Requesting…";
+            match a {
+                Action::Desktop => {
+                    ui.active_stream_name = "PC Desktop".into();
+                    ui.status = "Connecting PC Desktop…";
+                }
+                Action::Stream(id) => {
+                    let name = ui
+                        .catalog
+                        .iter()
+                        .find(|g| g.id == id)
+                        .map(|g| g.title.clone())
+                        .unwrap_or_else(|| format!("PC Game #{id}"));
+                    ui.active_stream_name = name.clone();
+                    ui.remote_recent.retain(|(gid, _)| *gid != id);
+                    ui.remote_recent.insert(0, (id, name));
+                    ui.remote_recent.truncate(4);
+                    ui.status = "Launching on PC…";
+                }
+                Action::StopStream => {
+                    ui.active_stream_name.clear();
+                    ui.status = "Disconnecting PC…";
+                }
+                _ => ui.status = "Requesting…",
+            }
             return Some(a);
         }
         _ => (),
@@ -225,11 +298,21 @@ fn run() -> Result<()> {
     loop {
         let active =
             unsafe { visible() } && !std::path::Path::new("/tmp/quest1-panels-off").exists();
+        let streaming_now = unsafe { stream_active() };
+        if streaming_now != ui.stream_active {
+            ui.stream_active = streaming_now;
+            if streaming_now && ui.active_stream_name.is_empty() {
+                ui.active_stream_name = "PC Desktop".into();
+            } else if !streaming_now {
+                ui.active_stream_name.clear();
+            }
+            dirty = true;
+        }
         if active != shown {
             shown = active;
             if active {
                 // Opened over a running game: only the bar, until something is chosen.
-                ui.bar_only = unsafe { game_running() };
+                ui.bar_only = unsafe { game_running() } && !ui.stream_active;
                 // The dock only ticks every 10 s while active: refresh it now so the
                 // clock and the batteries are not the ones from the last session.
                 dock(&mut ui);
@@ -269,7 +352,7 @@ fn run() -> Result<()> {
         if worker.as_ref().is_some_and(|w| w.is_finished()) {
             let (ok, refresh_page) = worker.take().unwrap().join().unwrap_or((false, false));
             ui.status = match (streaming, ok) {
-                (true, true) => "PC launch requested",
+                (true, true) => "PC stream starting in Theater…",
                 (true, false) => "Check Steam Link on PC",
                 (false, true) => "Request sent",
                 _ => "Action unavailable",
@@ -393,7 +476,7 @@ fn run() -> Result<()> {
                     break;
                 }
                 if let Some(action) = activate(&mut ui, cmd) {
-                    streaming = matches!(action, Action::Stream(_));
+                    streaming = matches!(action, Action::Stream(_) | Action::Desktop);
                     worker = thread::Builder::new()
                         .stack_size(512 * 1024)
                         .spawn(move || (device::perform(action), false))
@@ -401,6 +484,17 @@ fn run() -> Result<()> {
                     if worker.is_none() {
                         ui.status = "Action unavailable"
                     }
+                }
+                match cmd {
+                    Command::TheaterRecenter => unsafe { theater_recenter() },
+                    Command::TheaterFocus => unsafe { theater_focus() },
+                    Command::TheaterSize(_)
+                    | Command::TheaterDist(_)
+                    | Command::TheaterCurve(_)
+                    | Command::SelectScreen(_) => unsafe {
+                        theater_config(ui.theater_w(), ui.theater_d(), ui.theater_c())
+                    },
+                    _ => (),
                 }
                 if std::mem::take(&mut ui.quick_back) {
                     unsafe { dashboard_action(false) };
@@ -579,6 +673,39 @@ fn smooth_scrolling() {
     assert!(ui.scroll > 0.0 && ui.scroll < ui.scroll_target);
     ui.scroll_by(0.0, 10.0); // stick up past top -> clamps at 0
     assert_eq!(ui.scroll_target, 0.0);
+}
+
+#[test]
+fn remote_pc_and_theater() {
+    let mut ui = Panel::default();
+    ui.catalog.push(crate::library::Game {
+        id: 77,
+        title: "PC Action".into(),
+        pc: true,
+        ..Default::default()
+    });
+    assert_eq!(activate(&mut ui, Command::Run(Action::Desktop)), Some(Action::Desktop));
+    assert_eq!(ui.active_stream_name, "PC Desktop");
+    assert_eq!(activate(&mut ui, Command::Run(Action::Stream(77))), Some(Action::Stream(77)));
+    assert_eq!(ui.active_stream_name, "PC Action");
+    assert_eq!(ui.remote_recent.len(), 1);
+
+    activate(&mut ui, Command::SelectScreen(2));
+    assert_eq!(ui.active_screen, 2);
+    assert!(ui.theater_w() > 4.0);
+    activate(&mut ui, Command::TheaterSize(-1));
+    assert!(ui.theater_w() < 4.2);
+
+    ui.stream_active = true;
+    ui.view = View::Link;
+    let mut pixels = vec![0; memory::BYTES];
+    assert!(ui.paint(&mut pixels, true));
+    assert!(ui.targets.iter().any(|(_, c)| *c == Command::TheaterFocus));
+    assert!(ui.targets.iter().any(|(_, c)| *c == Command::TheaterRecenter));
+    assert!(ui.targets.iter().any(|(_, c)| *c == Command::Run(Action::StopStream)));
+
+    assert_eq!(activate(&mut ui, Command::Run(Action::StopStream)), Some(Action::StopStream));
+    assert!(ui.active_stream_name.is_empty());
 }
 
 #[test]

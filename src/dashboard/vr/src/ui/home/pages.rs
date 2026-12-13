@@ -726,31 +726,138 @@ impl Panel {
             return true;
         }
         if self.view == Link {
-            p.card(Rect(76, 102, 932, 164), CARD);
-            p.text(102, 142, 14, SUB, "REMOTE PLAY");
-            p.text(
-                102,
-                182,
-                22,
-                LIGHT,
-                &format!(
-                    "{} games ready on PC   •   {}",
-                    self.catalog.iter().filter(|g| g.pc).count(),
-                    if self.stats.link {
-                        "Stream active"
+            let live = self.stream_active || self.stats.link;
+            let pc_count = self.catalog.iter().filter(|g| g.pc).count();
+            let active_name = if self.active_stream_name.is_empty() {
+                "PC Desktop".to_owned()
+            } else {
+                self.active_stream_name.clone()
+            };
+
+            // Top Remote PC & Theater status banner
+            p.card(Rect(76, 98, 932, 118), CARD);
+            if live {
+                p.block(Rect(76, 98, 4, 118), 0x76c62f);
+                p.text(100, 126, 12, 0x76c62f, "●  REMOTE PC CONNECTED");
+                p.label(
+                    Rect(100, 134, 480, 32),
+                    21,
+                    LIGHT,
+                    &format!("Theater Mode  •  {active_name}"),
+                );
+                p.text(
+                    100,
+                    192,
+                    13,
+                    SUB,
+                    "Tap right Oculus button anytime to toggle this panel over your PC screen.",
+                );
+                self.tile(p, Rect(590, 116, 148, 40), "▶  Theater", TheaterFocus, true);
+                self.tile(p, Rect(746, 116, 118, 40), "Recenter", TheaterRecenter, false);
+                self.tile(p, Rect(872, 116, 118, 40), "Disconnect", Run(Action::StopStream), false);
+            } else {
+                p.block(Rect(76, 98, 4, 118), 0x1a9fff);
+                p.text(100, 126, 12, 0x1a9fff, "REMOTE PC & THEATER");
+                p.text(
+                    100,
+                    160,
+                    20,
+                    LIGHT,
+                    &format!("{pc_count} PC games ready  •  Desktop access available"),
+                );
+                p.text(
+                    100,
+                    192,
+                    13,
+                    SUB,
+                    "Connect directly to your PC desktop without launching a game, or pick a PC title below.",
+                );
+                self.tile(p, Rect(610, 122, 198, 46), "▶  PC Desktop", Run(Action::Desktop), true);
+                self.tile(p, Rect(816, 122, 174, 46), "PC Games", Go(Pc), false);
+            }
+
+            // Middle row: Left = Theater Screen Adjustments, Right = Multi-Screen Presets
+            p.card(Rect(76, 228, 456, 152), CARD);
+            p.text(98, 256, 12, SUB, "THEATER SCREEN");
+            let controls = [
+                ("Size", format!("{:.2} m", self.theater_w()), TheaterSize(-1), TheaterSize(1)),
+                ("Distance", format!("{:.1} m", self.theater_d()), TheaterDist(-1), TheaterDist(1)),
+                ("Curvature", format!("{}%", (self.theater_c() * 100.0).round() as i32), TheaterCurve(-1), TheaterCurve(1)),
+            ];
+            for (i, (label, val, minus, plus)) in controls.into_iter().enumerate() {
+                let y = 270 + i as i32 * 34;
+                p.text(98, y + 20, 14, LIGHT, label);
+                p.label(Rect(236, y, 88, 28), 14, MINT, &val);
+                self.tile(p, Rect(342, y, 78, 28), "−", minus, false);
+                self.tile(p, Rect(430, y, 78, 28), "+", plus, false);
+            }
+
+            p.card(Rect(548, 228, 460, 152), CARD);
+            p.text(570, 256, 12, SUB, "DISPLAYS & LAYOUTS");
+            let screens = [
+                (0, "Display 1 · Standard", "3.0 m  •  28% curve"),
+                (1, "Display 2 · Desk", "2.4 m  •  16% curve"),
+                (2, "Cinema · Ultrawide", "4.2 m  •  42% curve"),
+            ];
+            for (i, title_s, sub_s) in screens {
+                let y = 268 + i as i32 * 34;
+                let r = Rect(568, y, 420, 30);
+                self.targets.push((r, SelectScreen(i)));
+                let sel = self.active_screen == i;
+                let focus = self.hover == Some(r);
+                p.round(
+                    r,
+                    if sel {
+                        0x243b55
+                    } else if focus {
+                        FOCUS
                     } else {
-                        "Waiting for launch"
-                    }
-                ),
-            );
-            p.text(
-                102,
-                224,
-                16,
-                SUB,
-                "Keep Steam running on the paired PC with Remote Play enabled.",
-            );
-            self.tile(p, Rect(76, 286, 248, 56), "Browse PC games", Go(Pc), true);
+                        0x1b232e
+                    },
+                    6.,
+                );
+                if sel {
+                    p.block(Rect(568, y + 4, 3, 22), 0x1a9fff);
+                }
+                p.label(Rect(580, y, 220, 30), 13, if sel { LIGHT } else { SUB }, title_s);
+                p.label(Rect(816, y, 162, 30), 12, if sel { MINT } else { SUB }, sub_s);
+            }
+
+            // Bottom row: Quick PC Apps & Games Switcher (Desktop + recent/top PC titles)
+            p.text(76, 408, 12, SUB, "QUICK SWITCH  •  PC DESKTOP & APPS");
+            let mut entries: Vec<(String, Command, bool)> = vec![(
+                "PC Desktop".into(),
+                Run(Action::Desktop),
+                live && active_name == "PC Desktop",
+            )];
+            for (id, title_g) in &self.remote_recent {
+                if entries.len() >= 4 {
+                    break;
+                }
+                entries.push((
+                    title_g.clone(),
+                    Run(Action::Stream(*id)),
+                    live && active_name == title_g.as_str(),
+                ));
+            }
+            for g in self.catalog.iter().filter(|g| g.pc) {
+                if entries.len() >= 4 {
+                    break;
+                }
+                if entries.iter().any(|(t, _, _)| t == &g.title) {
+                    continue;
+                }
+                entries.push((
+                    g.title.clone(),
+                    Run(Action::Stream(g.id)),
+                    live && active_name == g.title.as_str(),
+                ));
+            }
+            for (i, (label, cmd, is_live)) in entries.into_iter().enumerate() {
+                let x = 76 + i as i32 * 236;
+                let r = Rect(x, 420, 224, 54);
+                self.tile(p, r, &label, cmd, is_live);
+            }
             return true;
         }
         if self.view == Performance {

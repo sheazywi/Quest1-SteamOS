@@ -54,14 +54,53 @@ static bool sysDown;
 static bool sysPendingTap;
 static std::chrono::steady_clock::time_point sysDownSince, sysTapAt;
 static uint32_t prevScenePid;
+// Theater Mode state for Steam Remote Play / PC Desktop (streaming_client's SDL3 OpenVR overlay).
+static VROverlayHandle_t streamOv = k_ulOverlayHandleInvalid;
+static bool streamWasActive;
+static bool theaterPlaced;
+static float theaterWidth = 3.0f;
+static float theaterDist = 2.6f;
+static float theaterCurv = 0.28f;
+static float theaterDown = 0.04f;
+static std::chrono::steady_clock::time_point nextStreamCheck;
 static void place_overlay(VROverlayHandle_t o, float dist, float down);
+
+static void apply_theater(IVROverlay *ov, bool reposition)
+{
+    VROverlayHandle_t h = k_ulOverlayHandleInvalid;
+    if (ov->FindOverlay("steamlink_openvr", &h) != VROverlayError_None ||
+        h == k_ulOverlayHandleInvalid) {
+        streamOv = k_ulOverlayHandleInvalid;
+        theaterPlaced = false;
+        return;
+    }
+    streamOv = h;
+    ov->SetOverlayWidthInMeters(streamOv, theaterWidth);
+    ov->SetOverlayCurvature(streamOv, theaterCurv);
+    ov->SetOverlayAlpha(streamOv, 1.0f);
+    ov->SetOverlayInputMethod(streamOv, VROverlayInputMethod_Mouse);
+    ov->SetOverlayFlag(streamOv, VROverlayFlags_MakeOverlaysInteractiveIfVisible, true);
+    ov->SetOverlayFlag(streamOv, VROverlayFlags_VisibleInDashboard, true);
+    if (reposition || !theaterPlaced) {
+        place_overlay(streamOv, theaterDist, theaterDown);
+        theaterPlaced = true;
+    }
+    auto se = ov->ShowOverlay(streamOv);
+    if (reposition) {
+        fprintf(stderr,
+                "q1-panel: theater placed steamlink_openvr (show=%d, w=%.2f, d=%.2f, c=%.2f)\n",
+                (int)se, theaterWidth, theaterDist, theaterCurv);
+    }
+}
 
 static void toggle_quick(bool dashboardOpen)
 {
     quickState = dashboardOpen || quickState == 2 ? 0 : 2;
     if (quickPanel) {
         if (quickState == 2) {
-            place_overlay(quickPanel, 1.8f, 0.06f);
+            float dist = streamWasActive ? 1.65f : 1.8f;
+            float down = streamWasActive ? 0.10f : 0.06f;
+            place_overlay(quickPanel, dist, down);
             auto err = VROverlay()->ShowOverlay(quickPanel);
             fprintf(stderr, "q1-panel: quickPanel shown (err=%d)\n", (int)err);
         } else {
@@ -406,10 +445,75 @@ extern "C" void controller_batteries(float *left, float *right)
     *right = read(TrackedControllerRole_RightHand);
 }
 
+static void poll_stream_overlay(IVROverlay *ov, std::chrono::steady_clock::time_point now)
+{
+    if (now < nextStreamCheck) return;
+    nextStreamCheck = now + std::chrono::milliseconds(250);
+    VROverlayHandle_t h = k_ulOverlayHandleInvalid;
+    bool activeNow =
+        (ov->FindOverlay("steamlink_openvr", &h) == VROverlayError_None &&
+         h != k_ulOverlayHandleInvalid);
+    if (activeNow) {
+        if (!streamWasActive || h != streamOv) {
+            streamWasActive = true;
+            streamOv = h;
+            theaterPlaced = false;
+            apply_theater(ov, true);
+            if (standalone && quickState == 2 && quickPanel) {
+                quickState = 0;
+                ov->HideOverlay(quickPanel);
+                fprintf(stderr, "q1-panel: stream started, hiding quickPanel for Theater Mode\n");
+            }
+        } else if (!ov->IsOverlayVisible(streamOv)) {
+            apply_theater(ov, false);
+        }
+    } else if (streamWasActive) {
+        streamWasActive = false;
+        streamOv = k_ulOverlayHandleInvalid;
+        theaterPlaced = false;
+        fprintf(stderr, "q1-panel: stream ended (steamlink_openvr gone)\n");
+        if (standalone && VRApplications()->GetCurrentSceneProcessId() == 0 && quickState == 0 &&
+            quickPanel) {
+            quickState = 2;
+            place_overlay(quickPanel, 1.8f, 0.06f);
+            ov->ShowOverlay(quickPanel);
+        }
+    }
+}
+
+extern "C" bool stream_active()
+{
+    return streamWasActive;
+}
+
+extern "C" void theater_recenter()
+{
+    apply_theater(VROverlay(), true);
+}
+
+extern "C" void theater_config(float width, float dist, float curv)
+{
+    if (width >= 1.5f && width <= 5.0f) theaterWidth = width;
+    if (dist >= 1.4f && dist <= 4.5f) theaterDist = dist;
+    if (curv >= 0.0f && curv <= 0.65f) theaterCurv = curv;
+    apply_theater(VROverlay(), true);
+}
+
+extern "C" void theater_focus()
+{
+    auto ov = VROverlay();
+    if (standalone && quickState == 2 && quickPanel) {
+        quickState = 0;
+        ov->HideOverlay(quickPanel);
+    }
+    apply_theater(ov, false);
+}
+
 extern "C" bool visible()
 {
     auto ov = VROverlay();
     auto now = std::chrono::steady_clock::now();
+    poll_stream_overlay(ov, now);
     if (standalone) {
         poll_trigger(false);
         uint32_t pid = VRApplications()->GetCurrentSceneProcessId();

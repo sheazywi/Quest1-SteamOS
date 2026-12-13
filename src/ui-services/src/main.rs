@@ -185,6 +185,8 @@ fn main() -> Result<()> {
         Some("catalog") => stream::catalog(),
         Some("friends" | "downloads") => stream::page(&std::env::args().nth(1).unwrap()),
         Some("stream") => stream::start(std::env::args().nth(2).ok_or("missing game")?.parse()?),
-        _ => Err("expected patch, menu, catalog or stream".into()),
+        Some("desktop") => stream::desktop(),
+        Some("stop-stream") => stream::stop(),
+        _ => Err("expected patch, menu, catalog, stream, desktop or stop-stream".into()),
     }
 }

@@ -536,8 +536,16 @@ impl Panel {
             (
                 Rect(530, 545, 58, 54),
                 13,
-                "PC games",
-                Go(View::Pc),
+                if self.stream_active || self.stats.link {
+                    "Remote PC (Live)"
+                } else {
+                    "PC Desktop & Games"
+                },
+                Go(if self.stream_active || self.stats.link {
+                    View::Link
+                } else {
+                    View::Pc
+                }),
                 matches!(self.view, View::Pc | View::Link),
             ),
             (Rect(594, 545, 48, 54), 14, "Open Steam dashboard", Steam, self.warning),
@@ -617,13 +625,53 @@ impl Panel {
                 p.block(Rect(286, 552, 92, 40), CARD);
                 p.label(Rect(298, 552, 74, 40), 16, LIGHT, "Cancel");
             }
+        } else if self.stream_active || self.stats.link {
+            // Live Remote PC taskbar pills: click to focus Theater Mode or manage screens/apps.
+            let name = if self.active_stream_name.is_empty() {
+                "PC Desktop"
+            } else {
+                self.active_stream_name.as_str()
+            };
+            let pill = Rect(284, 551, 122, 42);
+            if interactive {
+                self.targets.push((pill, TheaterFocus));
+            }
+            let focus_p = self.hover == Some(pill);
+            if focus_p {
+                hover_label = Some("Return to Theater");
+            }
+            p.round(pill, if focus_p { FOCUS } else { 0x1b3326 }, 8.);
+            p.color(0x76c62f);
+            p.circle(296, 572, 4);
+            p.label(Rect(305, 551, 96, 42), 12, LIGHT, name);
+
+            let mgr = Rect(410, 551, 50, 42);
+            if interactive {
+                self.targets.push((mgr, Go(View::Link)));
+            }
+            let focus_m = self.hover == Some(mgr);
+            if focus_m {
+                hover_label = Some("Screens & PC apps");
+            }
+            p.round(
+                mgr,
+                if self.view == View::Link {
+                    0x243b55
+                } else if focus_m {
+                    FOCUS
+                } else {
+                    0x253241
+                },
+                8.,
+            );
+            p.icon(mgr.0 + 25, mgr.1 + 21, 13, LIGHT, 0x253241);
         }
         let msg = if !self.status.is_empty() {
             self.status
         } else {
             hover_label.unwrap_or("")
         };
-        if !msg.is_empty() {
+        if !msg.is_empty() && !(self.stream_active || self.stats.link) {
             let x = if self.confirm.is_some() { 384 } else { 286 };
             p.label(Rect(x, 547, 462 - x, 50), 13, SUB, msg);
         }
