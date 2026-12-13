@@ -48,6 +48,7 @@ gcc -std=gnu11 -O2 -Wall -Wextra -fPIC -shared -fvisibility=hidden \
 mv -f /usr/local/lib/libquest1_streamovr.so.new /usr/local/lib/libquest1_streamovr.so
 chmod 0755 /usr/local/lib/libquest1_streamovr.so
 ln -sf ../libquest1_streamovr.so /usr/local/lib/quest1-streamclient/libopenvr_api.so
+ln -sf ../libquest1_streamovr.so /usr/local/lib/quest1-streamclient/openvr_api.so
 ```
 
 ### 2. 3D Luxury Cinema (`q1-cinema` + SPIR-V shaders)
