@@ -30,6 +30,12 @@ impl Drop for Image {
     }
 }
 type Key = (u32, i32, i32);
+pub fn path_id(path: &std::path::Path) -> u32 {
+    path.as_os_str()
+        .as_encoded_bytes()
+        .iter()
+        .fold(2166136261u32, |h, &b| (h ^ b as u32).wrapping_mul(16777619))
+}
 const LIMIT: usize = 3 << 20;
 #[derive(Default)]
 pub struct Cache {

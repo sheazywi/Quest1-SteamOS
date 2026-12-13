@@ -233,7 +233,7 @@ pub fn load(installed: &[(u32, String)]) -> Vec<Game> {
     list.sort_by_key(|g| (std::cmp::Reverse(g.last), g.id));
     list
 }
-pub fn screenshots() -> Vec<(u32, String)> {
+pub fn screenshots() -> Vec<(u32, String, std::path::PathBuf)> {
     let mut out = vec![];
     for user in fs::read_dir(root().join("userdata"))
         .into_iter()
@@ -255,7 +255,7 @@ pub fn screenshots() -> Vec<(u32, String)> {
             {
                 let name = file.file_name().to_string_lossy().into_owned();
                 if name.ends_with(".jpg") || name.ends_with(".png") {
-                    out.push((id, name))
+                    out.push((id, name, file.path()))
                 }
             }
         }

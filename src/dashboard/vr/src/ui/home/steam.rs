@@ -329,7 +329,11 @@ impl Panel {
             View::Library | View::Game(_) => 1,
             View::Store => 2,
             View::Friends => 3,
-            View::News | View::Article(_) | View::Notifications | View::Shots => 4,
+            View::News
+            | View::Article(_)
+            | View::Notifications
+            | View::Shots
+            | View::Shot(_) => 4,
             View::Downloads => 5,
             View::Controls | View::Wifi | View::Blue | View::Performance | View::Link => 6,
             View::Pc => 7,

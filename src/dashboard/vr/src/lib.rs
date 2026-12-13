@@ -533,6 +533,7 @@ fn all_pages_stay_in_quest_and_warn_for_steam() {
         View::Article(99),
         View::Notifications,
         View::Shots,
+        View::Shot(0),
         View::Wifi,
         View::Blue,
         View::Performance,

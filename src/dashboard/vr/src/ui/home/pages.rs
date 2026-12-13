@@ -121,7 +121,7 @@ impl View {
             Self::Shots => Some(
                 crate::library::screenshots()
                     .into_iter()
-                    .map(|(id, name)| Row {
+                    .map(|(id, name, _)| Row {
                         title: name,
                         detail: format!("App {id}"),
                         key: String::new(),
@@ -561,6 +561,8 @@ impl Panel {
                 } else if let Some(post) = self.posts.get(idx - online) {
                     self.targets.push((r, Go(Article(post.gid))))
                 }
+            } else if self.view == Shots {
+                self.targets.push((r, Go(Shot(idx))))
             } else if matches!(self.view, Wifi | Blue) {
                 self.targets.push((r, RowAction(idx)))
             }

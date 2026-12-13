@@ -19,6 +19,7 @@ pub enum View {
     Article(u64),
     Notifications,
     Shots,
+    Shot(usize),
     Wifi,
     Blue,
     Performance,
@@ -150,6 +151,41 @@ impl Panel {
             }
         }
     }
+    fn shot_view(&mut self, p: &Pen, i: usize) {
+        let shots = crate::library::screenshots();
+        self.tile(p, Rect(880, 48, 128, 36), "‹ Media", Go(View::Shots), false);
+        p.text(76, 72, 22, LIGHT, "Media");
+        let Some((id, name, path)) = shots.get(i) else {
+            p.text(76, 120, 17, SUB, "This screenshot is gone");
+            return;
+        };
+        let title = self
+            .catalog
+            .iter()
+            .find(|g| g.id == *id)
+            .map(|g| g.title.clone())
+            .unwrap_or_else(|| format!("App {id}"));
+        p.text(76, 100, 14, SUB, &format!("{title} · {name}"));
+        let key = (crate::art::path_id(path), 512, 288);
+        if let Some(bytes) = self.covers.file(key, path) {
+            unsafe {
+                let s = cairo_image_surface_create_for_data(
+                    bytes.as_mut_ptr(),
+                    0,
+                    512,
+                    288,
+                    512 * 4,
+                );
+                cairo_set_source_surface(p.0, s, 256., 120.);
+                cairo_paint(p.0);
+                cairo_surface_destroy(s)
+            }
+        } else {
+            p.card(Rect(256, 120, 512, 288), CARD);
+            p.text(276, 264, 17, SUB, "Preview unavailable");
+        }
+    }
+
     pub(super) fn home(&mut self, p: &Pen) {
         self.targets.clear();
         if self.view == View::Home {
@@ -158,6 +194,10 @@ impl Panel {
         self.rail(p, true);
         self.top_bar(p, true);
         if self.page_body(p) {
+            return;
+        }
+        if let View::Shot(i) = self.view {
+            self.shot_view(p, i);
             return;
         }
         if let View::Game(id) = self.view {
