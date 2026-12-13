@@ -7,9 +7,11 @@ use std::{
     time::Duration,
 };
 
+mod audioring;
 mod echo;
 mod keys;
 mod power;
+mod throttle;
 
 fn run(seconds: u32, program: &str, args: &[&str]) -> io::Result<()> {
     let status = Command::new("/usr/bin/timeout")
@@ -51,8 +53,10 @@ fn main() -> io::Result<()> {
         Some("power") => keys::listen(keys::Mode::Power),
         Some("jack") => keys::listen(keys::Mode::Jack),
         Some("echo") => echo::monitor(),
+        Some("audioring") => audioring::run(),
+        Some("throttle") => throttle::run(env::args().nth(2).as_deref()),
         _ => Err(io::Error::other(
-            "expected battery, wifi, volume, power, jack or echo",
+            "expected battery, wifi, volume, power, jack, echo, audioring or throttle",
         )),
     }
 }
