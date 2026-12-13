@@ -132,6 +132,10 @@ standalone laser input and right Oculus tap toggle is pending.
 
 ## 2026-12-13 — Steam's dashboard during Steam Link VR
 
+*Superseded the same day: our panel is now the dashboard of a Steam Link VR session and this switch is its fallback
+(see the section below, "Our panel is the dashboard of a Steam Link VR session"). The mechanism described here is
+still how Steam's dashboard is started when it is asked for.*
+
 In a Steam Link VR session (SteamVR on the PC, vrlink here) Steam's own dashboard is the UI, and our panel only
 stands aside. But the STEAM button opened nothing: with `enableDashboard` false there was no dashboard to hand over
 to. It is now switched on for the length of the session only, by `q1-panel` (`host_poll` / `host_stop` in
@@ -176,6 +180,36 @@ it, is still to be confirmed by the wearer.
 Not explained: the first try of the live switch, in a real session with nobody wearing the headset, ended ~20 s later
 with vrcompositor aborting in a `Connection` thread (glibc's assertion in `pthread_mutex_lock`), just as a test client
 connected or left. A core with the same thread name is from 08:48 that day, before any of this. It did not come back in the later tests.
+
+## 2026-12-13 — Our panel is the dashboard of a Steam Link VR session
+
+The user's choice (2026-12-13, asked directly because it reverses the earlier instruction): in a Steam Link VR
+session **our** panel is the dashboard, and Steam's is the fallback. `q1-panel` runs standalone (`enableDashboard`
+false, `VRApplication_Overlay`), so nothing of Steam's dashboard host or its 8 web helpers needs to run for the
+session to have a working dashboard — the ~300-500 MB stays free unless the fallback is asked for.
+
+What the bridge does while vrlink is the scene app (`visible()`, first branch after `poll_stream_overlay`):
+
+- The STEAM button (right Oculus tap through `/dev/shm/quest1-sysbtn`) and the left Menu long press open our quick
+  panel over the PC's VR scene, as they do over a local one: `toggle_quick` no longer returns early in a session, and
+  `quick_show` is callable again. `visible()` returns `quickState != 0`, so the Rust loop runs at its active rate
+  (50 Hz, laser input, smooth scrolling) while our panel is up and idles otherwise.
+- One dock at a time: while our panel is shown, Steam's bar (`valve.steam.gamepadui.bar`) is hidden every 500 ms and
+  the bar/footer Steam showed is hidden when the panel closes (`help_steam_dashboard(open=false)`).
+- The headset-worn handler still does not open the panel mid-session (it would cover the game on every wear); only an
+  explicit press does.
+- Steam's dashboard is the fallback (`hostWanted`): it is switched on (the mechanism in the section above) only when
+  asked for from our UI ("Open Steam dashboard", `dashboard_action(true)`) or when our quick panel does not exist, and
+  it is opened as soon as its host is up. At the session's start nothing of Steam's starts any more; `host_poll`
+  returns immediately unless `hostWanted`, and `host_stop` runs at the session's end as before.
+
+The users of the panel in a session see the Remote PC & Theater view with "Steam Link VR • SteamVR on PC" and
+"Stop SteamVR session" (`vr_stream_active`), plus the taskbar/monitors/games entries that were already there.
+
+Checked on the headset: panel relinked with RUNPATH verified, installed atomically (backup `/tmp/q1-panel.bak4`),
+restarted through `q1restart.sh`; it starts standalone, shows the quick panel and logs the bar removal as before
+(`savedW: 1.000`). Not checked yet: the session itself worn (STEAM opening our panel over vrlink, laser on it, the
+fallback opening Steam's dashboard), and Theater with a real PC stream.
 
 ## 2026-12-12 — Touch bindings for local games
 

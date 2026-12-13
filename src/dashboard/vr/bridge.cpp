@@ -204,9 +204,8 @@ static void apply_theater(IVROverlay *ov, bool reposition)
 
 static void toggle_quick(bool dashboardOpen)
 {
-    // During a Steam Link VR session Steam's own dashboard is the UI; ours
-    // stands fully aside (resource limiting only) until the VR session ends.
-    if (vrSessionWasActive) return;
+    // Works in a Steam Link VR session too: there our panel is the dashboard (2026-12-13), and Steam's own is the
+    // fallback (hostWanted), so the STEAM button and the menu long press open ours over the PC's VR scene.
     quickState = dashboardOpen || quickState == 2 ? 0 : 2;
     if (quickPanel) {
         if (quickState == 2) {
@@ -591,6 +590,9 @@ extern "C" void controller_batteries(float *left, float *right)
 // and the web helpers are ended. quest1-frame-settings writes false again at every SteamVR start.
 static constexpr auto kHostMarker = "/run/user/1000/q1-steam-dashboard"; // the setting is on because of us
 static bool hostOn;
+// Our panel is the dashboard of a Steam Link VR session (2026-12-13); Steam's dashboard is the fallback and its web
+// helpers (~300-500 MB of the headset's 4 GB) are only started when the user asks for it or ours cannot present.
+static bool hostWanted;
 static pid_t hostPid;
 static std::chrono::steady_clock::time_point hostNext;
 
@@ -642,6 +644,8 @@ static long mem_available_mb()
     return kb < 0 ? -1 : kb / 1024;
 }
 
+static void host_stop();
+
 static bool set_host_setting(bool on)
 {
     EVRSettingsError err = VRSettingsError_None;
@@ -655,6 +659,11 @@ static bool set_host_setting(bool on)
 static void host_poll(std::chrono::steady_clock::time_point now)
 {
     if (hostPid > 0 && waitpid(hostPid, nullptr, WNOHANG) != 0) hostPid = 0;
+    // Fallback only: nothing of Steam's dashboard runs until something asks for it (hostWanted).
+    if (!hostWanted) {
+        if (hostOn) host_stop();
+        return;
+    }
     if (now < hostNext) return;
     hostNext = now + std::chrono::seconds(10);
     if (hostPid > 0) return;
@@ -712,7 +721,10 @@ static void poll_stream_overlay(IVROverlay *ov, std::chrono::steady_clock::time_
     const bool vrActive = is_vrlink(scenePid);
     if (vrActive && !vrSessionWasActive) {
         vrSessionWasActive = true;
-        hostNext = now + std::chrono::seconds(5); // the stream's own start first (memory)
+        // Our panel is the dashboard here; Steam's host waits to be asked for (hostWanted), so the stream's own
+        // start gets the memory first.
+        hostWanted = false;
+        hostNext = now + std::chrono::seconds(5);
         stop_cinema();
         streamWasActive = false;
         streamOv = k_ulOverlayHandleInvalid;
@@ -727,6 +739,7 @@ static void poll_stream_overlay(IVROverlay *ov, std::chrono::steady_clock::time_
         fprintf(stderr, "q1-panel: VR scene active (pid=%u), Theater stands down\n", scenePid);
     } else if (!vrActive && vrSessionWasActive) {
         vrSessionWasActive = false;
+        hostWanted = false;
         host_stop();
         fprintf(stderr, "q1-panel: VR scene ended\n");
         if (standalone && quickState == 0 && quickPanel) {
@@ -839,24 +852,34 @@ extern "C" bool visible()
     auto now = std::chrono::steady_clock::now();
     poll_stream_overlay(ov, now);
     if (vrSessionWasActive) {
-        // Steam Link VR session (SteamVR on the PC): Steam's dashboard/bar is
-        // what the user gets. Ours hides, never steals the dashboard back,
-        // gives Steam's bar/footer back (once, as the session starts), and reports inactive so the Rust UI
-        // idles — our panel's only job here is limiting resources. Everything
-        // resumes when the VR scene ends (poll_stream_overlay clears the flag).
+        // Steam Link VR session (SteamVR on the PC). Our panel is the dashboard here (2026-12-13): the STEAM button
+        // and the menu long press open it over the PC's VR scene, and the taskbar/monitors/games it offers work in
+        // the session. Steam's own dashboard is the fallback: it only runs when asked for from our UI or when ours
+        // cannot present (hostWanted), because its web helpers take ~300-500 MB. While our panel is up, Steam's bar
+        // is hidden so there is one dock, not two; when it is down and Steam's host runs, Steam's bar stays its own.
         poll_trigger(ov->IsDashboardVisible());
-        if (quickState == 2 && quickPanel) {
-            quickState = 0;
-            ov->HideOverlay(quickPanel);
+        if (!quickPanel) hostWanted = true; // ours cannot present: Steam's dashboard is the way in
+        if (quickState == 2) {
+            help_steam_dashboard(ov, false, now);
+            if (now >= nextBar) {
+                set_bar(ov, false);
+                nextBar = now + std::chrono::milliseconds(500);
+            }
+        } else if (hostWanted) {
+            // Steam's dashboard is the fallback and was asked for: open it as soon as its host is up.
+            const bool open = ov->IsDashboardVisible();
+            help_steam_dashboard(ov, open, now);
+            if (!open && hostOn && now >= nextTry) {
+                ov->ShowDashboard(steam);
+                nextTry = now + std::chrono::seconds(1);
+            }
+        } else if (hostOn) {
+            help_steam_dashboard(ov, ov->IsDashboardVisible(), now);
         }
-        if (barShown) {
-            barShown = false;
-            if (barPanel) ov->HideOverlay(barPanel);
-        }
+        host_poll(now);
         wasOpen = ov->IsDashboardVisible();
-        help_steam_dashboard(ov, wasOpen, now);
         retryUntil = {};
-        return false;
+        return quickState != 0;
     }
     if (standalone) {
         poll_trigger(false);
@@ -939,7 +962,6 @@ extern "C" bool game_running()
 // quick panel takes over (unless the dashboard is already showing it).
 extern "C" void quick_show()
 {
-    if (vrSessionWasActive) return; // Steam's dashboard owns VR sessions
     if (VROverlay()->IsDashboardVisible()) return;
     quickState = 2;
     if (quickPanel) {
@@ -959,8 +981,18 @@ extern "C" bool dashboard_action(bool stock)
 {
     auto ov = VROverlay();
     if (vrSessionWasActive) {
-        // Not ours to drive during a Steam Link VR session.
-        return false;
+        // Our panel is the dashboard of a Steam Link VR session; Steam's is the fallback and starts only when asked
+        // for here (its web helpers cost ~300-500 MB, so they never run unasked). Closing ours closes ours only.
+        quickState = 0;
+        if (quickPanel) ov->HideOverlay(quickPanel);
+        if (!stock) return true;
+        VROverlayHandle_t target;
+        if (ov->FindOverlay(steam, &target) != VROverlayError_None) return false;
+        hostWanted = true;
+        hostNext = {};
+        host_poll(std::chrono::steady_clock::now());
+        ov->ShowDashboard(steam);
+        return true;
     }
     bool wasQuick = quickState != 0;
     quickState = 0;

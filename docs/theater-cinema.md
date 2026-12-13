@@ -15,11 +15,13 @@ games with SteamVR running **on your PC**, use **▶ SteamVR on PC** in the same
 Remote PC & Theater tab. Steam then spawns `run_vrlink.sh` and your PC renders
 the VR scene (Steam Link VR) — there is no cinema screen, and the panel's
 Disconnect there stops Steam Link VR cleanly. During the session the **STEAM
-button (right Oculus)** opens Steam's own dashboard and bottom bar, not our
-panel; give it about 10 seconds after the PC's world appears. Our panel comes
-back when the session ends ([desktop.md](desktop.md), "Steam's dashboard during
-Steam Link VR"). Make sure SteamVR is installed
-and running on the PC first, with `driver_vrlink` enabled.
+button (right Oculus)** opens **our** panel over the PC's VR scene (the left Menu
+long press works too), with the Remote PC & Theater tab, the taskbar, monitors and
+games; pressing it again closes the panel. Steam's own dashboard is the fallback:
+choose **Open Steam dashboard** in our panel and it starts Steam's, with its
+bottom bar ([desktop.md](desktop.md), "Our panel is the dashboard of a Steam Link
+VR session"). Our panel comes back by itself when the session ends. Make sure
+SteamVR is installed and running on the PC first, with `driver_vrlink` enabled.
 
 ### Stream a PC game ("Play on PC")
 1. Open **Library** or **PC Games** and choose any PC-hosted title.
