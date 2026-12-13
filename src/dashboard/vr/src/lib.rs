@@ -24,7 +24,6 @@ unsafe extern "C" {
     fn game_running() -> bool;
     fn controller_batteries(left: *mut f32, right: *mut f32);
     fn bar_submit(pixels: *const u8, w: u32, h: u32) -> bool;
-    fn bar_active() -> bool;
     fn quick_show();
     fn time(t: *mut i64) -> i64;
     fn localtime_r(t: *const i64, tm: *mut Tm) -> *mut Tm;
@@ -205,8 +204,6 @@ fn run() -> Result<()> {
     loop {
         let active =
             unsafe { visible() } && !std::path::Path::new("/tmp/quest1-panels-off").exists();
-        // The separate bar overlay replaces the dock inside the dashboard.
-        ui.dock_detached = unsafe { bar_active() };
         if active != shown {
             shown = active;
             if active {

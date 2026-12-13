@@ -462,10 +462,6 @@ impl Panel {
             p.icon(r.0 + r.2 / 2, r.1 + r.3 / 2, icon_idx, col, bg);
         }
 
-        // Grab handle under the dock: dragging it moves the bar in the room
-        // (bridge.cpp takes the bottom strip of this texture as the drag zone).
-        p.card(Rect(398, 594, 64, 4), 0x7a8590);
-
         // Controller + headset battery cluster in bottom bar
         let bat_r = Rect(774, 547, 94, 50);
         if interactive {

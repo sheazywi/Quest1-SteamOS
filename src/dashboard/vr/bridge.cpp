@@ -250,7 +250,9 @@ extern "C" bool visible()
     if (!open || (mine && (entered || now >= grantUntil))) allowed = false;
     if (!open) selected = false;
     if (mine) selected = true;
-    bool wantBar = barReady && ((open && mine) || quickState == 1);
+    // The dashboard draws its own dock (same workspace, draggable). The separate
+    // bar is only for when the dashboard is closed.
+    bool wantBar = barReady && quickState == 1 && !open;
     if (wantBar != barShown) {
         barShown = wantBar;
         if (wantBar) {
