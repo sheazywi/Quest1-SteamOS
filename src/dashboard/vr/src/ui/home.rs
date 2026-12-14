@@ -1,582 +1,260 @@
-mod pages;
-mod steam;
+//! The first page: the recent games, then what is new, the friends, and the store's picks.
 use super::*;
-use crate::library::Game;
-use Command::*;
-#[derive(Default, PartialEq, Clone, Copy, Debug)]
-pub enum View {
-    #[default]
-    Home,
-    Library,
-    Pc,
-    Search,
-    Game(u32),
-    Controls,
-    Store,
-    Friends,
-    Downloads,
-    News,
-    Article(u64),
-    Notifications,
-    Shots,
-    Shot(usize),
-    Wifi,
-    Blue,
-    Performance,
-    Power,
-    Link,
+use crate::{art::Art, device::Action, library::Game};
+use kit::{Look, is_playing, presence};
+
+const CARDS: i32 = 66; // the games' row
+const CARD_H: i32 = 178;
+const FIRST: i32 = 380;
+const NEXT: i32 = 119;
+const BELOW: i32 = 354; // what the tab shows
+
+// Two posts of the same app can share a gid.
+pub(super) fn unique(posts: &[crate::news::Post]) -> Vec<crate::news::Post> {
+    let mut seen = std::collections::HashSet::new();
+    posts.iter().filter(|p| seen.insert(p.gid)).cloned().collect()
 }
-impl Pen {
-    pub(super) fn label(&self, r: Rect, size: i32, n: u32, text: &str) {
-        let Rect(x, y, _, h) = r;
-        self.clip(r, || {
-            self.text(x, y + h / 2 + size / 3, size, n, text);
-        });
+pub(super) fn ago(then: u64, now: u64) -> String {
+    let s = |n: u64, unit: &str| format!("{n} {unit}{} ago", if n == 1 { "" } else { "s" });
+    match now.saturating_sub(then) {
+        _ if then == 0 => "Steam news".into(),
+        d if d < 3600 => s((d / 60).max(1), "minute"),
+        d if d < 86_400 => s(d / 3600, "hour"),
+        d if d < 60 * 86_400 => s(d / 86_400, "day"),
+        d if d < 730 * 86_400 => s(d / (30 * 86_400), "month"),
+        d => s(d / (365 * 86_400), "year"),
     }
 }
+pub(super) fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+pub(super) fn played(minutes: u64) -> String {
+    match minutes {
+        0 => "Not played yet".into(),
+        m if m < 60 => format!("{m} min played"),
+        m => format!("{:.1} h played", m as f64 / 60.),
+    }
+}
+pub(super) fn place(g: &Game) -> &'static str {
+    match (g.installed, g.pc) {
+        (true, true) => "On this headset and your PC",
+        (true, _) => "On this headset",
+        (_, true) => "On your PC",
+        _ => "Not installed",
+    }
+}
+/// The store writes "-40%  ·  $11.99": the discount, then the price.
+fn sale(row: &Row) -> (&str, &str) {
+    row.detail.split_once("  ·  ").unwrap_or(("", &row.detail))
+}
+/// Playing first, then online, then the rest, each with its place in the list it came from.
+pub(super) fn in_order(rows: &[Row]) -> Vec<(usize, Row)> {
+    let mut out: Vec<_> = rows.iter().cloned().enumerate().collect();
+    out.sort_by_key(|(_, r)| (!is_playing(&r.detail), !r.active));
+    out
+}
+
 impl Panel {
-    pub(super) fn warning_page(&mut self, p: &Pen) {
-        self.targets.clear();
-        p.block(Rect(0, 0, W as i32, H as i32), BG);
-        p.card(Rect(128, 120, 768, 368), CARD);
-        p.block(Rect(128, 120, 768, 5), MINT);
-        p.text(176, 188, 28, LIGHT, "Open the SteamOS dashboard?");
-        p.text(
-            176,
-            246,
-            19,
-            SUB,
-            "Steam's dashboard uses extra memory and may slow down",
-        );
-        p.text(
-            176,
-            278,
-            19,
-            SUB,
-            "your headset or cause stuttering in VR.",
-        );
-        p.text(
-            176,
-            326,
-            15,
-            MINT,
-            "Returns to Quest automatically in 15 seconds if not confirmed.",
-        );
-        self.tile(p, Rect(176, 376, 288, 64), "Stay in Quest", Cancel, true);
-        self.tile(
-            p,
-            Rect(486, 376, 354, 64),
-            "Open Steam dashboard",
-            AcceptSteam,
-            false,
-        );
+    /// The page is lit by the picture at its top, as SteamOS lights its home.
+    pub(super) fn glow(&mut self, p: &Pen, art: &Art) {
+        if let Art::Ready(picture) = art {
+            self.tint = picture.tint;
+        }
+        if self.tint != 0 {
+            // the surface's own corner at the right; the rail hides the left one
+            p.clip(Rect(68, 0, 956, 330), || p.fade(Rect(40, 0, 984, 330), self.tint, 0.34, 18));
+        }
     }
-    fn tile(&mut self, p: &Pen, r: Rect, title: &str, cmd: Command, selected: bool) {
-        self.push_target(r, cmd);
-        let focus = self.is_hovered(r);
-        let Rect(x, y, w, h) = r;
-        p.block(
-            r,
-            if focus {
-                FOCUS
-            } else if selected {
-                CARD_ACTIVE
+    pub(super) fn home_page(&mut self, p: &Pen) {
+        let n = self.catalog.len() as i32;
+        let clip = Rect(LEFT - 4, CARDS - 4, W as i32 - LEFT + 4, CARD_H + 8);
+        let width = if n == 0 { 0 } else { FIRST + (n - 1) * (NEXT + 12) };
+        let scroll = self.set_scroll_max((width - (RIGHT - LEFT)).max(0) as f32);
+        let spot = |i: i32| {
+            if i == 0 {
+                Rect(LEFT - scroll, CARDS, FIRST, CARD_H)
             } else {
-                CARD
-            },
-        );
-        if selected {
-            p.block(Rect(x, y, 4, h), MINT);
-        }
-        p.label(Rect(x + 12, y, w - 18, h), 17, LIGHT, title)
-    }
-    fn cover(&mut self, p: &Pen, r: Rect, g: &Game, interactive: bool) {
-        let Rect(x, y, w, h) = r;
-        if interactive {
-            self.push_target(r, Go(View::Game(g.id)))
-        }
-        if interactive && self.is_hovered(r) {
-            p.card(Rect(x - 4, y - 4, w + 8, h + 8), MINT)
-        }
-        if let Some(bytes) = self.covers.get((g.id, w, h)) {
-            unsafe {
-                let s = cairo_image_surface_create_for_data(bytes.as_mut_ptr(), 0, w, h, w * 4);
-                cairo_set_source_surface(p.0, s, x as f64, y as f64);
-                cairo_paint(p.0);
-                p.color(BG);
-                cairo_surface_destroy(s)
+                Rect(LEFT + FIRST + 12 + (i - 1) * (NEXT + 12) - scroll, CARDS, NEXT, CARD_H)
             }
-        } else {
-            let colors = [0x254567, 0x234c50, 0x513659, 0x534137, 0x2c3866];
-            p.card(r, colors[g.id as usize % colors.len()]);
-            let max = ((w - 18) / 10) as usize;
-            let mut words = g.title.split_whitespace().peekable();
-            let mut lines = Vec::new();
-            while let Some(first) = words.next() {
-                let mut row = first.to_owned();
-                while words
-                    .peek()
-                    .is_some_and(|s| row.chars().count() + s.chars().count() < max)
-                {
-                    row.push(' ');
-                    row.push_str(words.next().unwrap())
-                }
-                lines.push(row);
-                if lines.len() >= 3 {
-                    break;
-                }
-            }
-            for (i, row) in lines.iter().enumerate() {
-                p.label(
-                    Rect(
-                        x + 10,
-                        y + h / 2 - lines.len() as i32 * 12 + i as i32 * 24,
-                        w - 18,
-                        24,
-                    ),
-                    16,
-                    LIGHT,
-                    row,
-                )
-            }
-        }
-    }
-    fn shot_view(&mut self, p: &Pen, i: usize) {
-        let shots = crate::library::screenshots();
-        self.tile(p, Rect(880, 48, 128, 36), "‹ Media", Go(View::Shots), false);
-        p.text(76, 72, 22, LIGHT, "Media");
-        let Some((id, name, path)) = shots.get(i) else {
-            p.text(76, 120, 17, SUB, "This screenshot is gone");
-            return;
         };
-        let title = self
-            .catalog
+        let seen: Vec<(i32, Rect)> =
+            (0..n).map(|i| (i, spot(i))).filter(|(_, r)| r.intersect(clip).is_some()).collect();
+        // The line under the row is about the game pointed at last, or the first in sight.
+        if let Some((i, _)) = seen.iter().find(|(_, r)| self.hover.is_some() && self.hover == r.intersect(clip)) {
+            self.chosen = self.catalog[*i as usize].id;
+        }
+        let chosen = seen
             .iter()
-            .find(|g| g.id == *id)
-            .map(|g| g.title.clone())
-            .unwrap_or_else(|| format!("App {id}"));
-        p.text(76, 100, 14, SUB, &format!("{title} · {name}"));
-        let key = (crate::art::path_id(path), 512, 288);
-        if let Some(bytes) = self.covers.file(key, path) {
-            unsafe {
-                let s = cairo_image_surface_create_for_data(
-                    bytes.as_mut_ptr(),
-                    0,
-                    512,
-                    288,
-                    512 * 4,
-                );
-                cairo_set_source_surface(p.0, s, 256., 120.);
-                cairo_paint(p.0);
-                cairo_surface_destroy(s)
+            .find(|(i, _)| self.catalog[*i as usize].id == self.chosen)
+            .or_else(|| seen.iter().find(|(_, r)| r.0 >= LEFT - 8))
+            .copied();
+        if let Some((i, r)) = chosen {
+            let art = self.covers.game(self.catalog[i as usize].id, r.2, r.3);
+            self.glow(p, &art);
+        }
+        self.with_clip(p, clip, |this| {
+            for &(i, r) in &seen {
+                let g = this.catalog[i as usize].clone();
+                this.cover(p, r, &g, Go(View::Game(g.id)));
+            }
+        });
+        if let Some((i, _)) = chosen {
+            let g = self.catalog[i as usize].clone();
+            p.title(Rect(LEFT, 251, 560, 26), 19, LIGHT, &g.title);
+            p.circle(LEFT + 5, 287, 4, if g.installed || g.pc { GREEN } else { DIM });
+            let time = if g.recent > 0 {
+                format!("{:.1} h in the last two weeks", g.recent as f64 / 60.)
+            } else {
+                played(g.minutes)
+            };
+            p.label(Rect(LEFT + 18, 277, 540, 20), 14, SUB, &format!("{}  ·  {time}", place(&g)));
+            let mut right = RIGHT;
+            if g.pc {
+                right -= 156;
+                let r = Rect(right, 254, 156, 40);
+                self.button(p, r, Look::Play, Some(Icon::Play), "Play on PC", Run(Action::Stream(g.id)));
+                right -= 10;
+            }
+            if g.installed {
+                let look = if g.pc { Look::Plain } else { Look::Play };
+                let r = Rect(right - 156, 254, 156, 40);
+                self.button(p, r, look, Some(Icon::Headset), "Play here", Run(Action::Start(g.id)));
             }
         } else {
-            p.card(Rect(256, 120, 512, 288), CARD);
-            p.text(276, 264, 17, SUB, "Preview unavailable");
-        }
-    }
-
-    pub(super) fn home(&mut self, p: &Pen) {
-        self.targets.clear();
-        if self.view == View::Home {
-            return self.steam_home(p);
-        }
-        self.rail(p, true);
-        self.top_bar(p, true);
-        if self.page_body(p) {
-            return;
-        }
-        if let View::Shot(i) = self.view {
-            self.shot_view(p, i);
-            return;
-        }
-        if let View::Game(id) = self.view {
-            if let Some(g) = self.catalog.iter().find(|g| g.id == id).cloned() {
-                self.cover(p, Rect(76, 60, 428, 232), &g, false);
-                p.label(Rect(530, 62, 474, 54), 24, LIGHT, &g.title);
-                p.text(
-                    530,
-                    146,
-                    16,
-                    MINT,
-                    if g.vr { "VR supported" } else { "Steam game" },
-                );
-                p.text(
-                    530,
-                    188,
-                    18,
-                    LIGHT,
-                    &format!("{:.1} hours played", g.minutes as f64 / 60.),
-                );
-                p.text(
-                    530,
-                    224,
-                    16,
-                    SUB,
-                    &format!("{:.1} hours in the last two weeks", g.recent as f64 / 60.),
-                );
-                p.text(
-                    76,
-                    366,
-                    17,
-                    SUB,
-                    if g.pc {
-                        "Installed on your PC. Steam Link will stream this game to the headset."
-                    } else {
-                        "No PC installation detected. Check Steam Link."
-                    },
-                );
-                if g.pc {
-                    self.play_pc(p, Rect(76, 406, 210, 58), g.id)
-                } else {
-                    self.tile(p, Rect(76, 406, 210, 58), "Steam Link", Go(View::Link), false)
-                }
-                self.tile(p, Rect(300, 406, 200, 58), "News", Go(View::News), false);
-                if g.installed {
-                    self.play_local(p, Rect(514, 406, 224, 58), id)
-                }
+            let text = if self.status.is_empty() {
+                "No games yet. Sign in to Steam to see your library."
             } else {
-                p.text(76, 120, 20, SUB, "Game unavailable")
-            }
-            return;
-        }
-        let mut indices: Vec<_> = (0..self.catalog.len()).collect();
-        if self.view == View::Search {
-            let q = self.query.to_lowercase();
-            indices.retain(|&i| self.catalog[i].title.to_lowercase().contains(&q));
-        }
-        if self.view == View::Pc {
-            indices.retain(|&i| self.catalog[i].pc);
-        }
-        if self.view == View::Library {
-            match self.library_tab {
-                1 => indices.retain(|&i| self.catalog[i].installed),
-                2 => indices.retain(|&i| self.catalog[i].pc),
-                3 => indices.retain(|&i| self.catalog[i].recent > 0),
-                _ => (),
-            }
-            match self.library_vr {
-                1 => indices.retain(|&i| self.catalog[i].vr),
-                2 => indices.retain(|&i| !self.catalog[i].vr),
-                _ => (),
-            }
-        }
-        if matches!(self.view, View::Library | View::Pc)
-            && (self.view == View::Pc || self.library_alpha)
-        {
-            indices.sort_by_cached_key(|&i| self.catalog[i].title.to_lowercase())
-        }
-        if self.view == View::Library {
-            // Screenshot_5 style: centered category pills with counts
-            let all_n = self.catalog.len();
-            let inst_n = self.catalog.iter().filter(|g| g.installed).count();
-            let pc_n = self.catalog.iter().filter(|g| g.pc).count();
-            let rec_n = self.catalog.iter().filter(|g| g.recent > 0).count();
-            let tabs = [
-                (format!("ALL GAMES  {all_n}"), 136),
-                (format!("INSTALLED  {inst_n}"), 132),
-                (format!("PC GAMES  {pc_n}"), 126),
-                (format!("RECENT  {rec_n}"), 114),
-            ];
-            let gap = 8;
-            let total: i32 = tabs.iter().map(|t| t.1).sum::<i32>() + gap * (tabs.len() as i32 - 1);
-            let mut x = 76 + (932 - total) / 2;
-            for (i, (label, w)) in tabs.into_iter().enumerate() {
-                let r = Rect(x, 46, w, 28);
-                self.targets.push((r, LibraryTab(i)));
-                let active = i == self.library_tab;
-                if active || self.hover == Some(r) {
-                    p.round(r, if active { 0x3b4754 } else { FOCUS }, 14.);
-                }
-                p.label(
-                    Rect(r.0 + 12, r.1, r.2 - 24, r.3),
-                    11,
-                    if active { LIGHT } else { SUB },
-                    &label,
-                );
-                x += w + gap;
-            }
-            // Second row: [ ALL | VR | NON-VR ] segmented capsule with white active pill
-            let seg = Rect(412, 80, 260, 28);
-            p.round(seg, 0x1a212b, 14.);
-            for (i, (label, w, ox)) in [("ALL", 84, 0), ("VR", 84, 86), ("NON-VR", 88, 172)]
-                .into_iter()
-                .enumerate()
-            {
-                let r = Rect(seg.0 + ox, seg.1, w, seg.3);
-                self.targets.push((r, LibraryVr(i)));
-                let active = i == self.library_vr;
-                let focus = self.hover == Some(r);
-                if active {
-                    p.round(r, 0xf4f7fb, 14.);
-                } else if focus {
-                    p.round(r, FOCUS, 14.);
-                }
-                p.label(
-                    Rect(r.0 + 18, r.1, r.2 - 24, r.3),
-                    11,
-                    if active { 0x131922 } else if focus { LIGHT } else { SUB },
-                    label,
-                );
-            }
-        } else {
-            let title = match self.view {
-                View::Search => "Search results",
-                View::Pc => "Installed on PC",
-                _ => "Recent games",
+                self.status
             };
-            p.text(76, 72, 22, LIGHT, title);
-            if self.view == View::Pc {
-                p.text(286, 72, 14, SUB, &format!("{} games", indices.len()));
-                self.tile(
-                    p,
-                    Rect(652, 46, 168, 34),
-                    "▶  PC Desktop",
-                    Run(Action::Desktop),
-                    self.stream_active,
-                );
-                self.tile(
-                    p,
-                    Rect(828, 46, 180, 34),
-                    "Theater & Screens",
-                    Go(View::Link),
-                    false,
-                );
-            } else {
-                p.text(900, 72, 15, SUB, &format!("{} games", indices.len()));
+            p.round(Rect(LEFT, CARDS, RIGHT - LEFT, CARD_H), PANEL, 12);
+            p.put(Rect(LEFT, CARDS + 40, RIGHT - LEFT, 40), 17, SUB, false, Align::Center, text);
+            let r = Rect(448, CARDS + 92, 200, 44);
+            self.button(p, r, Look::Plain, Some(Icon::Library), "Library", Go(View::Library));
+        }
+
+        for (x, icon, right, some) in [
+            (628, Icon::Back, false, self.scroll_target > 1.0),
+            (670, Icon::Next, true, self.scroll_target + 1.0 < self.scroll_max),
+        ] {
+            let r = Rect(x, 11, 36, 36);
+            if some {
+                self.knob(p, r, icon, Turn(right));
+            } else if self.scroll_max > 0. {
+                p.round(r, PANEL, 18);
+                p.icon(x + 18, 29, icon, 0x3a4552, PANEL);
             }
         }
-        if indices.is_empty() {
-            self.set_scroll_max(0.0);
-            p.text(76, 156, 19, SUB, "No matching games");
-            self.tile(p, Rect(76, 190, 220, 48), "Library", Go(View::Library), false)
-        } else if self.view == View::Search {
-            let clip = Rect(70, 86, 944, 184);
-            let content_w = indices.len() as i32 * 188;
-            let scroll = self.set_scroll_max((content_w - clip.2).max(0) as f32);
-            self.with_clip(p, clip, |this| {
-                for (i, &idx) in indices.iter().enumerate() {
-                    let x = 76 + i as i32 * 188 - scroll;
-                    if x + 174 < clip.0 || x > clip.0 + clip.2 {
-                        continue;
-                    }
-                    let g = this.catalog[idx].clone();
-                    this.cover(p, Rect(x, 90, 174, 140), &g, true);
-                    p.label(Rect(x, 232, 174, 30), 15, LIGHT, &g.title);
-                    if g.pc {
-                        p.block(Rect(x + 4, 94, if g.vr { 68 } else { 36 }, 22), 0x214969);
-                        p.text(x + 10, 110, 13, LIGHT, if g.vr { "PC + VR" } else { "PC" });
-                    }
-                }
-            });
-            p.scrollbar_h(Rect(76, 266, 932, 4), self.scroll, self.scroll_max);
-        } else {
-            let is_lib = self.view == View::Library;
-            let clip = if is_lib {
-                Rect(70, 114, 944, 424)
-            } else {
-                Rect(70, 86, 944, 452)
-            };
-            let rows = indices.len().div_ceil(6) as i32;
-            let pitch = if is_lib { 204 } else { 206 };
-            let content_h = rows * pitch + if is_lib { 32 } else { 8 };
-            let scroll = self.set_scroll_max((content_h - clip.3).max(0) as f32);
-            self.with_clip(p, clip, |this| {
-                for (i, &idx) in indices.iter().enumerate() {
-                    let i = i as i32;
-                    let (x, y, w, h) = if is_lib {
-                        (76 + i % 6 * 156, 118 + i / 6 * 204 - scroll, 144, 184)
-                    } else {
-                        (76 + i % 6 * 156, 90 + i / 6 * 206 - scroll, 142, 162)
-                    };
-                    let item_h = if is_lib { h } else { h + 32 };
-                    if y + item_h < clip.1 || y > clip.1 + clip.3 {
-                        continue;
-                    }
-                    let g = this.catalog[idx].clone();
-                    this.cover(p, Rect(x, y, w, h), &g, true);
-                    if !is_lib {
-                        p.label(Rect(x, y + h + 2, w, 30), 15, LIGHT, &g.title);
-                    }
-                    if g.pc {
-                        p.block(Rect(x + 4, y + 4, if g.vr { 68 } else { 36 }, 22), 0x214969);
-                        p.text(
-                            x + 10,
-                            y + 20,
-                            13,
-                            LIGHT,
-                            if g.vr { "PC + VR" } else { "PC" },
-                        );
-                    }
-                }
-            });
-            let track = if is_lib {
-                Rect(1010, 118, 4, 378)
-            } else {
-                Rect(1010, 90, 4, 444)
-            };
-            p.scrollbar_v(track, self.scroll, self.scroll_max);
+
+        let playing = self.home_friends.iter().filter(|r| is_playing(&r.detail)).count();
+        let friends = if playing > 0 { format!("Friends  ·  {playing} playing") } else { "Friends".into() };
+        let tabs = [("What's new", HomeTab(0)), (&friends, HomeTab(1)), ("From the store", HomeTab(2))];
+        self.choices(p, LEFT, 308, 34, &tabs, self.home_tab);
+        let all = [View::News, View::Friends, View::Store][self.home_tab.min(2)];
+        self.button(p, Rect(RIGHT - 92, 308, 92, 34), Look::Plain, None, "See all", Go(all));
+        match self.home_tab {
+            1 => self.home_friends_tab(p),
+            2 => self.home_store(p),
+            _ => self.home_news(p),
         }
-        // Bottom-right floating sort/filter pill on Library
-        if self.view == View::Library {
-            let sort_r = Rect(836, 504, 172, 32);
-            self.targets.push((sort_r, LibrarySort));
-            p.round(
-                sort_r,
-                if self.hover == Some(sort_r) {
-                    FOCUS
-                } else {
-                    0x262f3b
-                },
-                8.,
-            );
-            p.label(
-                Rect(sort_r.0 + 12, sort_r.1, sort_r.2 - 24, sort_r.3),
-                11,
-                LIGHT,
-                if self.library_alpha {
-                    "↑↓ ALPHABETICAL"
-                } else {
-                    "↑↓ RECENT"
-                },
-            );
+    }
+    fn home_news(&mut self, p: &Pen) {
+        let posts = unique(&self.posts);
+        if posts.is_empty() {
+            return self.home_none(p, Icon::News, "No news from your games yet");
         }
-        if self.view == View::Search {
-            for (row, chars) in ["1234567890", "QWERTYUIOP", "ASDFGHJKL<", "ZXCVBNM .-"]
-                .into_iter()
-                .enumerate()
-            {
-                for (col, ch) in chars.chars().enumerate() {
-                    let label = match ch {
-                        '<' => "⌫".into(),
-                        ' ' => "Space".into(),
-                        c => c.to_string(),
-                    };
-                    let r = Rect(76 + col as i32 * 92, 274 + row as i32 * 54, 86, 46);
-                    self.targets.push((r, Key(ch)));
-                    let focus = self.hover == Some(r);
-                    p.card(r, if focus { FOCUS } else { 0x232c38 });
-                    p.label(Rect(r.0 + 8, r.1, r.2 - 16, r.3), 16, LIGHT, &label);
-                }
+        let time = now();
+        for (i, post) in posts.iter().take(4).enumerate() {
+            let r = Rect(LEFT + i as i32 * 233, BELOW, 221, 103);
+            let game = self.game_title(post.id);
+            let on = self.zone(Rect(r.0, r.1, r.2, 152), Go(View::Article(post.gid)));
+            self.game_art(p, r, post.id, &game);
+            if on {
+                self.ring(p, r);
+            }
+            p.title(Rect(r.0, r.bottom() + 8, r.2, 20), 14, LIGHT, &post.title);
+            p.label(Rect(r.0, r.bottom() + 29, r.2, 18), 13, SUB, &ago(post.time, time));
+        }
+    }
+    pub(super) fn game_title(&self, id: u32) -> String {
+        self.catalog.iter().find(|g| g.id == id).map_or_else(|| "Steam".into(), |g| g.title.clone())
+    }
+    fn home_none(&mut self, p: &Pen, icon: Icon, text: &str) {
+        let r = Rect(LEFT, BELOW, RIGHT - LEFT, 152);
+        p.round(r, PANEL, 12);
+        p.icon(r.0 + r.2 / 2, r.1 + 54, icon, SUB, PANEL);
+        p.put(Rect(r.0, r.1 + 78, r.2, 30), 15, SUB, false, Align::Center, text);
+    }
+    fn home_friends_tab(&mut self, p: &Pen) {
+        let friends = in_order(&self.home_friends);
+        if friends.is_empty() {
+            return self.home_none(p, Icon::Friends, "Your friends show up here once Steam is signed in");
+        }
+        for (i, (_, row)) in friends.iter().take(8).enumerate() {
+            let i = i as i32;
+            let r = Rect(LEFT + i % 4 * 233, BELOW + i / 4 * 82, 221, 72);
+            let on = self.zone(r, Go(View::Friends));
+            p.round(r, PANEL, 10);
+            self.avatar(p, Rect(r.0 + 12, r.1 + 12, 48, 48), row);
+            p.title(Rect(r.0 + 74, r.1 + 14, r.2 - 84, 22), 15, LIGHT, &row.title);
+            p.label(Rect(r.0 + 74, r.1 + 37, r.2 - 84, 20), 13, presence(row), &row.detail);
+            if on {
+                self.ring(p, r);
             }
         }
     }
-}
-#[test]
-fn pc_button() {
-    let mut ui = Panel::default();
-    ui.catalog.push(Game {
-        id: 42,
-        pc: true,
-        title: "Example".into(),
-        ..Default::default()
-    });
-    let mut buf = vec![0; crate::memory::BYTES];
-    for (view, x, y) in [(View::Home, 890., 284.), (View::Game(42), 215., 425.)] {
-        ui.view = view;
-        assert!(ui.paint(&mut buf, true));
-        let cmd = ui.hit(x, H as f32 - y).unwrap().1;
-        assert!(crate::activate(&mut ui, cmd) == Some(Action::Stream(42)));
+    fn home_store(&mut self, p: &Pen) {
+        let rows: Vec<Row> = self.home_recommended.iter().take(4).cloned().collect();
+        if rows.is_empty() {
+            return self.home_none(p, Icon::Store, "Looking at the store…");
+        }
+        for (i, row) in rows.iter().enumerate() {
+            self.store_card(p, Rect(LEFT + i as i32 * 233, BELOW, 221, 103), row, Go(View::Store));
+        }
     }
-    ui.catalog[0].pc = false;
-    assert!(ui.paint(&mut buf, true));
-    assert!(
-        !ui.targets
-            .iter()
-            .any(|t| matches!(t.1, Run(Action::Stream(_))))
-    )
-}
-#[test]
-fn bar_only_shows_just_the_dock() {
-    let mut ui = Panel {
-        bar_only: true,
-        ..Default::default()
-    };
-    let mut buf = vec![0; crate::memory::BYTES];
-    assert!(ui.paint(&mut buf, true));
-    assert!(ui.targets.iter().any(|t| t.1 == Go(View::Home)));
-    assert!(!ui.targets.iter().any(|t| t.1 == Go(View::Library)));
-    let above_dock = (H as usize - 70) * W as usize * 4;
-    assert!(buf[..above_dock].iter().all(|&b| b == 0));
-    crate::activate(&mut ui, Go(View::Library));
-    assert!(!ui.bar_only);
-}
-
-#[test]
-fn menu_is_modal() {
-    let mut ui = Panel::default();
-    let mut buf = vec![0; crate::memory::BYTES];
-    assert!(ui.paint(&mut buf, true));
-    crate::activate(&mut ui, Menu);
-    assert!(ui.paint(&mut buf, true));
-    assert!(ui.targets.iter().any(|t| t.1 == Go(View::Home)));
-    assert!(ui.targets.iter().any(|t| t.1 == MenuDismiss));
-    // The page under the menu is not clickable.
-    assert!(!ui.targets.iter().any(|t| t.1 == Go(View::Wifi)));
-    crate::activate(&mut ui, MenuDismiss);
-    assert!(!ui.menu);
-}
-
-#[test]
-fn home_has_every_section() {
-    let mut ui = Panel::default();
-    let mut buf = vec![0; crate::memory::BYTES];
-    assert!(ui.paint(&mut buf, true));
-    for cmd in [
-        Go(View::Home),
-        Go(View::Library),
-        Go(View::Store),
-        Go(View::Friends),
-        Go(View::News),
-        Go(View::Downloads),
-        Go(View::Controls),
-        Go(View::Pc),
-        Go(View::Power),
-        Go(View::Search),
-        Go(View::Wifi),
-        Steam,
-    ] {
-        assert!(ui.targets.iter().any(|t| t.1 == cmd), "{cmd:?}");
+    /// The picture is `r`; the name and the price take 49 px under it.
+    pub(super) fn store_card(&mut self, p: &Pen, r: Rect, row: &Row, cmd: Command) {
+        let on = (cmd != Steam || self.steam) && self.zone(Rect(r.0, r.1, r.2, r.3 + 49), cmd);
+        if !matches!(self.photo(p, r, &row.key), Art::Ready(_)) {
+            p.icon(r.0 + r.2 / 2, r.1 + r.3 / 2, Icon::Store, DIM, CARD);
+        }
+        if on {
+            self.ring(p, r);
+        }
+        p.title(Rect(r.0, r.bottom() + 8, r.2, 20), 14, LIGHT, &row.title);
+        self.sale_tag(p, r.0, r.bottom() + 28, r.2, 13, row);
     }
-    assert!(!ui.targets.iter().any(|t| t.1 == AcceptSteam));
+    pub(super) fn sale_tag(&self, p: &Pen, x: i32, y: i32, w: i32, size: i32, row: &Row) {
+        let (off, price) = sale(row);
+        let mut lead = 0;
+        if !off.is_empty() {
+            let tag = Rect(x, y, p.width(size, true, off) + 12, size + 7);
+            p.round(tag, 0x3a5a1c, 4);
+            p.put(tag, size, 0xb8ee4a, true, Align::Center, off);
+            lead = tag.2 + 8;
+        }
+        p.label(Rect(x + lead, y, w - lead, size + 7), size, if off.is_empty() { SUB } else { LIGHT }, price);
+    }
 }
 
 #[test]
-fn shot_view_goes_back_to_media() {
-    let mut ui = Panel {
-        view: View::Shot(0),
-        ..Default::default()
-    };
-    let mut buf = vec![0; crate::memory::BYTES];
-    assert!(ui.paint(&mut buf, true));
-    let cmd = ui.targets.iter().find(|t| t.1 == Go(View::Shots)).unwrap().1;
-    crate::activate(&mut ui, cmd);
-    assert_eq!(ui.view, View::Shots);
+fn dates_in_words() {
+    let now = 1_700_000_000;
+    assert_eq!(ago(0, now), "Steam news");
+    assert_eq!(ago(now - 5, now), "1 minute ago");
+    assert_eq!(ago(now - 7200, now), "2 hours ago");
+    assert_eq!(ago(now - 86_400, now), "1 day ago");
+    assert_eq!(ago(now - 90 * 86_400, now), "3 months ago");
+    assert_eq!(ago(now + 50, now), "1 minute ago");
 }
-
 #[test]
-fn navigation() {
-    let mut ui = Panel::default();
-    ui.catalog.push(Game {
-        id: 0,
-        title: "Demo".into(),
-        ..Default::default()
-    });
-    let mut buf = vec![0; crate::memory::BYTES];
-    assert!(ui.paint(&mut buf, true));
-    let cmd = ui.hit(244., H as f32 - 180.).unwrap().1;
-    assert!(cmd == Go(View::Game(0)));
-    crate::activate(&mut ui, cmd);
-    assert!(ui.paint(&mut buf, true));
-    assert!(
-        !ui.targets
-            .iter()
-            .any(|t| matches!(t.1, Run(Action::Start(_))))
-    );
-    crate::activate(&mut ui, Back);
-    assert!(ui.view == View::Home);
-    crate::activate(&mut ui, Go(View::Search));
-    crate::activate(&mut ui, Key('Z'));
-    assert!(ui.paint(&mut buf, true));
-    assert!(!ui.targets.iter().any(|t| matches!(t.1, Go(View::Game(_)))));
+fn news_is_listed_once() {
+    let post = |gid| crate::news::Post { id: 1, gid, title: String::new(), summary: String::new(), time: 0 };
+    let gids: Vec<_> = unique(&[post(1), post(1), post(2), post(3)]).iter().map(|p| p.gid).collect();
+    assert_eq!(gids, [1, 2, 3]);
+}
+#[test]
+fn playing_friends_come_first() {
+    let row = |t: &str, d: &str, active| Row { title: t.into(), detail: d.into(), active, ..Default::default() };
+    let list = in_order(&[row("a", "Offline", false), row("b", "Online", true), row("c", "Portal 2", true)]);
+    assert_eq!(list.iter().map(|v| v.0).collect::<Vec<_>>(), [2, 1, 0]);
 }

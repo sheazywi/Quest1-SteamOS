@@ -55,6 +55,7 @@ pub struct Renderer {
     fence: vk::Fence,
     first: bool,
     frame: Frame,
+    page: Vec<u8>,
 }
 impl Renderer {
     pub fn new() -> Result<Self> {
@@ -109,6 +110,7 @@ impl Renderer {
                 fence: Default::default(),
                 first: true,
                 frame: Frame::default(),
+                page: vec![0; super::memory::BYTES],
             };
             let d = &r.d;
             r.pool = d.create_command_pool(
@@ -128,11 +130,14 @@ impl Renderer {
             Ok(r)
         }
     }
-    pub fn draw(&mut self, rows: u32, paint: impl FnOnce(&mut [u8]) -> bool) -> Result<()> {
+    /// `paint` draws in ordinary memory and the finished page is copied: cairo reads back what it blends over, and
+    /// the mapped buffer is not cached.
+    pub fn draw(&mut self, paint: impl FnOnce(&mut [u8]) -> bool) -> Result<()> {
         use vk::{AccessFlags as A, ImageLayout as L, PipelineStageFlags as S};
-        if rows == 0 || rows > H || (self.first && rows != H) || !paint(self.frame.pixels()) {
+        if !paint(&mut self.page) {
             return Err(FAIL);
         }
+        self.frame.pixels().copy_from_slice(&self.page);
         unsafe {
             let d = &self.d;
             let c = self.cmd;
@@ -189,7 +194,7 @@ impl Renderer {
                 )
                 .image_extent(vk::Extent3D {
                     width: W,
-                    height: rows,
+                    height: H,
                     depth: 1,
                 });
             d.cmd_copy_buffer_to_image(

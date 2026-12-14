@@ -1,0 +1,351 @@
+//! What the pages list: the store, friends, downloads, Wi-Fi and Bluetooth, read on a thread of their own.
+use super::{Row, View};
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+    process::Command as Process,
+};
+
+fn output(cmd: &str, args: &[&str]) -> Option<Vec<u8>> {
+    let data = Process::new("/usr/bin/timeout")
+        .env_remove("LD_PRELOAD")
+        .env_remove("LD_LIBRARY_PATH")
+        .env("LC_ALL", "C")
+        .args(["-k", "1", "8", cmd])
+        .args(args)
+        .output()
+        .ok()?;
+    (data.status.success() && data.stdout.len() < 2_000_000).then_some(data.stdout)
+}
+
+fn valid_avatar_hash(h: &str) -> bool {
+    h.len() == 40
+        && h.bytes().all(|b| b.is_ascii_hexdigit())
+        && h.bytes().any(|b| b != b'0')
+}
+
+fn cache_dir(name: &str) -> PathBuf {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .map(|h| h.join(".cache"))
+        .unwrap_or_else(|| PathBuf::from("/tmp"))
+        .join(name)
+}
+
+/// Downloads what is not in the cache yet, 8 at a time, and forgets the files the list no longer names.
+fn pictures(dir: &Path, list: &[(String, String)]) {
+    if list.is_empty() || std::fs::create_dir_all(dir).is_err() {
+        return;
+    }
+    let names: HashSet<&str> = list.iter().map(|v| v.1.as_str()).collect();
+    let files: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten().collect();
+    if files.len() > 200 {
+        for f in files {
+            if f.file_name().to_str().is_none_or(|n| !names.contains(n)) {
+                let _ = std::fs::remove_file(f.path());
+            }
+        }
+    }
+    let mut seen = HashSet::new();
+    let missing: Vec<_> = list
+        .iter()
+        .filter(|(_, name)| seen.insert(name.as_str()) && !dir.join(name).is_file())
+        .take(64)
+        .collect();
+    if missing.is_empty() {
+        return;
+    }
+    let mut args: Vec<String> = [
+        "-k", "1", "12", "/usr/bin/curl", "-qfsS", "-Z", "--parallel-max", "8", "--max-time", "10", "--max-filesize",
+        "400000",
+    ]
+    .map(String::from)
+    .to_vec();
+    for (url, name) in &missing {
+        args.push(url.clone());
+        args.push("-o".into());
+        args.push(dir.join(format!("{name}.part")).to_string_lossy().into_owned());
+    }
+    let _ = Process::new("/usr/bin/timeout")
+        .env_remove("LD_PRELOAD")
+        .env_remove("LD_LIBRARY_PATH")
+        .env("LC_ALL", "C")
+        .args(&args)
+        .status();
+    for (_, name) in missing {
+        let part = dir.join(format!("{name}.part"));
+        if part.metadata().is_ok_and(|m| m.len() > 0) {
+            let _ = std::fs::rename(&part, dir.join(name));
+        } else {
+            let _ = std::fs::remove_file(&part);
+        }
+    }
+}
+fn cached(dir: &Path, name: &str) -> String {
+    let path = dir.join(name);
+    if path.is_file() { path.to_string_lossy().into_owned() } else { String::new() }
+}
+
+/// Only Steam's own picture servers, and nothing curl could read as another argument or URL pattern.
+fn store_picture(url: &str) -> bool {
+    url.strip_prefix("https://")
+        .and_then(|s| s.split_once('/'))
+        .is_some_and(|(host, _)| host.ends_with(".steamstatic.com"))
+        && url.bytes().all(|b| b.is_ascii_alphanumeric() || b"/:.-_?=&%".contains(&b))
+}
+fn price(item: &serde_json::Value) -> Option<String> {
+    let cents = item["final_price"].as_u64()?;
+    if cents == 0 {
+        return Some("Free".into());
+    }
+    let amount = format!("{}.{:02}", cents / 100, cents % 100);
+    Some(match item["currency"].as_str()? {
+        "USD" | "CAD" | "AUD" | "NZD" => format!("${amount}"),
+        "EUR" => format!("{amount} €"),
+        "GBP" => format!("£{amount}"),
+        code => format!("{amount} {code}"),
+    })
+}
+
+fn split_nmcli_line(line: &str) -> Option<(bool, u32, String, String)> {
+    let mut parts = Vec::with_capacity(4);
+    let mut cur = String::new();
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            if let Some(next) = chars.next() {
+                cur.push(next);
+            }
+        } else if c == ':' && parts.len() < 3 {
+            parts.push(std::mem::take(&mut cur));
+        } else {
+            cur.push(c);
+        }
+    }
+    parts.push(cur);
+    if parts.len() != 4 || parts[3].is_empty() {
+        return None;
+    }
+    let connected = parts[0] == "yes";
+    let signal = parts[1].parse::<u32>().unwrap_or(0);
+    let security = if parts[2].is_empty() {
+        "Open".to_owned()
+    } else {
+        parts[2].clone()
+    };
+    Some((connected, signal, security, parts[3].clone()))
+}
+
+impl View {
+    pub fn remote_rows(self) -> bool {
+        matches!(
+            self,
+            Self::Store
+                | Self::Downloads
+                | Self::Friends
+                | Self::Notifications
+                | Self::Wifi
+                | Self::Blue
+        )
+    }
+    pub fn fetch(self, rescan: bool) -> Option<Vec<Row>> {
+        match self {
+            Self::Store => {
+                let data = output(
+                    "/usr/bin/curl",
+                    &[
+                        "-qfsS",
+                        "--max-filesize",
+                        "1900000",
+                        "--max-time",
+                        "5",
+                        "https://store.steampowered.com/api/featuredcategories",
+                    ],
+                )?;
+                let json: serde_json::Value = serde_json::from_slice(&data).ok()?;
+                let dir = cache_dir("q1-store");
+                let (mut rows, mut wanted, mut seen) = (Vec::new(), Vec::new(), HashSet::new());
+                for (key, label) in [
+                    ("specials", "Special"),
+                    ("new_releases", "New release"),
+                    ("top_sellers", "Top seller"),
+                ] {
+                    for item in json[key]["items"].as_array().into_iter().flatten().take(20) {
+                        let (Some(name), Some(id)) = (item["name"].as_str(), item["id"].as_u64()) else {
+                            continue;
+                        };
+                        if !seen.insert(id) {
+                            continue;
+                        }
+                        let file = format!("{id}.jpg");
+                        if let Some(url) = item["header_image"].as_str().filter(|u| store_picture(u)) {
+                            wanted.push((url.to_owned(), file.clone()));
+                        }
+                        let discount = item["discount_percent"].as_u64().unwrap_or_default();
+                        let price = price(item).unwrap_or_else(|| label.into());
+                        rows.push(Row {
+                            title: name.chars().take(100).collect(),
+                            detail: if discount > 0 { format!("-{discount}%  ·  {price}") } else { price },
+                            key: file,
+                            active: discount > 0,
+                        })
+                    }
+                }
+                pictures(&dir, &wanted);
+                for row in &mut rows {
+                    row.key = cached(&dir, &row.key);
+                }
+                Some(rows)
+            }
+            Self::Downloads | Self::Friends | Self::Notifications => {
+                let cmd = if self == Self::Downloads {
+                    "downloads"
+                } else {
+                    "friends"
+                };
+                let items: Vec<Vec<String>> =
+                    serde_json::from_slice(&output("/usr/local/bin/q1-ui", &[cmd])?).ok()?;
+                let dir = cache_dir("q1-avatars");
+                let wanted: Vec<_> = items
+                    .iter()
+                    .filter_map(|v| v.get(2))
+                    .filter(|h| valid_avatar_hash(h))
+                    .map(|h| (format!("https://avatars.steamstatic.com/{h}_full.jpg"), format!("{h}_full.jpg")))
+                    .collect();
+                pictures(&dir, &wanted);
+                Some(
+                    items
+                        .into_iter()
+                        .filter_map(|mut v| {
+                            if v.len() < 2 {
+                                return None;
+                            }
+                            let hash = if v.len() >= 3 {
+                                v.remove(2)
+                            } else {
+                                String::new()
+                            };
+                            let detail = v.remove(1);
+                            let title = v.remove(0);
+                            let active = self != Self::Downloads && detail != "Offline";
+                            let key = if valid_avatar_hash(&hash) {
+                                cached(&dir, &format!("{hash}_full.jpg"))
+                            } else {
+                                String::new()
+                            };
+                            Some(Row {
+                                title,
+                                detail,
+                                key,
+                                active,
+                            })
+                        })
+                        .collect(),
+                )
+            }
+            Self::Wifi => {
+                let data = output(
+                    "/usr/bin/nmcli",
+                    &[
+                        "-t",
+                        "-f",
+                        "ACTIVE,SIGNAL,SECURITY,SSID",
+                        "device",
+                        "wifi",
+                        "list",
+                        "--rescan",
+                        if rescan { "yes" } else { "no" },
+                    ],
+                )?;
+                let mut entries: Vec<_> = String::from_utf8_lossy(&data)
+                    .lines()
+                    .filter_map(split_nmcli_line)
+                    .collect();
+                entries.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)));
+                let mut seen = HashSet::new();
+                entries.retain(|e| seen.insert(e.3.clone()));
+                Some(
+                    entries
+                        .into_iter()
+                        .take(48)
+                        .map(|(connected, quality, mode, ssid)| Row {
+                            title: ssid.clone(),
+                            detail: format!("{mode}  ·  {quality}%"),
+                            key: ssid,
+                            active: connected,
+                        })
+                        .collect(),
+                )
+            }
+            Self::Blue => {
+                let paired = output("/usr/bin/bluetoothctl", &["devices", "Paired"])?;
+                let connected_raw =
+                    output("/usr/bin/bluetoothctl", &["devices", "Connected"]).unwrap_or_default();
+                let connected: HashSet<String> = String::from_utf8_lossy(&connected_raw)
+                    .lines()
+                    .filter_map(|s| {
+                        s.strip_prefix("Device ")?
+                            .split_once(' ')
+                            .map(|(mac, _)| mac.to_owned())
+                    })
+                    .collect();
+                let mut rows: Vec<Row> = String::from_utf8_lossy(&paired)
+                    .lines()
+                    .filter_map(|s| {
+                        let (mac, name) = s.strip_prefix("Device ")?.split_once(' ')?;
+                        let is_conn = connected.contains(mac);
+                        Some(Row {
+                            title: name.into(),
+                            detail: if is_conn {
+                                "Connected".into()
+                            } else {
+                                "Paired".into()
+                            },
+                            key: mac.into(),
+                            active: is_conn,
+                        })
+                    })
+                    .take(64)
+                    .collect();
+                rows.sort_by(|a, b| b.active.cmp(&a.active));
+                Some(rows)
+            }
+            _ => None,
+        }
+    }
+}
+
+#[test]
+fn nmcli_parsing() {
+    assert_eq!(
+        split_nmcli_line(r"yes:82:WPA2:Home\:Net"),
+        Some((true, 82, "WPA2".into(), "Home:Net".into()))
+    );
+    assert_eq!(
+        split_nmcli_line("no:45::Guest"),
+        Some((false, 45, "Open".into(), "Guest".into()))
+    );
+    assert_eq!(split_nmcli_line("no:45:WPA2:"), None);
+}
+
+#[test]
+fn avatars_and_store_pictures_are_checked() {
+    assert!(!valid_avatar_hash(""));
+    assert!(!valid_avatar_hash(&"0".repeat(40)));
+    assert!(!valid_avatar_hash("short"));
+    assert!(!valid_avatar_hash(&format!("../{}", "a".repeat(37))));
+    assert!(valid_avatar_hash(&"a1b2c3d4e5".repeat(4)));
+    assert!(store_picture("https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/10/header.jpg?t=1"));
+    assert!(!store_picture("https://example.com/a.jpg"));
+    assert!(!store_picture("https://a.steamstatic.com.example.com/a.jpg"));
+    assert!(!store_picture("file:///etc/passwd"));
+    assert!(!store_picture("https://a.steamstatic.com/[1-999].jpg"));
+}
+#[test]
+fn prices() {
+    let item = |cents: u64, currency: &str| serde_json::json!({"final_price": cents, "currency": currency});
+    assert_eq!(price(&item(1199, "CAD")).as_deref(), Some("$11.99"));
+    assert_eq!(price(&item(905, "EUR")).as_deref(), Some("9.05 €"));
+    assert_eq!(price(&item(0, "USD")).as_deref(), Some("Free"));
+    assert_eq!(price(&serde_json::json!({})), None);
+}

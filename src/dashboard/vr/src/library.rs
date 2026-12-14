@@ -264,7 +264,7 @@ pub fn screenshots() -> Vec<(u32, String, std::path::PathBuf)> {
     out
 }
 
-pub fn cover(root: &Path, id: u32, wide: bool) -> Option<std::path::PathBuf> {
+pub fn cover(root: &Path, id: u32, w: i32, h: i32) -> Option<std::path::PathBuf> {
     let path = root.join(id.to_string());
     let mut dirs = vec![path.clone()];
     dirs.extend(
@@ -275,7 +275,9 @@ pub fn cover(root: &Path, id: u32, wide: bool) -> Option<std::path::PathBuf> {
             .take(16)
             .map(|d| d.path()),
     );
-    let options = if wide {
+    let options = if w > h * 3 {
+        ["hero", "header", "600x900"]
+    } else if w > h {
         ["header", "hero", "600x900"]
     } else {
         ["600x900", "capsule", "header"]
@@ -287,6 +289,7 @@ pub fn cover(root: &Path, id: u32, wide: bool) -> Option<std::path::PathBuf> {
                     let nm = f.file_name();
                     let s = nm.to_string_lossy();
                     if s.contains(key)
+                        && !s.contains("blur")
                         && s.ends_with(".jpg")
                         && f.file_type().is_ok_and(|t| t.is_file())
                         && f.metadata().is_ok_and(|m| m.len() < 4 << 20)

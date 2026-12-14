@@ -858,6 +858,13 @@ extern "C" bool stream_active()
     return streamWasActive || vrSessionWasActive;
 }
 
+// Steam's own dashboard can only be opened from here in a Steam Link VR session (the PC's, or the headset's as the
+// fallback) and when SteamVR runs its dashboard; in the standalone setup nothing hosts it, and its buttons are hidden.
+extern "C" bool steam_available()
+{
+    return !standalone || vrSessionWasActive;
+}
+
 extern "C" bool vr_stream_active()
 {
     return vrSessionWasActive;

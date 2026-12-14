@@ -15,7 +15,7 @@ for header changes. One coherent buffer and one mutable-format GPU image
 share an 8 MiB allocation budget. Decoded artwork has a separate 3 MiB
 cache. These limits exclude driver allocations and temporary decoding.
 Hidden panels stop drawing and exit after ten seconds without a pending
-action. Link against Cairo, GdkPixbuf and GObject. The native image build
+action. Link against Cairo and TurboJPEG. The native image build
 uses Cargo or accepts an absolute ARM64 archive path in `Q1_PANEL_LIB`.
 
 Home uses local Steam art, news entries and play history. Missing art
@@ -275,6 +275,52 @@ It skips system entries, templates, dashboard overlays and the Link client.
 It leaves custom URLs and modern action bindings alone. A temporary ARM64
 manifest on the headset picked up the Quest URL within four seconds and kept
 a custom URL in a second trial. See [controller tests](controllers-native.md).
+
+## 2026-12-14 — The panel redrawn and made quick
+
+*Replaces the layout described in the 2026-12-12 sections above: one style for every page, and no page that waits for
+its pictures.*
+
+**What was slow.** Covers were decoded on the thread that draws, and thrown away every 30 s with the rest of the
+library's data. Measured on the headset (cores 4-7, nice 5, SteamVR running with the panels off), first drawing of a
+page: Home 305 ms, Library 309 ms, PC games 454 ms, against 3-5 ms once the covers were in. Scrolling the library
+paid 50 ms per new cover. What changed:
+
+- `art.rs`: two threads decode, a page draws an empty card until its picture comes, and what was scrolled past before
+  a thread took it is not decoded. 12 MB of pictures are kept while the panel is open (32 pictures, 3 MB before) and
+  2 MB while it is closed; a refresh of the library only looks again for the ones that were missing.
+- JPEG goes through TurboJPEG, which shrinks while it decodes, and PNG through cairo. gdk-pixbuf did it before: on
+  Holo its loader is glycin, which starts a `bwrap` sandbox and a decoder process. The pictures of a library page then
+  took 287-319 ms in the background, 64 ms now; Home 186-204 ms, 26 ms now (same boot, panels on).
+- First drawing of any page but the first one: 3-8 ms. The panel draws in ordinary memory and copies the finished page
+  to the mapped Vulkan buffer. `VmRSS` 35 MB (40 MB before, plus the decoder process).
+- Clicks were ignored while a request ran, up to 35 s for a PC that does not answer. Only a second request waits now.
+  Volume and mute have threads of their own.
+- The library and the news are read when the panel opens and every two minutes (30 s before), the store every quarter
+  of an hour. Friends and the store show what is already known while they are read again.
+- 72 turns a second while the laser moves or a list scrolls, 40 while the open panel is left alone (50 always before):
+  5 % of a core open and idle, 1 % closed.
+
+**What it looks like.** `ui/pen.rs` has the shapes, the colours and the icons, `ui/kit.rs` the controls every page uses:
+what the laser points at turns white, pictures get a white outline, text that does not fit ends with "…". The old
+pages cut text off, had buttons without a shape, and drew lists into the gap above the dock. One rail (with the names
+when pointed at), a header with the page's title and its buttons, the dock with the volume; the menu lists the same
+places with their names. Home tells about the game pointed at last, with its Play button. "My PC" is one entry with
+two tabs, Connect and Games. The Store has pictures and prices (`header_image` of the public feed, only from
+`*.steamstatic.com`, kept in `~/.cache/q1-store`). The picker of "Add a game" shows every PC game (the first six
+before).
+
+Steam's own dashboard can't open from the panel outside a Steam Link VR session (standalone, `enableDashboard` false:
+the button answered "Steam is unavailable"), so its buttons only show where it can: `steam_available()`.
+
+**Checked.** 34 tests in WSL. On the headset, panels on at minimum brightness, nobody wearing it: the panel opens with
+its covers, 71.8 fps in vrcompositor, a snapshot of it in the panels looks like the preview. With the stream simulator
+and a stand-in for vrlink's mailbox: 6 of 6 STEAM taps reach the PC, the Menu long press opens our panel, a tap closes
+it. Not checked: worn, with the laser on each page; a real PC stream.
+
+`src/preview.rs` draws every page to PNG and times it; built for arm64 it does so on the headset:
+`Q1_PREVIEW_DIR=/tmp/pages cargo test --release --lib preview -- --ignored --nocapture`. The pictures show the local
+Steam library: don't commit them.
 
 ## 2026-12-12 — Optional Quest Dashboard
 

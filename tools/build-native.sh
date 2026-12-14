@@ -238,7 +238,7 @@ if [ -z "$panel" ] && command -v cargo >/dev/null; then
 fi
 if [ -n "$panel" ]; then
 	g++ -std=c++17 -O2 -s -Wl,--gc-sections -o "$D/usr/local/lib/q1-panel" "$R/src/dashboard/vr/bridge.cpp" \
-		"$panel" $OVR -l:libcairo.so.2 -l:libgdk_pixbuf-2.0.so.0 -l:libgobject-2.0.so.0 -ldl -lpthread -lm
+		"$panel" $OVR -l:libcairo.so.2 -l:libturbojpeg.so.0 -ldl -lpthread -lm
 fi
 V=$D/opt/quest1-steamvr/quest1
 install -d $V/bin/linuxarm64 $V/resources/input $V/resources/settings

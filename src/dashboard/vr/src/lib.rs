@@ -5,6 +5,8 @@ mod gpu;
 mod library;
 mod memory;
 mod news;
+#[cfg(test)]
+mod preview;
 mod ui;
 use device::Action;
 use std::{
@@ -29,6 +31,7 @@ unsafe extern "C" {
     fn quick_show();
     fn stream_active() -> bool;
     fn vr_stream_active() -> bool;
+    fn steam_available() -> bool;
     fn theater_recenter();
     fn quick_reset();
     fn theater_cinema(enable: bool);
@@ -113,6 +116,10 @@ fn dock(ui: &mut Panel) -> bool {
     ui.clock = clock;
     changed
 }
+/// Actions that need no answer and can be repeated quickly.
+fn quiet(action: Action) -> bool {
+    matches!(action, Action::Volume(_) | Action::Mute)
+}
 fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
     let confirm = ui.confirm.take();
     ui.status = "";
@@ -164,94 +171,62 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
             ui.theater_width = w;
             ui.theater_dist = ui.theater_d();
             ui.theater_curve = ui.theater_c();
-            ui.status = "Theater size updated";
+            ui.status = "";
         }
         Command::TheaterDist(delta) => {
             let d = (ui.theater_d() + delta as f32 * 0.2).clamp(1.6, 4.0);
             ui.theater_width = ui.theater_w();
             ui.theater_dist = d;
             ui.theater_curve = ui.theater_c();
-            ui.status = "Theater distance updated";
+            ui.status = "";
         }
         Command::TheaterCurve(delta) => {
             let c = (ui.theater_c() + delta as f32 * 0.06).clamp(0.0, 0.54);
             ui.theater_width = ui.theater_w();
             ui.theater_dist = ui.theater_d();
             ui.theater_curve = c;
-            ui.status = "Theater curve updated";
+            ui.status = "";
         }
         Command::SelectScreen(idx) => {
             ui.active_screen = idx % 3;
-            let (w, d, c) = match ui.active_screen {
-                0 => (3.0, 2.6, 0.28), // Display 1 · Standard 16:9
-                1 => (2.4, 2.2, 0.16), // Display 2 · Compact Desk
-                _ => (4.2, 3.0, 0.42), // Cinema · Ultrawide IMAX
-            };
-            ui.theater_width = w;
-            ui.theater_dist = d;
-            ui.theater_curve = c;
-            ui.status = match ui.active_screen {
-                0 => "Display 1 (Standard)",
-                1 => "Display 2 (Desk)",
-                _ => "Cinema Screen (Large)",
-            };
+            (_, ui.theater_width, ui.theater_dist, ui.theater_curve) = ui::SCREENS[ui.active_screen];
+            ui.status = "Screen changed";
         }
         // "Connect" on a display: choose that screen and stream the PC desktop onto it. Outside a Steam Link VR
         // session (there the PC renders the scene itself, so there is no screen of ours to fill).
         Command::ScreenConnect(idx) => {
-            let screen = idx % 3;
-            ui.active_screen = screen;
-            let (w, d, c) = match screen {
-                0 => (3.0, 2.6, 0.28),
-                1 => (2.4, 2.2, 0.16),
-                _ => (4.2, 3.0, 0.42),
-            };
-            ui.theater_width = w;
-            ui.theater_dist = d;
-            ui.theater_curve = c;
+            ui.active_screen = idx % 3;
+            (_, ui.theater_width, ui.theater_dist, ui.theater_curve) = ui::SCREENS[ui.active_screen];
             if ui.vr_stream_active {
-                ui.status = "Steam Link VR owns the scene: this display is used by Theater next time";
+                ui.status = "Kept for the next time: Steam Link VR draws its own screen";
             } else if ui.stream_active {
                 // already connected: the running stream moves to this screen
                 ui.status = "Screen changed";
             } else {
                 ui.active_stream_name = "PC Desktop".into();
-                ui.status = match screen {
-                    0 => "Connecting Display 1…",
-                    1 => "Connecting Display 2…",
-                    _ => "Connecting the large cinema screen…",
-                };
+                ui.status = "Connecting to your PC…";
                 return Some(Action::Desktop);
             }
         }
         Command::ResetPanel => {
-            ui.status = "Position reset";
+            ui.status = "Panel moved in front of you";
             ui.picking = false;
         }
         Command::PickApp(on) => {
             ui.picking = on;
-            ui.status = if on {
-                "Pick any PC app to add"
-            } else {
-                ""
-            };
             ui.reset_scroll();
             ui.hover = None;
         }
         Command::TheaterRecenter => {
-            ui.status = "Screen recentered";
+            ui.status = "Screen moved in front of you";
         }
-        Command::ToggleCinema => {
-            ui.cinema_off = !ui.cinema_off;
-            ui.status = if ui.cinema_on() {
-                "3D Luxury Cinema enabled"
-            } else {
-                "Passthrough Theater enabled"
-            };
+        Command::Cinema(on) => {
+            ui.cinema_off = !on;
+            ui.status = if on { "The screen is in the cinema" } else { "The screen is in your room" };
         }
         Command::TheaterFocus => {
             ui.menu = false;
-            ui.status = "Returning to Theater";
+            ui.status = "";
         }
         Command::Go(v) => {
             ui.menu = false;
@@ -278,6 +253,11 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
                 ui.scroll_target = scroll;
                 ui.scroll_max = 0.0;
             }
+            ui.hover = None
+        }
+        // from one screenshot to the next: Back still leaves for the list
+        Command::ShowShot(i) => {
+            ui.view = View::Shot(i);
             ui.hover = None
         }
         Command::Turn(right) => ui.nudge_scroll(right),
@@ -313,13 +293,13 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
             // A Steam Link VR session owns the VR scene on the PC: starting a flat Remote Play stream beside it
             // breaks it (a second streaming_client over vrlink), so those tiles only explain themselves here.
             if ui.vr_stream_active && matches!(a, Action::Stream(_) | Action::Desktop) {
-                ui.status = "Steam Link VR is running: stop it to use Theater";
+                ui.status = "Steam Link VR is running: disconnect it first";
                 return None;
             }
             match a {
                 Action::Desktop => {
                     ui.active_stream_name = "PC Desktop".into();
-                    ui.status = "Connecting PC Desktop…";
+                    ui.status = "Connecting to your PC…";
                 }
                 Action::Stream(id) => {
                     let name = ui
@@ -332,22 +312,23 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
                     ui.remote_recent.retain(|(gid, _)| *gid != id);
                     ui.remote_recent.insert(0, (id, name));
                     ui.remote_recent.truncate(6);
+                    ui.picking = false;
                     pins_save(&ui.remote_recent);
-                    ui.status = "Launching on PC…";
+                    ui.status = "Starting it on your PC…";
                 }
                 Action::StopStream => {
                     ui.active_stream_name.clear();
-                    ui.status = "Disconnecting PC…";
+                    ui.status = "Disconnecting…";
                 }
                 Action::VrStream => {
                     ui.active_stream_name = "SteamVR on PC".into();
-                    ui.status = "Starting Steam Link VR on PC…";
+                    ui.status = "Starting SteamVR on your PC…";
                 }
                 Action::StopVrStream => {
                     ui.active_stream_name.clear();
-                    ui.status = "Stopping Steam Link VR…";
+                    ui.status = "Disconnecting…";
                 }
-                _ => ui.status = "Requesting…",
+                _ => (),
             }
             return Some(a);
         }
@@ -369,18 +350,17 @@ fn run() -> Result<()> {
         thread::Builder::new()
             .stack_size(1024 * 1024)
             .spawn(|| {
-                let list = device::games();
-                let catalog = library::load(&list);
+                let catalog = library::load(&device::games());
                 let posts = news::load();
                 let avatar = library::avatar();
                 let friends = View::Friends.fetch(false);
-                (list, catalog, posts, avatar, friends)
+                (catalog, posts, avatar, friends, library::screenshots())
             })
             .ok()
     };
     let mut loading = refresh();
     ui.status = "Loading library…";
-    renderer.draw(H, |p| ui.paint(p, true))?;
+    renderer.draw(|p| ui.paint(p))?;
     if unsafe { bar_active() } && ui.paint_bar(&mut bar) {
         unsafe { bar_submit(bar.as_ptr(), ui::BAR_W, ui::BAR_H) };
     }
@@ -394,20 +374,29 @@ fn run() -> Result<()> {
     let mut worker: Option<thread::JoinHandle<(bool, bool)>> = None;
     let mut streaming = false;
     let mut dirty = false;
-    let mut header = false;
+    let mut store_time = None;
+    let mut said = ("", last);
+    let mut input = last;
     let mut confirm_time = last;
     let mut idle = false;
+    let mut fresh = true;
     let mut page_task = None;
     let mut requested = None;
     let mut page_time = last;
     let mut shown = false;
     loop {
+        let frame = Instant::now();
         let active =
             unsafe { visible() } && !std::path::Path::new("/tmp/quest1-panels-off").exists();
         let streaming_now = unsafe { stream_active() };
         let vr_now = unsafe { vr_stream_active() };
         if vr_now != ui.vr_stream_active {
             ui.vr_stream_active = vr_now;
+            dirty = true;
+        }
+        let steam = unsafe { steam_available() };
+        if steam != ui.steam {
+            ui.steam = steam;
             dirty = true;
         }
         if streaming_now != ui.stream_active {
@@ -439,7 +428,7 @@ fn run() -> Result<()> {
             if idle {
                 idle = false;
                 dirty = true;
-                games = Instant::now() - Duration::from_secs(30)
+                fresh = false;
             }
             last = Instant::now()
         } else {
@@ -448,7 +437,7 @@ fn run() -> Result<()> {
                     return Ok(());
                 }
                 if !idle {
-                    ui.covers = Default::default();
+                    ui.covers.rest();
                     ui.rows.clear();
                     requested = None;
                     ui.hover = None;
@@ -463,10 +452,10 @@ fn run() -> Result<()> {
         if worker.as_ref().is_some_and(|w| w.is_finished()) {
             let (ok, refresh_page) = worker.take().unwrap().join().unwrap_or((false, false));
             ui.status = match (streaming, ok) {
-                (true, true) => "PC stream starting in Theater…",
-                (true, false) => "Check Steam Link on PC",
-                (false, true) => "Request sent",
-                _ => "Action unavailable",
+                (true, true) => "Your PC's screen is opening…",
+                (true, false) => "Your PC does not answer. Is Steam running on it?",
+                (false, true) => "",
+                _ => "That did not work",
             };
             if refresh_page {
                 page_time = Instant::now() - Duration::from_secs(60);
@@ -492,6 +481,7 @@ fn run() -> Result<()> {
             if event == 0 {
                 break;
             }
+            input = frame;
             if !active {
                 continue;
             }
@@ -527,8 +517,14 @@ fn run() -> Result<()> {
             if matches!(event, 2 | 5 | 8)
                 && let Some((_, cmd)) = hit
             {
-                if worker.is_some() {
-                    continue;
+                // Connecting takes up to 35 s: meanwhile the pages still open, only a second request has to wait.
+                if worker.is_some()
+                    && (matches!(cmd, Command::RowAction(_) | Command::ScreenConnect(_))
+                        || matches!(cmd, Command::Run(a) if !quiet(a)))
+                {
+                    ui.status = "Still working on the last one…";
+                    dirty = true;
+                    break;
                 }
                 if cmd == Command::Close {
                     ui.menu = false;
@@ -580,26 +576,33 @@ fn run() -> Result<()> {
                             })
                             .ok();
                         if worker.is_none() {
-                            ui.status = "Action unavailable";
+                            ui.status = "That did not work";
                         }
                         dirty = true;
                     }
                     break;
                 }
-                if let Some(action) = activate(&mut ui, cmd) {
+                if let Some(action) = activate(&mut ui, cmd).filter(|a| {
+                    // the volume answers every tap
+                    if quiet(*a) {
+                        let a = *a;
+                        let _ = thread::Builder::new().stack_size(256 * 1024).spawn(move || device::perform(a));
+                    }
+                    !quiet(*a)
+                }) {
                     streaming = matches!(action, Action::Stream(_) | Action::Desktop);
                     worker = thread::Builder::new()
                         .stack_size(512 * 1024)
                         .spawn(move || (device::perform(action), false))
                         .ok();
                     if worker.is_none() {
-                        ui.status = "Action unavailable"
+                        ui.status = "That did not work"
                     }
                 }
                 match cmd {
                     Command::TheaterRecenter => unsafe { theater_recenter() },
                     Command::ResetPanel => unsafe { quick_reset() },
-                    Command::ToggleCinema => unsafe { theater_cinema(ui.cinema_on()) },
+                    Command::Cinema(_) => unsafe { theater_cinema(ui.cinema_on()) },
                     Command::TheaterFocus => unsafe { theater_focus() },
                     Command::TheaterSize(_)
                     | Command::TheaterDist(_)
@@ -626,26 +629,37 @@ fn run() -> Result<()> {
                 dirty |= dock(&mut ui);
                 dock_time = Instant::now();
             }
-            if matches!(ui.view, View::Controls | View::Performance | View::Power)
-                && stats.elapsed() >= Duration::from_secs(2)
-            {
+            let watched = matches!(ui.view, View::Controls | View::Performance | View::Power);
+            if stats.elapsed() >= Duration::from_secs(if watched { 2 } else { 10 }) {
                 let s = device::sample(&mut previous, &mut counter);
-                dirty |= s.refresh != ui.stats.refresh
-                    || s.hands != ui.stats.hands
-                    || s.room != ui.stats.room
-                    || s.link != ui.stats.link;
-                header |= s != ui.stats;
+                dirty |= if watched {
+                    s != ui.stats
+                } else {
+                    (&s.wifi, &s.battery, s.link) != (&ui.stats.wifi, &ui.stats.battery, ui.stats.link)
+                };
                 ui.stats = s;
                 stats = Instant::now()
             }
             if requested != Some(ui.view) {
-                ui.rows.clear();
+                // what is known already shows at once, and is read again behind it
+                ui.rows = match ui.view {
+                    View::Friends | View::Notifications => ui.home_friends.clone(),
+                    View::Store => ui.home_recommended.clone(),
+                    _ => vec![],
+                };
+                if ui.view == View::Shots {
+                    ui.shots = library::screenshots();
+                }
                 requested = Some(ui.view);
                 page_time = Instant::now() - Duration::from_secs(60);
+                dirty = true;
             }
             if ui.view.remote_rows()
                 && page_task.is_none()
                 && page_time.elapsed() >= Duration::from_secs(30)
+                && (ui.view != View::Store
+                    || ui.status == "Refreshing…"
+                    || store_time.is_none_or(|t: Instant| t.elapsed() >= Duration::from_secs(900)))
             {
                 let view = ui.view;
                 let rescan = std::mem::take(&mut ui.wifi_rescan);
@@ -670,36 +684,39 @@ fn run() -> Result<()> {
                     .ok();
                 page_time = Instant::now()
             }
-            if loading.is_none() && games.elapsed() >= Duration::from_secs(30) {
+            // Steam's files change little: read again when the panel opens, then every two minutes
+            let age = Duration::from_secs(if fresh { 120 } else { 45 });
+            if loading.is_none() && games.elapsed() >= age {
                 loading = refresh();
                 games = Instant::now();
+                fresh = true;
             }
         }
         if page_task.as_ref().is_some_and(|w| w.is_finished())
             && let Ok((view, rows)) = page_task.take().unwrap().join()
             && !idle
         {
-            if let Some(ref list) = rows {
-                if view == View::Friends {
+            if let Some(list) = &rows {
+                if matches!(view, View::Friends | View::Notifications) {
                     ui.home_friends = list.clone();
                 } else if view == View::Store {
                     ui.home_recommended = list.clone();
+                    store_time = Some(Instant::now());
                 }
+                ui.covers.retry_missing();
             }
             if ui.view == view {
-                ui.status = if rows.is_some() {
-                    ""
-                } else {
-                    "Data unavailable"
-                };
-                ui.rows = rows.unwrap_or_default();
-                dirty = true;
-            } else if ui.view == View::Home && view == View::Store && rows.is_some() {
-                dirty = true;
+                if matches!(ui.status, "Loading…" | "Refreshing…") {
+                    ui.status = "";
+                }
+                if let Some(rows) = rows {
+                    ui.rows = rows;
+                }
             }
+            dirty = true;
         }
         if loading.as_ref().is_some_and(|w| w.is_finished())
-            && let Ok((list, catalog, posts, avatar, friends)) = loading.take().unwrap().join()
+            && let Ok((catalog, posts, avatar, friends, shots)) = loading.take().unwrap().join()
         {
             if ui.status == "Loading library…" {
                 ui.status = ""
@@ -708,31 +725,45 @@ fn run() -> Result<()> {
             ui.catalog = catalog;
             ui.posts = posts;
             ui.avatar = avatar;
+            ui.shots = shots;
             if let Some(friends) = friends {
                 ui.home_friends = friends;
             }
-            ui.covers = crate::art::Cache::default();
-            ui.games = list;
+            ui.covers.retry_missing();
             games = Instant::now()
         }
+        // A message stays four seconds, or as long as what it is about.
+        if said.0 != ui.status {
+            said = (ui.status, Instant::now());
+        } else if !ui.status.is_empty()
+            && said.1.elapsed() >= Duration::from_secs(4)
+            && worker.is_none()
+            && page_task.is_none()
+            && loading.is_none()
+            && ui.confirm.is_none()
+        {
+            ui.status = "";
+            dirty = true;
+        }
+        dirty |= ui.covers.poll();
         let scrolling = ui.tick_scroll();
         if scrolling {
             dirty = true;
         }
-        if active && (dirty || header) {
-            let full = dirty || ui.warning || ui.view != View::Controls;
-            renderer.draw(if full { H } else { ui::HEADER }, |p| ui.paint(p, full))?;
-            if full && unsafe { bar_active() } && ui.paint_bar(&mut bar) {
+        if active && dirty {
+            renderer.draw(|p| ui.paint(p))?;
+            if unsafe { bar_active() } && ui.paint_bar(&mut bar) {
                 unsafe { bar_submit(bar.as_ptr(), ui::BAR_W, ui::BAR_H) };
             }
             dirty = false;
-            header = false
         }
-        // Closed or panels off: 4 Hz is enough to notice the dashboard opening and
-        // cuts the resident wakeups from 12.5 to 4 a second. During smooth scrolling,
-        // pace at ~72 Hz (14 ms) to match the headset panels.
-        if scrolling || active {
-            thread::sleep(Duration::from_millis(if scrolling { 14 } else { 20 }));
+        // Pointed at or scrolling: one turn per image of the panels, what the drawing took included. Open and left
+        // alone: 40 Hz, for the first move of the laser. Closed or panels off: 4 Hz is enough to notice the dashboard
+        // opening, and cuts the resident wakeups to 4 a second.
+        if active {
+            let turn = if scrolling || input.elapsed() < Duration::from_secs(1) { 13_900 } else { 25_000 };
+            let left = Duration::from_micros(turn).saturating_sub(frame.elapsed());
+            thread::sleep(left.max(Duration::from_millis(1)));
         } else {
             unsafe { panel_wait(250) }; // ends early when a button of the dashboard changes
         }
@@ -777,7 +808,7 @@ fn smooth_scrolling() {
     }
     ui.view = View::Library;
     let mut pixels = vec![0; memory::BYTES];
-    assert!(ui.paint(&mut pixels, true));
+    assert!(ui.paint(&mut pixels));
     assert!(ui.scroll_max > 0.0);
     ui.scroll_by(0.0, -0.5); // stick down -> scrolls down smoothly
     assert!(ui.scroll_target > 0.0);
@@ -811,16 +842,16 @@ fn remote_pc_and_theater() {
     ui.stream_active = true;
     ui.view = View::Link;
     let mut pixels = vec![0; memory::BYTES];
-    assert!(ui.paint(&mut pixels, true));
+    assert!(ui.paint(&mut pixels));
     assert!(ui.targets.iter().any(|(_, c)| *c == Command::TheaterFocus));
     assert!(ui.targets.iter().any(|(_, c)| *c == Command::TheaterRecenter));
-    assert!(ui.targets.iter().any(|(_, c)| *c == Command::ToggleCinema));
+    assert!(ui.targets.iter().any(|(_, c)| *c == Command::Cinema(false)));
     assert!(ui.targets.iter().any(|(_, c)| *c == Command::Run(Action::StopStream)));
 
     assert!(ui.cinema_on());
-    activate(&mut ui, Command::ToggleCinema);
+    activate(&mut ui, Command::Cinema(false));
     assert!(!ui.cinema_on());
-    activate(&mut ui, Command::ToggleCinema);
+    activate(&mut ui, Command::Cinema(true));
     assert!(ui.cinema_on());
 
     assert_eq!(activate(&mut ui, Command::Run(Action::StopStream)), Some(Action::StopStream));
@@ -857,7 +888,6 @@ fn all_pages_stay_in_quest_and_warn_for_steam() {
         summary: "Details".into(),
         time: 100,
     });
-    ui.games.push((10, "Test VR".into()));
     let mut buf = vec![0; memory::BYTES];
     let views = [
         View::Home,
@@ -883,7 +913,7 @@ fn all_pages_stay_in_quest_and_warn_for_steam() {
     for view in views {
         ui.view = view;
         ui.warning = false;
-        assert!(ui.paint(&mut buf, true));
+        assert!(ui.paint(&mut buf));
         for &(_, cmd) in &ui.targets {
             assert!(!matches!(
                 cmd,
@@ -901,7 +931,7 @@ fn all_pages_stay_in_quest_and_warn_for_steam() {
     }
     activate(&mut ui, Command::Steam);
     assert!(ui.warning);
-    assert!(ui.paint(&mut buf, true));
+    assert!(ui.paint(&mut buf));
     assert!(ui.targets.iter().any(|t| t.1 == Command::Cancel));
     assert!(ui.targets.iter().any(|t| t.1 == Command::AcceptSteam));
     assert!(ui.targets.len() == 2);
