@@ -440,7 +440,8 @@ fn led(conf: &str, key: &str) -> Option<f32> {
     if key != "effect" {
         return text.and_then(|t| t.parse().ok());
     }
-    let off = get("override").is_some_and(|v| v.1.trim() == "0");
+    // q1-led uses the effect only with override=1
+    let off = get("override").is_none_or(|v| v.1.trim() != "1");
     let name = if off { "battery" } else { text.unwrap_or("battery") };
     LEDS.iter().position(|v| v.1 == name).map(|n| n as f32)
 }
@@ -595,7 +596,8 @@ fn files_are_edited_not_replaced() {
     assert_eq!(on, "control=mangohud\nfsr_steam_sharpness=5\npreset=3\n");
     assert_eq!(hud_level(&on), 3.);
     assert_eq!(hud_conf(&on, 0), "control=mangohud\nfsr_steam_sharpness=5\nno_display\n");
-    assert_eq!(led("effect=fire\n", "effect"), Some(10.));
+    assert_eq!(led("effect=fire\n", "effect"), Some(0.));
+    assert_eq!(led("effect=fire\noverride=1\n", "effect"), Some(10.));
     assert_eq!(led("effect=fire\noverride=0\n", "effect"), Some(0.));
     assert_eq!(led("brightness=0.5\n", "brightness"), Some(0.5));
 }

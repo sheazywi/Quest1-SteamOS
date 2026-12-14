@@ -28,12 +28,11 @@ struct Wizard {
     need: u64,
     free: u64,
 }
-fn wizard(id: u32) -> Option<Wizard> {
-    let v = call(&format!(
+fn wizard() -> Option<Wizard> {
+    let v = call(
         "const i = await SteamClient.Installs.GetInstallManagerInfo();
-         const mine = i.currentAppID === {id} || (i.rgApps ?? []).some(a => (a.nAppID ?? a.appid ?? a) === {id});
-         return [i.eInstallState, i.nDiskSpaceRequired, i.nDiskSpaceAvailable, i.eAppError, mine];"
-    ))
+         return [i.eInstallState, i.nDiskSpaceRequired, i.nDiskSpaceAvailable, i.eAppError];",
+    )
     .ok()?;
     let n = |i: usize| v[i].as_f64().map_or(0, |v| v as u64);
     Some(Wizard { state: if n(3) > 0 { FAILED } else { n(0) }, need: n(1), free: n(2) })
@@ -42,10 +41,10 @@ fn cancel() {
     let _ = call("await SteamClient.Installs.CancelInstall(); return true;");
 }
 /// Waits until Steam's dialog is in a state `done` knows.
-fn until(id: u32, seconds: u64, done: impl Fn(u64) -> bool) -> Option<Wizard> {
+fn until(seconds: u64, done: impl Fn(u64) -> bool) -> Option<Wizard> {
     let end = Instant::now() + Duration::from_secs(seconds);
     while Instant::now() < end {
-        if let Some(w) = wizard(id).filter(|w| done(w.state)) {
+        if let Some(w) = wizard().filter(|w| done(w.state)) {
             return Some(w);
         }
         sleep(Duration::from_millis(250));
@@ -65,7 +64,7 @@ fn open(id: u32) -> std::result::Result<Wizard, u8> {
         return Err(REFUSED);
     }
     let ends = |s| matches!(s, SHOW_CONFIG | SHOW_EULAS | 4 | 6 | 11 | 13 | COMPLETE | FAILED | CANCELED);
-    match until(id, 20, ends) {
+    match until(20, ends) {
         Some(w) if w.state == SHOW_CONFIG => Ok(w),
         Some(w) if w.state == SHOW_EULAS => {
             cancel();
@@ -95,7 +94,7 @@ pub fn install(id: u32) -> std::result::Result<(), u8> {
         cancel();
         return Err(REFUSED);
     }
-    match until(id, 20, |s| s == NONE || s >= COMPLETE || s == SHOW_EULAS || s == 4 || s == 6) {
+    match until(20, |s| s == NONE || s >= COMPLETE || s == SHOW_EULAS || s == 4 || s == 6) {
         Some(w) if matches!(w.state, NONE | COMPLETE) => Ok(()),
         Some(w) if w.state == SHOW_EULAS => {
             cancel();

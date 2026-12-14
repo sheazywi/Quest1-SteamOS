@@ -4,7 +4,9 @@
 //! have no stable name in Steam's bundle (2.19.3): they are found by what they say they are.
 use super::{stream::call, Result};
 
+// found once for each load of Steam's page: the search reads all of its modules
 const SERVICE: &str = r#"
+const found = window.__q1box ??= (() => {
 let req; webpackChunksteamui.push([[Symbol('q1')], {}, r => { req = r; }]);
 const src = Object.keys(req.m).map(id => [id, req.m[id].toString()]);
 const at = src.find(s => s[1].includes('"SteamNotification.GetSteamNotifications#1"'));
@@ -15,7 +17,9 @@ const service = list.find(k => typeof k?.GetSteamNotifications === 'function');
 const named = n => list.find(c => { try { return new c().getClassName() === n; } catch { return false; } });
 const Message = box.flatMap(s => Object.values(req(s[0])))
     .find(c => typeof c?.Init === 'function' && typeof c?.InitFromPacket === 'function');
-const message = n => Message.Init(named(n));
+return { service, message: n => Message.Init(named(n)) };
+})();
+const { service, message } = found;
 const line = App.cm.GetServiceTransport();
 "#;
 const READ: &str = r#"
