@@ -289,11 +289,17 @@ pub fn perform(action: Action) -> bool {
         return false;
     }
     use Action::*;
+    // SteamVR on the PC takes up to 30 s to start, and its end up to 10
+    let limit = match action {
+        VrStream => "35",
+        StopVrStream | StopStream => "12",
+        _ => "5",
+    };
     let command = |program: &str, args: &[&str]| {
         Command::new("timeout")
             .env_remove("LD_PRELOAD")
             .env_remove("LD_LIBRARY_PATH")
-            .args(["-k", "1", "5", program])
+            .args(["-k", "1", limit, program])
             .args(args)
             .output()
             .is_ok_and(|out| out.status.success())

@@ -211,6 +211,9 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
             ui.theater_curve = c;
             if ui.vr_stream_active {
                 ui.status = "Steam Link VR owns the scene: this display is used by Theater next time";
+            } else if ui.stream_active {
+                // already connected: the running stream moves to this screen
+                ui.status = "Screen changed";
             } else {
                 ui.active_stream_name = "PC Desktop".into();
                 ui.status = match screen {
@@ -601,7 +604,8 @@ fn run() -> Result<()> {
                     Command::TheaterSize(_)
                     | Command::TheaterDist(_)
                     | Command::TheaterCurve(_)
-                    | Command::SelectScreen(_) => unsafe {
+                    | Command::SelectScreen(_)
+                    | Command::ScreenConnect(_) => unsafe {
                         theater_config(ui.theater_w(), ui.theater_d(), ui.theater_c())
                     },
                     _ => (),

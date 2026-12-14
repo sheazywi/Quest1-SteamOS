@@ -98,6 +98,10 @@ pub fn start(id: u32) -> Result<()> {
 }
 
 pub fn desktop() -> Result<()> {
+    // a second request would start a second streaming_client beside the first
+    if pid_by_comm(STREAM).is_some() {
+        return Ok(());
+    }
     let body = r#"
     const pc = pickHost();
     if (!pc) return false;
@@ -113,22 +117,29 @@ pub fn desktop() -> Result<()> {
     Ok(())
 }
 
+/// Ends every flat stream. There is no SteamClient call for it (StopStreamingSession is the host's and throws):
+/// streaming_client is asked to stop, then ended if it has not after 3 s.
 pub fn stop() -> Result<()> {
-    let body = r#"
-    if (SteamClient?.RemotePlay?.StopRemoteClientStream) {
-        await SteamClient.RemotePlay.StopRemoteClientStream();
+    if stop_by_comm(&[STREAM], 3) {
+        return Ok(());
     }
-    if (SteamClient?.RemotePlay?.StopStreamingSession) {
-        await SteamClient.RemotePlay.StopStreamingSession();
+    signal_by_comm(&[STREAM], "-KILL");
+    if gone(&[STREAM], 1) {
+        return Ok(());
     }
-    return true;
-    "#;
-    let _ = call(body);
-    kill_by_comm(&["streaming_client"]);
-    Ok(())
+    Err("the stream did not stop".into())
 }
 
-/// PID of the first process whose /proc/<pid>/comm is exactly `comm`.
+const STREAM: &str = "streaming_client";
+const VRLINK: &str = "vrlinkrunthread";
+
+/// The kernel keeps 15 bytes of a process name: "streaming_client" reads "streaming_clien" (2026-12-14, the
+/// Disconnect button never matched it, and streams piled up).
+fn is_comm(comm: &str, name: &str) -> bool {
+    comm.trim() == &name[..name.len().min(15)]
+}
+
+/// PID of the first process named `comm`.
 fn pid_by_comm(comm: &str) -> Option<String> {
     let entries = std::fs::read_dir("/proc").ok()?;
     for entry in entries.flatten() {
@@ -138,21 +149,15 @@ fn pid_by_comm(comm: &str) -> Option<String> {
             continue;
         }
         let c = std::fs::read_to_string(entry.path().join("comm")).unwrap_or_default();
-        if c.trim() == comm {
+        if is_comm(&c, comm) {
             return Some(pid.to_owned());
         }
     }
     None
 }
 
-fn term_pid(pid: &str) {
-    let _ = std::process::Command::new("/usr/bin/kill")
-        .args(["-TERM", pid])
-        .status();
-}
-
-/// SIGTERM every process whose comm is in `comms` (exact match, by PID).
-fn kill_by_comm(comms: &[&str]) {
+/// Sends `signal` to every process named one of `comms`, by PID.
+fn signal_by_comm(comms: &[&str], signal: &str) {
     if let Ok(entries) = std::fs::read_dir("/proc") {
         for entry in entries.flatten() {
             let name = entry.file_name();
@@ -161,11 +166,31 @@ fn kill_by_comm(comms: &[&str]) {
                 continue;
             }
             let comm = std::fs::read_to_string(entry.path().join("comm")).unwrap_or_default();
-            if comms.contains(&comm.trim()) {
-                term_pid(pid);
+            if comms.iter().any(|c| is_comm(&comm, c)) {
+                let _ = std::process::Command::new("/usr/bin/kill")
+                    .args([signal, pid])
+                    .status();
             }
         }
     }
+}
+
+fn gone(comms: &[&str], seconds: u64) -> bool {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(seconds);
+    loop {
+        if comms.iter().all(|c| pid_by_comm(c).is_none()) {
+            return true;
+        }
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
+fn stop_by_comm(comms: &[&str], seconds: u64) -> bool {
+    signal_by_comm(comms, "-TERM");
+    gone(comms, seconds)
 }
 
 /// Steam Link VR = SteamVR on the PC (app 250820). Starting uses the same
@@ -175,7 +200,7 @@ fn kill_by_comm(comms: &[&str]) {
 /// SIGTERM to the vrlink process (comm vrlinkrunthread) ends it cleanly.
 pub fn vr_start() -> Result<()> {
     // Already running? Then this is a no-op success.
-    if pid_by_comm("vrlinkrunthread").is_some() {
+    if pid_by_comm(VRLINK).is_some() {
         return Ok(());
     }
     // SteamVR (250820) is not a regular game app_type in the catalog sense, so
@@ -194,7 +219,7 @@ pub fn vr_start() -> Result<()> {
     // Wait (bounded) for vrlink to appear, like vrstream.sh does.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     while std::time::Instant::now() < deadline {
-        if pid_by_comm("vrlinkrunthread").is_some() {
+        if pid_by_comm(VRLINK).is_some() {
             return Ok(());
         }
         std::thread::sleep(std::time::Duration::from_millis(500));
@@ -207,17 +232,18 @@ pub fn vr_stop() -> Result<()> {
     // is the host's API and throws without a session id). SIGTERM to the
     // vrlinkrunthread PID is the documented clean stop: gone in ~1 s, Steam
     // and SteamVR stay up, and a new session can start immediately.
-    kill_by_comm(&["vrlinkrunthread", "vrlink"]);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while std::time::Instant::now() < deadline {
-        if pid_by_comm("vrlinkrunthread").is_none() && pid_by_comm("vrlink").is_none() {
-            return Ok(());
-        }
-        std::thread::sleep(std::time::Duration::from_millis(250));
+    if stop_by_comm(&[VRLINK, "vrlink"], 10) {
+        return Ok(());
     }
     Err("Steam Link VR did not stop".into())
 }
 
+#[test]
+fn names_as_the_kernel_keeps_them() {
+    assert!(is_comm("streaming_clien\n", STREAM));
+    assert!(is_comm("vrlinkrunthread\n", VRLINK));
+    assert!(!is_comm("streaming\n", STREAM));
+}
 #[test]
 fn selection() {
     assert!(request(42).contains("StreamGame(42,pc.clientid,-1)"));
