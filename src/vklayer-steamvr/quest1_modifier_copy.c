@@ -46,6 +46,7 @@ static struct
 	pthread_mutex_t lock;
 	VkDevice device;
 	bool tried, ok;
+	uint64_t retry_ns; //!< after a failed setup: when the next one may be tried
 	VkSamplerYcbcrConversion conv;
 	VkSampler sampler;
 	VkDescriptorSetLayout dsl;
@@ -304,17 +305,49 @@ static bool qcp_views_live(struct q1_views *out)
 	return false;
 }
 
-//! Call with qcs.lock held: the conversion, sampler, pipeline and pool, once per device.
+//! Call with qcs.lock held: what a failed qcs_init made, destroyed, so that it can be tried again.
+static void qcs_undo(struct device *d, VkDevice device)
+{
+#define QCS_DESTROY(fn, field)                                                                                         \
+	do {                                                                                                           \
+		if (qcs.field)                                                                                         \
+			((PFN_vkDestroy##fn)d->gdpa(device, "vkDestroy" #fn))(device, qcs.field, NULL);                 \
+		qcs.field = VK_NULL_HANDLE;                                                                            \
+	} while (0)
+	QCS_DESTROY(DescriptorPool, pool);
+	QCS_DESTROY(Pipeline, pipe3);
+	QCS_DESTROY(Pipeline, pipe2);
+	QCS_DESTROY(Pipeline, pipe);
+	QCS_DESTROY(PipelineLayout, pl3);
+	QCS_DESTROY(PipelineLayout, pl2);
+	QCS_DESTROY(PipelineLayout, pl);
+	QCS_DESTROY(DescriptorSetLayout, dsl2);
+	QCS_DESTROY(DescriptorSetLayout, dsl);
+	QCS_DESTROY(Sampler, sampler2);
+	QCS_DESTROY(Sampler, sampler);
+	if (qcs.rp_out == qcs.rp)
+		qcs.rp_out = VK_NULL_HANDLE; // the same render pass (no sRGB output)
+	QCS_DESTROY(RenderPass, rp_out);
+	QCS_DESTROY(RenderPass, rp);
+	QCS_DESTROY(SamplerYcbcrConversion, conv);
+#undef QCS_DESTROY
+}
+
+//! Call with qcs.lock held: the conversion, sampler, pipeline and pool, once per device. A setup that failed (memory
+//! short as a stream starts, while Steam and SteamVR swap) is undone and tried again a second later at the earliest:
+//! before 2026-12-12 one failure left the stream without pictures until vrcompositor restarted.
 static bool qcs_init(struct device *d, VkDevice device)
 {
-	if (qcs.tried)
+	if (qcs.tried && (qcs.ok || now_ns() < qcs.retry_ns))
 		return qcs.ok && qcs.device == device;
 	qcs.tried = true;
 	qcs.device = device;
 	VkFormatFeatureFlags feat = 0;
 	uint64_t xfmt = qnv_external_format(d, device, &feat);
-	if (!xfmt)
+	if (!xfmt) {
+		qcs.retry_ns = now_ns() + 1000000000ull;
 		return false;
+	}
 	VkExternalFormatANDROID xf = {VK_STRUCTURE_TYPE_EXTERNAL_FORMAT_ANDROID, NULL, xfmt};
 	VkSamplerYcbcrConversionCreateInfo cc = {VK_STRUCTURE_TYPE_SAMPLER_YCBCR_CONVERSION_CREATE_INFO, &xf,
 	                                         VK_FORMAT_UNDEFINED, VK_SAMPLER_YCBCR_MODEL_CONVERSION_YCBCR_709,
@@ -470,6 +503,10 @@ static bool qcs_init(struct device *d, VkDevice device)
 	LOG("dma-buf: NV12 frames copied as RGBA for vrcompositor (chroma %s, filter %s): %d\n",
 	    cc.xChromaOffset == VK_CHROMA_LOCATION_COSITED_EVEN ? "co-sited" : "midpoint",
 	    cc.chromaFilter == VK_FILTER_LINEAR ? "linear" : "nearest", r);
+	if (!qcs.ok) {
+		qcs_undo(d, device);
+		qcs.retry_ns = now_ns() + 1000000000ull;
+	}
 	return qcs.ok;
 }
 
@@ -607,10 +644,14 @@ static void qcp_destroy(struct device *d, VkDevice device, const struct qnv_copy
 	PFN_vkDestroyFramebuffer df = (PFN_vkDestroyFramebuffer)d->gdpa(device, "vkDestroyFramebuffer");
 	PFN_vkDestroyImageView dv = (PFN_vkDestroyImageView)d->gdpa(device, "vkDestroyImageView");
 	PFN_vkDestroyImage di = (PFN_vkDestroyImage)d->gdpa(device, "vkDestroyImage");
+	// under the lock qcp_get allocates from the pool with: a pool needs its calls one at a time (2026-12-12 review: a
+	// decoder reset destroys the old images while vrcompositor makes views of the new ones)
+	pthread_mutex_lock(&qcs.lock);
 	if (c->set)
 		fs(device, qcs.pool, 1, &c->set);
 	if (c->out_set)
 		fs(device, qcs.pool, 1, &c->out_set);
+	pthread_mutex_unlock(&qcs.lock);
 	df(device, c->fb, NULL);
 	dv(device, c->dst, NULL);
 	dv(device, c->src, NULL);
@@ -651,6 +692,13 @@ static int qcp_get(struct device *d, VkDevice device, int n)
 	if (k >= 0)
 		return k;
 	pthread_mutex_lock(&qcs.lock);
+	// again under the lock: two first views of one image on two threads made two copies, and only one was ever
+	// forgotten (2026-12-12 review)
+	for (unsigned j = 0; j < sizeof(qcp) / sizeof(qcp[0]); j++)
+		if (qcp[j].nv12 == qnv[n].image) {
+			pthread_mutex_unlock(&qcs.lock);
+			return (int)j;
+		}
 	unsigned i = 0;
 	while (i < sizeof(qcp) / sizeof(qcp[0]) && qcp[i].nv12)
 		i++;

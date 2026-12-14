@@ -31,6 +31,9 @@
 # from ~8,300 to 1,500-4,800 packets per 0.5 s, and ksoftirqd/0 waited +780 ms (2026-11-30). With the Wi-Fi's
 # interrupts on CPU 7: the same spinner, 7,900-8,700, no missing picture. IRQS: name prefix -> CPU, applied at each
 # pass (the Wi-Fi's are registered only when the modem's firmware is up, after `setup`).
+# The USB controller's interrupt (dwc3) too, since 2026-12-13: with the cable in, Steam Link VR's multi-link can send
+# the stream over the USB network as well, and the USB's receive work ran on CPU 0 (8.6 million dwc3 interrupts there
+# in a 5-hour development boot, from ssh and benches).
 #
 # Steam's webhelpers on CPU 7 too: Valve's steamwebhelper.sh runs them under `taskset 0x7c` (CPUs 2-6), which `rest`
 # cuts to 4-6, so Steam's UI got three big cores, shared with vrcompositor's real-time render thread, while CPU 7 had
@@ -38,8 +41,18 @@
 # panels on, it also waited 0.5-1 s for a CPU (schedstat, 2026-12-05). All of Steam's webhelper threads on 4-7, A/B
 # interleaved, 8 clicks each, panels on: the renderer's main thread ran 1.96 s instead of 2.09 and waited 0.50 s
 # instead of 0.67 a click (-0.3 s, -11 %), Steam's GPU process waited less too (nice -10 on top of 4-7 gave little
-# more: not kept). Each pass widens the webhelpers' threads that still have exactly 4-6 (their zygotes too, so new
-# renderers are born with 4-7).
+# more: not kept).
+# Since 2026-12-12 CPU 7 goes to the renderers' main threads alone, the rest of the webhelpers on 4-6. A click is mostly
+# Valve's React on that one thread (V8 profile: 1.5-1.9 s in React's work loop; the big cores already at their top
+# clock: a fixed top clock changed nothing; V8 flags (--always-sparkplug) 0-5 %, within the noise). Panels on, A/B
+# interleaved, home -> library and back: all on 4-7, the main thread waited 345-817 ms a click and a click settled in
+# 1.91-2.02 s (library) / 2.21-2.89 s (back); main thread alone on 7, the rest on 4-6: 145-289 ms, 1.80-1.85 s /
+# 1.89-2.07 s. Main thread on 4-7 with the rest on 4-6 was in between. An animated box on Steam's VR page (22-24 fps)
+# and vrcompositor (71.8 fps) did not change. A renderer is a steamwebhelper with a thread named "Compositor" (cc's
+# compositor thread, which Chromium's renderers have and its GPU and browser processes do not); its main thread is the
+# one whose id is the process id. If no steamwebhelper has such a thread (a later Chromium naming it otherwise), every
+# webhelper thread gets 4-7 as before. Each pass sets only the threads whose affinity is one of the sets this file
+# gives (or Valve's 4-6): a thread a renderer's main thread starts inherits CPU 7 until the next pass (30 s at most).
 # ksoftirqd/7, which takes over the Wi-Fi's receive work when it runs long (interrupts above), goes to nice -10 so
 # Steam's threads (nice -1) on CPU 7 do not delay it.
 # CPU 7 also has no realtime thread of userspace (Monado's, PipeWire's data loops, vrlink's, the compositors'): each
@@ -62,9 +75,12 @@ SETS = {"tracking": "0-3", "rest": "4-7"}
 # android-* units that belong in `rest` (see holo-cpuset.sh)
 REST_UNITS = ("android-q1trackd.service", "android-q1anchord.service", "android-q1anchord-restore.service")
 # interrupts kept off the tracking CPUs (see holo-cpuset.sh): name prefix in /proc/interrupts -> CPU
-IRQS = {"WLAN_CE_": "7"}
-# Steam's webhelpers: the CPUs Valve's taskset leaves them in `rest` -> the CPUs they get (see holo-cpuset.sh)
-WIDEN = ("steamwebhelper", {4, 5, 6}, {4, 5, 6, 7})
+IRQS = {"WLAN_CE_": "7", "dwc3": "7"}
+# Steam's webhelpers (see holo-cpuset.sh): the renderers' main threads on CPU 7, every other thread on 4-6; 4-7 for all
+# when no renderer is recognised. Only threads whose affinity is one of these sets are changed.
+WEBHELPER = "steamwebhelper"
+RENDERER_THREAD = "Compositor"
+RENDERER_MAIN, WEBHELPER_REST, WEBHELPER_ALL = {7}, {4, 5, 6}, {4, 5, 6, 7}
 # the softirq thread of the Wi-Fi's CPU and its nice value (see holo-cpuset.sh)
 SOFTIRQ = ("ksoftirqd/7", -10)
 # the Wi-Fi's receive CPU, kept free of userspace realtime threads (see holo-cpuset.sh)
@@ -160,8 +176,9 @@ def comm(pid):
         return None
 
 
-def widen():
-    name, old, new = WIDEN
+def webhelpers():
+    """Steam's webhelper processes: {pid: (renderer?, [tids])}."""
+    out = {}
     for pid in os.listdir("/proc"):
         if not pid.isdigit():
             continue
@@ -172,16 +189,31 @@ def widen():
                     os.setpriority(os.PRIO_PROCESS, int(pid), SOFTIRQ[1])
             except OSError:
                 pass
-        if c != name:
+        if c != WEBHELPER:
             continue
         try:
             tids = os.listdir("/proc/%s/task" % pid)
         except OSError:
             continue
+        out[pid] = (any(comm("%s/task/%s" % (pid, t)) == RENDERER_THREAD for t in tids), tids)
+    return out
+
+
+def widen():
+    procs = webhelpers()
+    split = any(r for r, _ in procs.values())
+    for pid, (renderer, tids) in procs.items():
         for t in tids:
+            if not split:
+                want = WEBHELPER_ALL
+            elif renderer and t == pid:
+                want = RENDERER_MAIN
+            else:
+                want = WEBHELPER_REST
             try:
-                if os.sched_getaffinity(int(t)) == old:
-                    os.sched_setaffinity(int(t), new)
+                if os.sched_getaffinity(int(t)) in (RENDERER_MAIN, WEBHELPER_REST, WEBHELPER_ALL) and \
+                        os.sched_getaffinity(int(t)) != want:
+                    os.sched_setaffinity(int(t), want)
             except OSError:
                 pass  # exited meanwhile
 

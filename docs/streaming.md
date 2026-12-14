@@ -387,6 +387,96 @@ that, at 60 decoded frames a second (`perf stat -e v4l2:v4l2_dqbuf`: 300 frames 
 core in all (decoder thread 6 %, network 4.6 %, main thread 2.4 %, mostly waiting on fences: vrclient's glFinish).
 The CPU copy the client falls back to for odd sizes reads uncached memory now, slower.
 
+### 2026-12-12: how the client decodes, and how a stall ends the stream
+
+Traced through the shim (every decoder call of the client, BALL x PIT streamed at 1080p60; the trace build is not
+committed). What `CV4L2Accel` does:
+- It decodes one packet at a time: OUTPUT buffer 0 queued, the frame waited for with `poll()` (30 ms at a time), then
+  buffer 0 taken back and the next packet queued. A second thread (the renderer) gives the frame buffers back.
+- It never takes an event (no `DQEVENT`): the stream's size comes to it from the PC's control messages
+  (`k_EStreamControlSetCaptureSize`, `VideoEncoderInfo`), not from `SOURCE_CHANGE`. So the shim's source-change
+  handling does nothing for it, and a size change is its own CAPTURE set-up again.
+- One `poll()` of 30 ms with no frame ("Timed out on decode") and it resets the decoder: `STREAMOFF` of both
+  queues, `STREAMON`, all 16 frame buffers queued again (also the ones its renderer still holds: the renderer's own
+  `QBUF` then fails, EINVAL, "Couldn't queue capture buffer"), frames marked "DroppedReset", and a keyframe asked of
+  the PC. So a single frame that takes more than ~30-45 ms from packet to picture is a visible hitch. When frames do
+  not come after a reset either, it resets again, every ~0.5 s.
+- After enough of those, "BGetFrameDesc BAddObject failed": it turns hardware decoding off ("Unable to render hardware
+  accelerated frame"), its software decoder fails at once ("Software H.264 decoding is failing, disconnecting") and the
+  session ends. The stream that crashed at 17:19 (a capture-size change, below) ended the same way, and the client then
+  died (SIGSEGV in vrclient.so), vrcompositor with it.
+
+Seen so far:
+- A second decoder session on venus (a test decoding as fast as it can, 2026-12-12 17:52) stalls the stream's
+  frames by 370 ms: the resets went on for the whole 50 s of the test and the session ended as above. Never run a
+  venus test during a stream.
+- During the user's own stream (17:41, the game window left for VS Code with alt-tab), bursts of resets and
+  msm_vidc "Failed to qbuf, -22" with nothing else running; the start of the burst was lost (journald dropped the
+  kernel's lines). The user also sees the stream lag while using the headset's dashboard (quick settings). Not
+  explained yet: the next one is to be caught with the trace (a ring of the last calls, written out at a reset).
+- The capture-size change: twice in one session (17:14 and 17:19) the PC changed the stream to 270x1080
+  (`k_EStreamControlSetCaptureSize`); the shim set the driver's CAPTURE to 272x1088, smaller than OUTPUT, the
+  client's `STREAMON` failed (EINVAL) and the firmware stopped with a system error. Minimising the game's window
+  (`ShowWindow`) or alt-tab later did not bring it back, so it is not reproduced. A shim change was tried and not committed:
+  the driver's frames kept at OUTPUT's size, and the client told the layout in which the firmware writes the
+  smaller picture at the start of each buffer (stride `AL(w, 128)`, `AL(h, 32)` lines; checked identical to a
+  software decode). It answers a `SOURCE_CHANGE`, which this client never takes, so the fix has to follow what the
+  client does at `SetCaptureSize`: to trace at the next one.
+- Leaving the stream by closing the game on the PC ends the session cleanly ("Streaming session complete", no core),
+  checked three times; but at 19:14 the same exit crashed: the client died in vrclient.so as it closed (SIGSEGV at
+  address 0xc, ANGLE's GLES and SDL3 on its stack), and vrcompositor 4 s later (a call to address 0 from
+  `vrcompositor+0x2d1b94`, in its shared-resource code, as at 17:19 and 17:45). Since `TZ` is set it died and SteamVR
+  restarted; before, the same kind of crash hung it (docs/todo.md).
+- The crash at a stream's end, found and avoided (2026-12-12 evening). It is vrcompositor 2.19.3's, and it comes from
+  the client's `DestroyOverlay`: SDL's OpenVR video driver, which the client draws with, makes one dashboard overlay,
+  shows the dashboard on it (`ShowDashboard`) and destroys it in `SDL_VideoQuit`, just before the client exits. Seen
+  with gdb (vrcompositor started under it by a test launcher, never attached) and `tools/headset-dev/ovloop.cpp`:
+  - the dashboard keeps, per overlay, slots (`vrcompositor+0x70400` sets one) that hold vrcompositor's own mip-mapped
+    copy of the overlay's picture twice when it has more levels than the slot's limit: a "level of detail" view
+    (renderer slot 27, `ImageViewLOD`) and the texture itself in a second field;
+  - when the overlay goes, the per-frame release list (`0x64dcc` → `0x72420`) clears its slots; `ReleaseTexture`
+    (renderer slot 31, `0x2deaa0`) nulls the field it is given only when the count reaches 0, and the overlay still
+    holds the texture then (it lets it go ~0.1-3 s later), so the second field keeps the pointer;
+  - the next clear or set of that slot (the next overlay given the same index) releases it again: a freed texture
+    and its shared image are used, and vrcompositor jumps into freed memory (the next overlay's import, `0x11a144`)
+    or glibc finds its heap corrupted ("double free or corruption", "corrupted size vs. prev_size").
+
+  A client that exits with its dashboard overlay alive is not hit: SteamVR destroys the overlay itself ("because
+  that process disconnected"), and that path does not leave the pointer. `ovloop`, one overlay per process, A/B on one
+  boot: overlay left to the exit, 6 processes out of 6 without a crash; `DestroyOverlay`, the crash at the 2nd. So the
+  client's `libopenvr_api.so` is now `src/v4l2shim/quest1_streamovr.c`: everything goes to Valve's library next to
+  the client, except `DestroyOverlay` of an overlay made by `CreateDashboardOverlay`, which is left to the exit (the
+  client quits 4 s after `SIGTERM`, the overlay goes then; `HideOverlay` can't take it away before, a dashboard
+  overlay's visibility is the dashboard's). Other overlays (SDL's cursor) are destroyed as asked. The client finds it
+  first in its library path, and SDL through `SDL_OPENVR_LIBRARY` in the environment (the client sets that hint to
+  Valve's absolute path at normal priority; the environment comes first). With another `IVROverlay` version the table
+  passes unchanged: the crash comes back, nothing else breaks (check after a SteamVR update).
+  One more thing had to change: `src/rpspectator/quest1_overlayview.c` wraps `dlsym("VR_GetGenericInterface")` in
+  Steam's processes and called one pointer for every library, so SDL's calls went to Valve's library past this one;
+  it now keeps one per library.
+  Measured on real streams (BALL x PIT, 25 s each, ended by `SIGTERM`, which SDL turns into a normal quit; panels
+  off): without the library (control), vrcompositor died at the 5th exit (after 5 exits with it in the same process);
+  with it, 10 exits of 10 in the vrcompositor that restarted, then one more after a Steam restart, each overlay
+  destroyed by SteamVR at the disconnect, the client gone 4 s after the signal, the decoder as before (1390 frames in
+  26 s, no decode timeout). A vrcompositor that already went through real destroys keeps its stale pointers: one that
+  had 4 died at the next exit anyway (a later clear of a poisoned slot), so counts start after a SteamVR restart.
+- Packet to frame, with the shim of 8441651 (trace build, 120 s at 1080p60, panels on): 9 ms median, 18 ms at the
+  99th percentile, 40 ms at most, 6 frames over 30 ms, no reset. With the dashboard and the quick settings opened
+  (the user's lag, reproduced with the driver's simulated system button and `OpenQuickAccessMenu()`), 40 s each:
+
+  | phase | frames over 30 ms | resets | vrcompositor fps |
+  | --- | --- | --- | --- |
+  | stream alone | 3 | 0 | 70-72 |
+  | dashboard + quick settings | 14 | 1 | 51-64 |
+  | dashboard still open | 3 | 1 | 56-58 |
+
+  vrcompositor took 17 ms a frame with the dashboard up (13.4 without): the lag the user sees with the dashboard is
+  mostly the compositor's frame rate, the decoder's slow frames second. The user confirmed it: no lag while the headset
+  does nothing, still some with the dashboard in use.
+- Tried: the shim's low-latency settings for this client too (as vrlink has them). Frames in decode order broke the
+  picture (the user saw it at once): Steam's H.264 has reordered frames, vrlink's HEVC has none. Realtime priority and
+  the turbo clock with the display order kept were not measured yet.
+
 Plan (hardware decode only: software decode is not an option, user decision 2026-11-07):
 1. ~~Standalone V4L2 test on venus~~ **done 2026-11-07** (`src/vdectest`, `run-tests.sh`): bit-exact, 9-11 ms per 1080p60 frame (above).
 2. **`/dev/video-dec0` for Steam** (1-3 days): the Frame's own node name (`steam-video-codec-setup.service` makes it), then see how
@@ -1346,6 +1436,12 @@ ms; `nicrate.ps1`, the PC adapter's bytes; the headset's clock was 261 ms ahead 
   not sent yet, the headset asks for them. Which message carries that count is not identified yet.
 - Apart from the stalls: at each stream start vrlink does not read its socket for ~15 s; the queue fills to its 16.8
   MB limit and 93,274 datagrams were dropped (the socket's drop counter) at 17:23:40-17:24:10.
+  Gone on 2026-12-13: two stream starts (SteamVR Home on the PC, panels on, both links up), vrlink's two sockets
+  sampled every 0.25 s from its start (`/proc/net/udp`): the queues at most 167-195 KB, 0 drops on either socket, 0
+  `RcvbufErrors`; its receive threads polled from the first second. The first picture came 5.7 s and 3.6 s after vrlink
+  started (the decoder's first frame 690 and 123 ms after its first packet), and vrcompositor stayed at 71.3-71.9 fps
+  in every 5 s window from the first picture on (the 22-45 fps for 2-4 s at a session's start, docs/todo.md, not seen;
+  one window of 64.9 in the first run, not placed in time).
 
 Why a stall lasts seconds, measured the same evening (2026-12-07, 18:57-19:05: VRChat in a heavy world, the protocol
 above, `udpcap.c` with headers on wlan0, the shim and driver as committed apart from the bench's yaw driver; 5 stalls,
@@ -1479,6 +1575,57 @@ the keyframe on ~30 ms after asking for it, and vrlink submitted it only after i
   decoded frame before the cut to the first after it: before, 1,284-2,559 ms (10 cuts, a vrlink reset each); with the
   time fix, 297-853 ms (16 cuts, no reset); with the earlier decision too, 237-552 ms (9 cuts, no reset, ~80 ms after
   the stream came back). No time without pictures submitted in either. Worn the same day (user): better.
+
+### The gate's own asks kept the reset loop going (2026-12-13)
+
+User, worn, VRChat over Wi-Fi, joining friends' world ~1 min after the stream started: "unusable, big lags all the
+time", then vrlink quit ("Timed out getting information from the server", nothing received for 15 s). From 11:47:03
+the PC logged "Reset video stream because we had a stream reset request" every ~250 ms for a minute (57 per 15 s,
+its last acknowledged frame -1 at almost every one), the headset received one burst every ~500 ms and nothing
+between (audio too, no kernel drop), and the gate waited up to 10 s for a keyframe. Not the Wi-Fi's power saving (off
+from the stream's start), not the passthrough provider.
+
+The cause was the gate (above, "A gate for whole frames"): while it waited for a keyframe it asked for one again every
+250 ms. An ask cannot be lost (it is a counter carried by every 03 01 message, many a second), and each one the PC
+sees is a reset that drops the frames it queued, the keyframe of the ask before included, and cuts short the frame it
+is sending. With the PC's sender throttled, the keyframe came ~575 ms after the first ask; the resets of the two asks
+after it then cut a frame short ~0.4 s later, which started a new wait and new asks (read in a table run: keyframe
+3640 after 575 ms, frame 3648 cut short, keyframe 3652 "92 ms after the wait began", that is the answer to a stale
+ask, and so on).
+
+Fix (`quest1_vrlink.c`): one ask, then none for 1 s; a gap or cut within 1 s of an ask is that ask's reset (as for
+vrlink's own reset requests); sooner only when 12 frames came after the ask and none was a keyframe (it was lost).
+While a keyframe is awaited the frames the gate is done with (handed on or dropped) are also acknowledged to the PC,
+as vrlink would once it decoded them, so that they do not count in the PC's frames not acknowledged (no effect
+measured either way, kept: the PC logged real acknowledged frames at its resets instead of -1).
+
+Measured on the table (lagvr 240 s, seed 1796673006, Wi-Fi only, panels on at minimum brightness):
+- natural runs: the loop came in 1 of 3 runs of the old gate, the one started ~2 min after a Steam start (19 picture
+  gaps of 0.8 s or more, up to 7 s; 169 PC resets in 4 min); 0 in the others and in 4 runs of the new one (none of
+  which had a cut, so too few to compare: the trigger is rare outside worn sessions);
+- a cut of 600 ms every 20 s (a test-only drop of the video datagrams in the shim): old gate, keyframe 56-130 ms after
+  each cut; ask again only after 1 s, 12-52 ms but once 1,169 ms (the keyframe of the ask made during the cut was
+  lost in it); the fix as kept, 16-144 ms over 10 cuts, no 1 s wait. The PC's throttles were the same in all three
+  (28-36 per 4 min).
+Worn the same day (VRChat, USB cable in): "a big freeze, then vrlink crashed". From 13:11:33 the gate waited 14 s:
+the PC reset its encoder at each ask (one a second), the audio came without a gap (vrlink logged no underflow), and
+the gate saw neither a keyframe nor 12 other frames start; vrlink, handed no frame for 15 s, quit as in the morning
+(its "information from the server" is the video: both sessions died 15 s after the last frame handed on). The PC
+logged its last acknowledged frame as -1 at every reset of the wait, so the acknowledgements above did not reach it
+there. Why the gate saw no data is not known.
+
+So the gate now lets go after 3 s without a keyframe (`GATE_GIVEUP_NS`): it starts again (`vnum_restart`) and
+hands the frames on as they come, numbered as the PC numbers them; vrlink sees one jump, resets its stream itself
+and waits for its keyframe, as before the gate. That bounds a wait to what vrlink alone did (stalls of seconds, never
+the end of the session). And while it waits past 1 s it logs each second, per socket, what comes: video datagrams,
+those the check refuses, frame headers, data packets, first data packets, parity, new frames, messages of frames it
+is done with.
+
+Checked on the table with the USB link up (as worn): a test build that drops only the video data packets for 5 s
+every 30 s (headers, parity and audio pass: the worn case as far as it is known): the diagnostics show headers and
+parity on both sockets and no data, nothing refused by the check; the gate let go at 3 s, vrlink reset ("Received
+frame outside of backtrack window") and the picture came back 1-2 s after each cut, vrlink alive through all four.
+Cuts of everything for 4 s: keyframe 66-127 ms after each. A natural run after a Steam start: one gap of 0.2 s.
 
 ### Picture quality (2026-11-16, read in driver_vrlink and the PC's settings)
 
@@ -1767,8 +1914,27 @@ Now the shim publishes each submit's views with its pose (`/dev/shm/quest1-vrlin
 picks for the copy (`qsp_picture`) and draws that picture with them everywhere (`qcp_views`); only the choice of path
 before the copy (`qmc_want`) still reads the newest views, those of the picture it will most likely copy. The layer
 logs each change of the pictures' insets with the time of day ("the pictures' insets moved"). Checked: worn, the
-dashboard opened and closed several times with the head moving: no jump any more (user). The game-freeze case was not
-tried again.
+dashboard opened and closed several times with the head moving: no jump any more (user). The jump after a game freeze,
+as the PC's grid fades out, is gone too (user, 2026-12-12: "we fixed that").
+
+### Steam's UI during a stream: the shim's checksum pass, 3 reads of every datagram (2026-12-12)
+
+The user: with a stream running, using Steam on the headset's dashboard lags. Measured with a real stream (headset on
+USB and Wi-Fi, panels on, nobody wearing it; `realsteam.sh`: dashboard hidden, shown, a box animated on Steam's VR
+page, home -> library -> back clicks): vrcompositor kept 71.0-71.9 fps and Monado showed every frame in every phase,
+but Steam's UI starved: the animated page drew 5.0-8.2 fps (22-25 without a stream), a click settled in 4-10 s (2 s
+without), its renderer main thread waiting 1.6-7.5 s a click for a CPU. The big cores were 87 % busy; vrlink's two
+receive threads (`RXT<address>`, one a link, real-time) took 60-70 % of a core each, and `perf` put 39 % of one in
+the shim: `gate_apply` 18 % and `dgram_ok` 16 %. Both read the whole datagram byte by byte to compute its check (the
+XOR of its words, see above): `dgram_ok` for every datagram, `gate_apply` twice (before and after renumbering) for
+every video datagram handed on.
+
+Now the XOR reads eight bytes at a time, and `gate_apply` folds the bytes it changes into the check (`dgram_patch`)
+instead of reading the datagram twice more. Checked against the old code on 2 million random datagrams and patches
+(on the headset, aarch64): 0 differences. Real stream after (one session; the PC idle in SteamVR's home): each receive
+thread 19-24 % of a core instead of 60-70, the shim 12 % of it; Steam's animated page 17.6 fps instead of 5-8; clicks
+3.0-3.4 s; vrcompositor 71.3-71.9 fps, Monado every frame shown, no stream event (no picture gap, no frame cut short).
+With the headset on Wi-Fi only there is one receive thread, so half of this.
 
 ### Settings on the PC (2026-12-10)
 

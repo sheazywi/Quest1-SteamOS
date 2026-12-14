@@ -618,3 +618,69 @@ the jack listener held one. Both echo references were disconnected at idle.
 Tests covered volume repeats, jack resync and partial stereo links. Physical
 controls and live audio remain untested. See [performance](performance.md)
 for measurements and per-unit rollback.
+User, in a voice call with sound playing (2026-12-09): "really good, only the fan's small noise" (the fan: next
+section).
+
+## 2026-12-12: the fan's noise taken out of the microphone
+
+User: "for the microphone, just try to cancel the fan's sound: it is heard, and it keeps the headset's microphone
+active all the time in games". The fan reaches the raw microphone at -44.7 dBFS, steady (+-1 dB over 25 s),
+broadband, most of it under 800 Hz, no tones (25 s recorded on the headset with nobody talking, analysed there and
+deleted). Voice activity detection in games and voice chats took it for speech.
+
+WebRTC's noise suppressor was already ruled out (2026-12-08: it cut 9-21 % of the voice's 20 ms frames by over
+6 dB). A plugin of our own instead, `src/q1denoise/quest1_denoise.c` (LADSPA, no dependency: Holo has no ladspa.h,
+the ABI is declared in the file), run by PipeWire's filter-chain after the echo canceller:
+
+- short-time spectral filter, 512-sample frames half overlapping, square-root Hann windows: a gain of 1 gives the
+  input back exactly, 512 samples (10.7 ms) late (checked with an impulse);
+- the noise's spectrum learnt continuously with the speech presence probability estimator (Gerkmann and Hendriks), so
+  it follows the fan's speed; Wiener gain on the decision-directed a priori SNR;
+- the gain never under a floor: 18 dB of reduction between words (the `reduction` port), only 3 dB while someone
+  talks and for 150 ms after (a frame 8 dB over the noise between 150 Hz and 4 kHz). Without that second floor the
+  voice's weak frequencies went with the fan's (6.4 % of a voice's frames cut by over 6 dB); a 6 dB speech threshold
+  let the fan's own swells pass as speech (3.7 % of fan-only frames over -52 dBFS), 8 dB does not.
+
+Offline (an x86 harness that includes the plugin; speech from a test file mixed with the fan recorded on the
+headset): the pauses -45 -> -62 dBFS, 0.3 % of fan-only frames over -52 dBFS; the voice: 0.2 % of the frames of a
+loud voice cut by over 6 dB, 0.7 % for a quiet voice (-28 dBFS).
+
+**Installed** (`holo-audio.sh denoise`, built by `tools/build-native.sh` into `/usr/local/lib/ladspa`):
+`52-quest1-mic-denoise.conf`, a filter-chain whose capture (`quest1-mic-dn-capture`, passive) reads `quest1-mic-aec`
+and whose output `quest1-mic-clean` is the default microphone (priority 2300 over the echo canceller's 2200; the
+remembered default in WirePlumber's `default-nodes` is moved to it). `quest1-aecgate` counts the filter's consumers
+as the echo canceller's, and ignores the filter's own capture: nothing runs while nothing records.
+
+Checked on the development headset (PipeWire then Steam restarted; Steam's and SteamVR's audio clients back):
+
+- idle: every microphone node suspended, the echo reference unlinked;
+- 22 s recorded from both `quest1-mic-aec` and `quest1-mic-clean` at once, nobody talking: the echo canceller's
+  output at -44.8 dBFS median (p99 -41.0, 100 % of the 10 ms frames over -52 dBFS), the filter's at -62.7 (p99
+  -57.9, max -51.8, 0 % over -52). The echo reference was linked while it recorded and unlinked after;
+- cost: `pw-top` gives the filter 1.5 ms of a 20 ms quantum (0.08) against the echo canceller's 5.9 ms, only while
+  something records.
+
+Not yet checked: the voice live, by ear (the user, in a call or a game).
+
+## 2026-12-13: the echo at full volume is mostly not linear
+
+User, worn in VRChat over Steam Link VR: "the spawn sound of my avatar was heard entirely in the microphone"; they
+use the speakers at 100 %, so the echo canceller must work there. Measured on the table (a 3 s music-like test
+signal, `aectest.py gen`, played 0.2 s after the microphone was opened; levels per 250 ms; recordings deleted after):
+
+- 60 %: the echo at the raw microphone -27..-34 dBFS; after the canceller mostly -55..-66, with bursts of -28 and -32
+  (cold start). With the canceller kept running 60 s before (a hold tried that day, reverted): no better (bursts of
+  -23..-36), since it only learns while something plays.
+- 100 %: the echo at the raw microphone -14..-22 dBFS (a voice's level); the canceller's output -18..-29, the default
+  microphone (after the fan filter) -17..-48: 5-10 dB removed.
+- The coherence between the speakers' signal (the sink's monitor, recorded with `pw-record -P '{ stream.capture.sink
+  = true }' --target quest1-output`; `--target quest1-output.monitor` records the default microphone instead) and the
+  raw microphone at 100 %: even a perfect linear canceller would remove ~9 dB (100-1200 Hz 9-15 dB, above 1.2 kHz
+  under 1 dB). So most of the echo at that volume is not a linear copy of what was sent: the speakers' distortion,
+  or the CM7104's own processing (Meta's tuning: EQ, maybe a limiter), after the point the reference is taken.
+- Meta Horizon OS (read in `/vendor/etc`): its software effects "aec" and "ns" are stubs (`libstubvoiceprocessing.so`),
+  `ro.vendor.audio.sdk.fluencetype=none`; the echo is handled in the ADSP, with the speaker path routed back as the
+  echo reference (`AUDIO_REF_EC_UL1 MUX` = `SLIM_RX`, mixer path "echo-reference") and Meta's ACDB calibration, which
+  we do not load (above).
+
+Open (docs/todo.md): a residual echo suppressor that handles this (our filter, or the ADSP's as on Horizon OS).

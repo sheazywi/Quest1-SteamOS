@@ -138,8 +138,9 @@ Everything above is the same, except gamescope:
 
 ## Known limits
 
-- After `quest1-apps` restarts on its own (a crash: users never restart it), SteamVR's dashboard bar is missing
-  until SteamVR restarts (the unit's cgroup holds vrdashboard's processes). Left as is (user, 2026-12-05).
+- q1apps waits for vrdashboard before it connects (2026-12-12), at most 60 s. If the dashboard is still missing
+  then, q1apps starts it inside its own cgroup, and the next exit of q1apps takes the dashboard bar down until
+  SteamVR restarts. Not seen since the wait.
 - Memory: with Steam, SteamVR and the tracking running, Plasma and an app push the headset deep into swap; the
   desktop and the dashboard then stall (see the Performance section of docs/todo.md).
 - Everything in the desktop is drawn by llvmpipe (no GL driver for the Adreno outside libhybris), except the Flatpak
@@ -215,11 +216,28 @@ dashboard like on the Frame.
   "Chromium: the GPU and hardware video" below).
 - Laser input goes through XTest: pointing at an overlay raises its app (then the cover again) and gives it the
   focus. Closing the tab sends `WM_DELETE_WINDOW`, then kills the client 5 s later.
+  2026-12-12: an app whose overlay is visible took the focus at every loop, so two visible overlays (Chromium and
+  System Monitor) took it from each other: Chromium's fields kept losing it, worst while typing (user). The X focus,
+  polled on :1, changed ~27 times a second. Now an overlay that becomes visible takes the focus once; after that only
+  pointing or typing at an app does. Measured again: 5 changes in 120 s, and the user found Chromium fixed.
 - A closed app's overlay is not destroyed: it is parked (`VROverlayFlags_NoDashboardTab`, empty name, hidden) and
   the next app gets it, with its own name and icon (2026-12-03). vrcompositor 2.19.3 dies during the 3rd textured
   dashboard overlay shown after others were destroyed, every time (docs/todo.md, `tools/headset-dev/ovloop.cpp`);
   overlays never destroyed never set it off. Measured: Chromium opened and closed 12 times through Steam's display,
   vrcompositor up all along (before: dead at the 3rd or 4th app of each instance).
+  2026-12-12: parked overlays stay only while other apps are open. 5 s after the last app closed (a quick reopen keeps
+  the process), q1apps exits and systemd starts it again (`Restart=always`); SteamVR destroys its overlays itself at the
+  disconnect, the path that does not set off vrcompositor's double free (docs/streaming.md, "The crash at a stream's
+  end"), and nothing is left listed. The new process takes the windows already mapped. Checked on the headset with
+  `glxgears` on :1: 4 apps one at a time (q1apps gone 5 s after each close, back by systemd), then two at once (the
+  first close parked, no exit; the second, exit with 2 parked): vrcompositor the same process all along, its 6
+  overlays destroyed by SteamVR.
+  That evening, after closing their last app, the user found SteamVR's dashboard bar gone: an overlay client that
+  connects while no vrdashboard runs starts one itself, inside its own cgroup (docs/passthrough.md). After a SteamVR
+  restart q1apps came up before quest1-frame-dashboard's vrdashboard, so it held the dashboard and took it down at each
+  exit. The unit now waits for vrdashboard first (device/holo-desktop.sh). Checked: after a SteamVR restart vrdashboard
+  is in quest1-frame-dashboard's cgroup, and when the user closed their last two apps, q1apps exited and came back
+  while vrdashboard, its vrwebhelper and vrcompositor stayed the same processes, with no core.
 - A window made floating stayed in the room after its app closed, as an empty frame (user, 2026-12-05, twice). SteamVR's
   dashboard (`dashboard/chunk~8012d0c89.js`, 2.19.3) makes a frame, the window around a dashboard overlay with its
   buttons, resize handle and dock state, for each dashboard overlay that has `VROverlayFlags_VisibleInDashboard`, and
@@ -239,6 +257,36 @@ dashboard like on the Frame.
   which the number is free and the layer's next `memfd_create` takes it. Why vrcompositor keeps that number is not
   found (`vkGetMemoryFdKHR` returns a new fd each time, never one already open). Also seen: the driver closes the fd
   of an import that fails, which the caller then closes again (EBADF).
+- The crash's cause, found on 2026-12-12 (docs/streaming.md, "The crash at a stream's end"): vrcompositor's dashboard
+  keeps a pointer to a texture it has released when a dashboard overlay it drew is destroyed, and releases it again at
+  the next use of that slot; the stale fds above were what the freed shared images left behind, not the cause. What
+  was ruled out on the way, with `ovloop` (`ovloop 4 8`, the crash at the 3rd overlay, 3 runs of 3): the driver
+  closing an fd it gave (`src/vklayer-steamvr/test_exportfd.c`: the fds of vkGetMemoryFdKHR, of exports and of imports
+  stay the caller's after vkFreeMemory, straight and through the layer); an import losing its pages when the export is
+  freed (`test_importlife.c`: kept, under 64 MB + 64 MB of pressure); fd numbers reused for exports (every export given
+  a new number from 2048 up: still the 3rd overlay); fds received by socket; Mesa's ownership of imported fds in the
+  layer; the layer's ring trim thread; dma-buf modifiers for every format; the overlay taken out of the dashboard
+  (flags, hidden) 1 s before `DestroyOverlay` (still the 3rd). What avoids it: no `ShowDashboard`, or no
+  `DestroyOverlay` (the overlay parked, or left to the client's exit: `ovloop ... hide noshutdown`, one overlay per
+  process, 6 of 6). The stream client now leaves its overlay to its exit (`src/v4l2shim/quest1_streamovr.c`); q1apps
+  parks while other apps are open and exits once none is left (above).
+- One helper process per app, owning its overlay and leaving with the app (the user's idea, 2026-12-12, so that
+  SteamVR does not keep closed apps' overlays): tried on 2026-12-13 with `tools/headset-dev/ovowner.cpp` (a holder
+  process makes the dashboard overlay and exits without `DestroyOverlay`; one long-lived process finds it by key, sets
+  it up, shows the dashboard on it, uploads a texture at 30 Hz and polls its events; 6 s per cycle). Another process
+  may set the overlay's flags, name, width, mouse scale and `ShowDashboard`, and polls events on it; its textures
+  (`SetOverlayTexture`, and `SetOverlayRaw` on the thumbnail) are refused (`PermissionDenied`) unless the holder makes
+  it the overlay's rendering process (`SetOverlayRenderingPid`). The crash does not care who destroys the overlay but
+  whose texture it held:
+  - textures refused (nothing drawn): 6 cycles of 6, vrcompositor the same process;
+  - the driver's textures (rendering pid): vrcompositor crashed at the 3rd holder's exit, a disconnect as clean as the
+    stream client's (vrcompositor's log: "because that process disconnected");
+  - the same, with the holder replacing the picture by a 1x1 raw one 1.5 s before it exits: crashed at the 2nd.
+
+  So the disconnect is safe only for a process that leaves with its own textures: a helper would have to import each
+  app's image and call `SetOverlayTexture` itself, i.e. a Vulkan device per app. A minimal OpenVR + Vulkan process
+  here is ~27 MB resident and ~12 MB of GPU memory (`ovowner` itself, with a 1280x720 staging buffer), against the
+  memory the headset lacks; q1apps keeps parking for now (docs/todo.md).
 - The apps themselves draw with llvmpipe (no GPU in X), so they are slow (the Flatpak Chromium excepted, below); SteamVR keeps its frame rate (q1apps runs
   at Nice 5 and only uploads changed rows).
 - Theater mode (2026-12-05, user: moving any window into theater mode, Steam's own included, killed vrcompositor,
@@ -486,6 +534,30 @@ the player at 60 Hz), panels on, the dashboard showing Chromium's overlay. Same 
   it was refused. With it refused before each switch (`qsw.py`), 10 switches in a row played without a pause.
 - Chromium's probing of `/dev/video*` makes the kernel print "Bad caps for driver" warnings (`v4l_querycap`) for
   one of Meta's camera drivers: noise only.
+
+### Memory (2026-12-12)
+
+Test (`tabsmem.sh`, not kept): Chromium with five YouTube watch tabs at 1080p, muted, over Steam and SteamVR at rest,
+the panels off; anonymous memory plus swap of every Chromium process from smaps, 20 s apart.
+
+- **Media buffers**: YouTube fills what a media source may hold ahead, 150 MB a tab by Chromium's default. Before:
+  Chromium 1330 MB (660 resident + 670 swapped), the biggest tab 368 MB and growing, MemAvailable 206-264 MB.
+  With `--mse-video-buffer-size-limit-mb=40` (device/holo-flatpak-gpu.sh): 870 MB, the biggest tab 236 MB,
+  MemAvailable 405-497 MB. 40 MB is still 50 s and more of 1080p60 (YouTube serves H.264 at 4-6 Mbit/s here); the
+  buffer measured 28 s ahead 30 s into a video. Compressed video does not compress in zram either.
+- **Memory Saver** at "maximum" savings, as a recommended policy (the Flatpak's `org.chromium.Chromium.Policy`
+  extension point, written by the same script): tabs left alone are discarded and load again when shown. It works
+  on time, not on memory: in a 4-minute run no tab was discarded. It is for long sessions with many tabs.
+- **What is left**: five tabs still need more than the headset has. Opening them keeps MemAvailable at 100-200 MB
+  for about two minutes with 300-1000 program pages a second read back from storage; q1-memguard ends one tab
+  (2 kills a run with its 3 s window; with a 15 s window as a test, 1 kill after two minutes of this). Four tabs
+  then run at ~440 MB available. The memory cgroup of the apps (`app.slice`, MemoryHigh 768M, cgroup v2 on this
+  kernel) was hit 85,000 times over the day's tests: it pushes Chromium's own pages out first, as intended.
+- **Steam's minidumps**: Steam writes one for each of its asserts the first time it is hit (at every Steam start:
+  CEF crash reporting, the VR overlay of the main menu, `Plat_IsGamescope()`...) and one per crash, into
+  `/tmp/dumps`, in memory, and never sends them (the upload fails). 68 asserts and 4 crashes, 57 MB, after 3.5 hours
+  of tests with many Steam restarts. `q1-dumps-trim.timer` (device/holo-perf.sh) drops the asserts after 30 minutes
+  and the crashes after a day, every 15 minutes: 57 MB to 6.4 MB at its first run, the crashes kept.
 
 ## Notes moved from the to-do list (2026-11-08): Steam and desktop
 

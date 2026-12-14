@@ -13,9 +13,15 @@ Changes made and checked on the table, waiting for someone to wear the headset:
 
 - YouTube 1080p60 in Chromium (2026-12-05; pick 1080p60 in the quality menu): smooth in the dashboard, also while
   doing something else on the headset.
+- The microphone with the fan's noise filtered out (2026-12-12, src/q1denoise, docs/audio.md: pauses -45 -> -63
+  dBFS): the voice by ear in a call or a game.
 
 ## Steam Link VR and streaming (first)
 
+- The stream dying in VRChat when joining a world (worn 2026-12-13, twice, docs/streaming.md "The gate's own asks"):
+  the gate waited for a keyframe while it saw no frame data (headers only, the audio fine, the PC's last acknowledged
+  frame -1 at each reset). Now bounded (the gate lets go after 3 s, e21b0e9); worn check pending, and read the gate's
+  "waiting N ms for a keyframe" lines of the next freeze to find why no data came.
 - Micro-freezes of the picture in a heavy game (user, VRChat, 2026-12-05). The headset's frame rate held 71-72 fps;
   the PC's counts for the session (`vrlink_pa_*.json`, 37,393 frames): 8 % skipped by the PC's pacing
   (DegateSkipped, with AppSlow and RenderGpuSlow), 4 % not displayed (the room view's GPU cost then, fixed since),
@@ -28,10 +34,7 @@ Changes made and checked on the table, waiting for someone to wear the headset:
   The "jump" the user saw at those freezes (2026-12-05): measured, a held picture stays in place for the head's
   rotation (1-4 px, docs/streaming.md, end of "Micro-freezes"); what jumps is the picture's content when it comes
   back. A network cut still freezes the picture for itself plus the PC's throttle (~0.3 s; vrlink's own recovery
-  after it was fixed 2026-12-08): the network gaps are the lever. 2026-12-08: the one-frame jump of the whole stream
-  as the PC's grid fades out after a game freeze is likely the insets' pairing fixed that day for the dashboard
-  (docs/streaming.md, "Each picture drawn with its own insets"): check it worn.
-- vrlink drops ~93k datagrams at each stream start (it does not read its socket for ~15 s).
+  after it was fixed 2026-12-08): the network gaps are the lever.
 - The room view switching itself on and off at each head turn (user, 2026-12-06, worn: it began after the room view
   was toggled during a stream freeze, just as the picture came back; toggling it off during a later freeze stopped
   it, "a state bug"). The headset's vrlink logged "Room view enabled/disabled, telling host" several times a second;
@@ -39,18 +42,14 @@ Changes made and checked on the table, waiting for someone to wear the headset:
   `QUEST1_CAMERA_FORCE`). Find which state goes out of step while the stream is frozen and fix it in the code.
 - The microphone's latency in Steam Link VR (user, 2026-12-05: "still a bit of mic latency, but better"; the sound's
   delay and the crackle are fixed). Measured 2026-11-30: 107-167 ms round trip, no clock drift on the headset.
-- The microphone while the speakers play (user, 2026-12-06: "I become completely inaudible"). Noise and transient
-  suppression are off since 2026-12-08 (docs/audio.md: they cut 21-28 % of the voice): the user to judge by ear in
-  a voice call with sound playing. The voice's gain was lowered 4.5 dB on 2026-12-09 (it hit a ceiling at 0.86 of
-  full scale). Open: a canceller of our own if the echo or the fan bother others (AEC3's near-end tuning, a gate on
-  the fan).
 - Hidden area mesh (2026-12-04): the driver declares none. Worn test first (`tools/headset-dev/q1rings.cpp`: the
   last ring seen whole), then a mesh for vrcompositor's eye passes and Monado's warp. vrlink does not pass it to the PC.
 - Latency (docs/streaming.md item 15): decode 12.3 ms, decoded frame to vrlink 7.2, then 30.9 ms to the light
   (2026-11-29). Levers left: vrcompositor's GPU time, the PC side (`driver_vrlink/maxVideoQueueLatencyUs`: ask the
   user). The head's prediction brakes since 2026-11-21: fast turns and stops to judge worn; a deceleration-aware rate
   is left (the controllers' rate is in their own frame since 2026-12-06, docs/controllers-native.md).
-- Start of a session: vrcompositor at 22-45 fps for 2-4 s; left the 10-bit references made at the first sequence
+- Start of a session: vrcompositor at 22-45 fps for 2-4 s (not seen in two starts on 2026-12-13, panels on, 71.3-71.9
+  fps from the first picture: check it worn in a heavy game); left the 10-bit references made at the first sequence
   (~127 MB, up to 1.1 s under memory pressure).
 - A picture that reaches the compositor without the PC's overlays now and then with the room view on (2026-12-04):
   find whether the decoder or the stream gives it.
@@ -61,22 +60,68 @@ Changes made and checked on the table, waiting for someone to wear the headset:
   it over a long run (`mjit.py`, vrcompositor's fps, fds and memory).
 - Picture quality, the user's calls: a larger sharp centre (`steamvr/preferredFoveatedAngle`), the PC's sharpening.
 - Steam Link 2D: a gamepad connected to the headset itself, untested.
+- Steam Link 2D, decoder stalls (docs/streaming.md, "how the client decodes, and how a stall ends the stream"): the
+  client resets its decoder after one 30 ms wait without a frame, again and again while frames stay late, then gives
+  up on hardware decoding and the session ends. Left: the lag while the headset's dashboard is open (vrcompositor at
+  51-64 fps instead of 72, and more frames over 30 ms; measured, cause not found), realtime priority and the turbo
+  clock for this client's decoder (display order kept: decode order broke the picture), and the 270x1080
+  capture-size change (twice on 2026-12-12, the firmware's system error; not reproduced; the change tried answers
+  `SOURCE_CHANGE`, which this client never takes).
 - Hardware video decoding system-wide: GStreamer's v4l2 decoders (CAPTURE set up after SOURCE_CHANGE). Chromium
   (Flatpak) decodes H.264 on venus since 2026-12-05 (docs/desktop.md, "Chromium: the GPU and hardware video"); left
   there: VP9 in the VA driver (hidden frames) for YouTube's 4K, and other VA-API clients untried.
 
 ## Tracking and stability
 
-- Whole-system freezes under memory pressure (2026-12-05: two hard freezes with desktop mode, System Monitor,
-  Steam and the passthrough; trackingservice froze at 11:20:26; not reproduced since). The user wants such a load
-  to hold without apps being killed. Keep a capture to `/userdata` running during tests (meminfo, D-state stacks,
-  kmsg: AGENTS.md section 2) and read it first after a freeze.
-  Again 2026-12-08 ~20:24 (user: "100 % a memory problem"): Open Brush (1634870) was launched and closed at once,
-  then System Monitor was opened and the headset went down (back in Android). Steam's own logs: the launch made Steam
-  install the compatibility tool 3029110 ("lepton", 1.1 GB staged) and download ~300 MB for the game (20:18-20:20,
-  the game's update suspended for "Shader Priority"); Steam's last line 20:23:49. Also running: Steam, SteamVR, the
-  v72 hands (trackingservice), and a compile of q1engines on the headset. Nothing else survived (the journal is
-  volatile, no core, no kmsg): no capture was running.
+- Whole-system freezes under memory pressure: the cause found on 2026-12-12 was holo.img's loop device waiting on
+  its own journal from reclaim (fixed in the kernel, docs/performance.md, "the freezes were holo.img's loop device").
+  The earlier ones (2026-12-05 desktop mode, System Monitor and the passthrough; 2026-12-08 Open Brush with Steam
+  downloading) had no capture and may have been the same. Keep the serial capture (kernel log, a line of counters a
+  second, blocked tasks' stacks) during heavy tests, and close this item after a few weeks of use without a freeze.
+  The user wants such loads to hold without apps being killed: with five YouTube tabs, q1-memguard still ends one or
+  two of Chromium's processes.
+- vrcompositor crashed at 2 of ~12 Steam restarts on 2026-12-12 (12:03 and 15:13; SteamVR's unit restarted it in
+  15 s and the stream came back). Both cores (`/var/lib/q1-cores`, read there) are in the same place: a frame's
+  fence has signalled and vrcompositor runs the deletions it had deferred to it (vulkanrenderer.cpp, near
+  "vkGetFenceStatus"), here a `CSharedResourceBaseLinux` whose `CSharedResourceData` (a semaphore-only resource
+  that vrcompositor itself made, key pid 2894) is disposed: vkDestroyImage/Buffer/Semaphore, vkFreeMemory, then the
+  GL names. At 12:03 the driver crashed destroying the semaphore; at 15:13 the GL semaphore field held -1 (Valve's
+  constructor zeroes it and vrcompositor never makes GL objects), so it loaded the GL functions (the two ASSERTs
+  `pGetUnsignedBytevEXT != nullptr`, no GL context) and called a null `glDeleteSemaphoresEXT`. The data had already
+  been freed and its memory reused: a double release in vrcompositor as Steam's resources go away, a Valve bug. Our
+  layer's DestroySemaphore passes the call through. Likely the dashboard slot bug below (a texture released twice
+  frees its shared image early), set off earlier that day: 2026-12-13, Steam makes and destroys no dashboard overlay
+  of its own at a start or a clean stop (overlay lists every 2 s against vrcompositor's disconnect log: all its
+  `valve.steam.gamepadui.*` overlays go at the disconnect), and a vrcompositor with no destroy behind it went through
+  8 Steam restarts of 8 and ~30 steamwebhelper crashes without a crash. If one comes back, look for a destroy before it
+  in that vrcompositor's life.
+  Two more on 2026-12-12 during 2D streams, with no core (Steam's breakpad took them: `/tmp/dumps`, read on the
+  headset with a minidump reader): 17:19, as the stream client died; 17:45, 30 s after the dashboard was opened
+  with a simulated system button over the stream, a virtual call on an object whose vtable pointer is 0 (freed:
+  `vrcompositor+0x2d5718`, called from `+0x2df0bc` in a resource import function that logs "Failed to create vulkan
+  semaphore"). The same family: an object of the compositor's shared resources used after it went. 19:14, the same
+  again as a 2D stream ended: the client crashed first as it closed (vrclient.so, address 0xc), then vrcompositor
+  (a call to address 0 from `+0x2d1b94`); it died and SteamVR restarted (`TZ` set, below). The 2D stream ones are the
+  dashboard slot bug below, avoided since in the stream client.
+  On 2026-12-12 at 18:07:35, as a 2D stream session ended, vrcompositor did not crash but hung (the picture froze, its
+  render loop stopped, new clients timed out on its pipe after 8 s: "openvr not available"). The journal has glibc's
+  "corrupted size vs. prev_size in fastbins": a `free()` in vrcompositor's own code (an `fclose` in the function that
+  reads `/proc/self/status` and `/etc/os-release`, under its ipcposix.cpp robust-mutex code) found the heap already
+  corrupted. glibc aborts with that arena's lock held; Steam's crash handler (`crashhandler.so`) catches the signal
+  and calls `localtime()`, which with `TZ` unset does a `free` + `strdup` on every call (glibc's tzset), so the thread
+  waits on the arena lock it holds itself, while holding `tzset_lock`. Every thread that then stamps a log line (the
+  main thread, Valve's ThreadWatchdog) waits on `tzset_lock`, and the main thread holds the lock the render thread
+  needs. Read without attaching: the futex address in `/proc/PID/task/TID/syscall`, the lock words and the stack
+  scanned for return addresses through `/proc/PID/mem`. The heap was corrupted by the dashboard slot bug below (the
+  process had run since 17:46, and one 2D stream from 17:58 ended at 18:07). The hang has a fix since: `TZ` is set for
+  every service (device/holo-perf.sh), so `localtime()` no longer allocates (1000 calls: 1000 stats of
+  /etc/localtime before, none after) and the crash handler should get to the end and let the process die and restart.
+  Not yet seen on a real corruption.
+- Steam's client crashes now and then ~40 s after boot (`threaded-ml`, 2026-12-09 and 2026-12-12, 14:29:56, as
+  SteamVR's apps came up): Valve's `libaudio.so`, `PulseSinkInputCallback` (audiosink_pulse.cpp) files a new
+  sink-input, then walks its map of sinks and reads a node index of 0x4c400000, most likely the map changed by another
+  thread at the same moment. A Valve race on audio streams appearing while Steam starts. It restarts itself, and
+  each Steam restart risks the vrcompositor crash above.
 - Tracking freezes worn (2026-11-30): the sensors HAL's `SBEventHandler` takes up to 670 ms on an IMU packet, the
   SyncBoss FIFO overflows and the tracker stops. See whether they still come since the Wi-Fi's interrupts left CPU 0.
 - Meta's tracking in standby: the cameras stop, the controllers' tracking does not (CtrlTracking 31 %, IOTmotion
@@ -84,17 +129,19 @@ Changes made and checked on the table, waiting for someone to wear the headset:
 - The room after a new map (docs/boundary.md "A new map, made walking the room"): a boot with the headset moved
   elsewhere; the 5.4 degrees of yaw across a reboot. Map state worn: the chaperone hidden while relocalizing,
   `collisionBounds` alpha live, BAD_WINDOW/BAD_COUNT and kBadHideS tuned.
-- Hand tracking v72: installed on the development headset by `device/holo-android-tracking.sh install`
-  (2026-12-09); worn: fluid, the size right, steadier when still, less latency (docs/hand-tracking.md sections 18-20).
-  Open: the wrist still drifts with the engine while only the fingers move; the samples are 56 ms old at best (the
-  engine's own time).
 - Controllers: one woken up late must still connect; after a real tracking loss the headset keeps its last position.
 - The floor's direction seen adjusting at a put-on (user, 2026-11-12).
-- vrcompositor dies when dashboard overlays are destroyed and made again: it imports a stale fd number (the driver's
-  own fd of a freed exported memory, then one of the layer's timeline memfds) as an image (docs/desktop.md, "The crash
-  that parking avoids", 2026-12-05). q1apps parks closed apps' overlays instead; Steam's own 2D stream overlay can
-  still abort vrcompositor at a start or close. Next: where vrcompositor gets that number (what it keeps per shared
-  image after `vkGetMemoryFdKHR`), then make it hold.
+- vrcompositor 2.19.3 frees a texture twice when a client destroys a dashboard overlay the dashboard has drawn
+  (found 2026-12-12, docs/streaming.md "The crash at a stream's end"): a dashboard slot keeps a pointer that the next
+  use of that slot releases again. Avoided where we can: Steam's stream client (its `libopenvr_api.so` leaves its
+  dashboard overlay to its exit, which SteamVR destroys cleanly) and q1apps (parks closed apps' overlays while
+  others are open, exits once none is left). Left:
+  - a vrcompositor that went through one such destroy keeps the stale pointer until it restarts;
+  - q1apps still parks a closed app's overlay while other apps are open, so SteamVR keeps it (hidden). The user's
+    cleaner way, a helper process per app that owns its overlay and exits with the app, works only if the helper also
+    gives the textures (2026-12-13, docs/desktop.md: a disconnect crashes vrcompositor as a destroy does when another
+    living process gave the overlay's texture): a Vulkan device per app, ~27 MB resident and ~12 MB of GPU memory
+    each. The user's call; or a texture path without Vulkan in the helper (OpenVR's dma-buf textures, untried here).
 - Theater mode: vrcompositor's transfer ring is taken round by the layer (`quest1_ringwrap.c`, docs/desktop.md):
   remove it once SteamVR's own ring stops asserting (check after each SteamVR update).
 - A GPU page fault in a Steam process at each SteamVR stop (~4 s after `quest1-frame stop`, an address in no live
@@ -102,6 +149,13 @@ Changes made and checked on the table, waiting for someone to wear the headset:
 - The telemetry HAL's busy loop (2026-11-11): restart ovrstub on a test boot; if the HAL loops, make its unit
   `PartOf=android-ovrstub.service`.
 - Audio: a click at each Steam start (docs/audio.md).
+- Microphone echo at 100 % speaker volume (docs/audio.md, 2026-12-13): WebRTC removes 5-10 dB of an echo as loud as
+  the voice, mostly not linear. A residual echo suppressor fed with the speakers' signal (our filter), or the ADSP's
+  echo cancelling with Meta's calibration as on Horizon OS. The voice must stay clear (docs/audio.md 2026-12-08).
+- Code review of 2026-12-12 (docs/steamvr-port.md section 10), left open on a rare path: in the v4l2 shim, a decoder
+  or encoder entry whose fd was closed behind the shim (a raw system call) is left allocated with its thread and
+  buffers (on purpose: another thread may be in its close, and freeing it once froze the headset; a fix needs a
+  reference count on the entries).
 
 ## Performance
 
@@ -113,7 +167,7 @@ Changes made and checked on the table, waiting for someone to wear the headset:
   1.5-2.3 s of CPU in Valve's JS. Steam's "Low Performance Mode" and "Reduce motion": the user's call.
 - GPU per frame during a stream (docs/performance.md, docs/streaming.md): the dashboard's curved panels (1.15 ms),
   the controllers' cost worn (~2 ms), sRGB conversions in hardware.
-- Memory: vrclient's upload ring in Steam's browser keeps ~59 MB; Steam's UI renderer holds ~100 MB of live JS heap.
+- Memory: Steam's UI renderer holds ~100 MB of live JS heap (not garbage: a forced GC gave 13-20 MB back).
 - Passthrough: q1-ptprovider takes 32-33 % of a core while the room view shows; depth artifacts at object edges
   (snap the mesh across a depth step); the top cameras' part mapped at 3 m; Meta's route to depth (the Venus
   encoder's motion vectors).
@@ -127,7 +181,9 @@ Changes made and checked on the table, waiting for someone to wear the headset:
 
 ## Passthrough
 
-- Turning it on takes about a second before the room shows (user, 2026-12-05): make it faster.
+- The black second when the passthrough turns on (fixed on 2026-12-13 for the first activation after a restart,
+  docs/passthrough.md): check worn, and after ~1 min off without a restart (not reproduced on the table; if it comes
+  back, log the record states with `tools/headset-dev/recstate.py`).
 - The depth is not good enough yet (user, 2026-12-05): improve it (artifacts at edges, the top cameras' part at 3 m,
   see Performance; Meta's route to depth).
 - Passthrough sometimes went black and came back with its fade-in (2026-11-10, CPU saturated; not seen since): if it
@@ -159,8 +215,9 @@ Changes made and checked on the table, waiting for someone to wear the headset:
 
 - A whole install from the defaults, then on a fresh install: tracking, controllers, the Frame setup's Wi-Fi with no
   network at first, Steam's login, quest1-vrsession's "HMD not found".
-- The `prebuilt` branch (installer/sources.json): built locally 2026-11-29, to be pushed by the user; rebuild it
-  first: its shim predates the frame gate and the cut fix of 2026-12-08.
+- The `prebuilt` branch (installer/sources.json): last built from cfb7ece (2026-12-09), pushed by the user. Rebuild
+  it (`tools/publish-prebuilt.sh`): its boot image lacks the kernel's lazy rings' trim and the loop worker fix (the
+  freezes), and 16 commits of the layer, driver and shim came since (the stream client's own `libopenvr_api.so`).
 - Updates (user, 2026-11-17): Steam's client updates itself; SteamOS and SteamVR only through this project, never
   deleting the user's data, and keeping our changes.
 - The install system's power LED: blink white <-> purple while it builds.
@@ -177,8 +234,16 @@ Changes made and checked on the table, waiting for someone to wear the headset:
 - Light overclocks within what other MSM8998 devices run stable.
 - x86 games (FEX, Proton), very low priority (Ruby games: quest2-steamos's `_isatty` fix, credit it).
 - Other controllers (Windows Mixed Reality, Quest 2), Quest 3 controllers once TouchPlus-on-Quest-1 is finished.
-- Hand tracking extras: lower latency (trackingservice's future poses, a higher frequency), Skeletal Input read back by
+- Hand tracking extras: lower latency (the samples are 56 ms old at best, the engine's own time: trackingservice's
+  future poses, a higher frequency), the wrist that drifts with the engine while only the fingers move (not
+  filterable without lag, docs/hand-tracking.md), Skeletal Input read back by
   an app, Test Controller with hands crashing vrcompositor (a second HMD window), the "multimodal" toggle.
 - Dual boot with a boot selector (very low priority).
 - Valve's Steam Frame kernel (7.2) instead of Meta's 4.4 once the port is stable (issue #5, the overpressure
   organization): KGSL as a module first.
+
+## Other
+
+- Anti black smearing (user, 2026-12-12): the OLED panels smear dark areas when the head moves (the pixels are slow
+  to turn on from full black). Lift the black level just enough to hide it (the panel colour correction, PCC, or
+  Monado's warp), measured against the loss of contrast.

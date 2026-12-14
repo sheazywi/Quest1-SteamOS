@@ -372,3 +372,101 @@ Layer notes:
   by a *later* submission of the same process would deadlock; SteamVR's waits are on other processes' signals.
 - Requires that `/opt/hybris/lib/libvulkan.so.1` is a Khronos loader (its 1.2.183 version suggests so): to confirm on
   the device, otherwise the layer has to be preloaded differently.
+
+## 10. Stability review (2026-12-12)
+
+The user asked for a review for memory leaks and bugs before any release. Four reviewers read the layer (two halves),
+the shims and the driver; each finding was checked against the code before being fixed. Fixed (the rest, rare paths
+only, is in docs/todo.md):
+
+- **Layer, X11 swapchains** (quest1_wsi_x11_swapchains.c, used by Steam's webhelpers through quest1_vkshim): a direct
+  frame's image is marked held under the swapchain's mutex before `send()`, so the reader owns it from then on; a
+  failed send shuts the socket down and puts a held image back to free (that frame is lost). Fence waits go in 100 ms
+  steps (`wait_fence_steps`, quest1_wsi_x11.c): the Adreno blob returns `VK_TIMEOUT` at once for a `UINT64_MAX` wait;
+  `DestroySwapchain` gives up after 5 s. A failed present submission replaces the fence it had reset by a new
+  signalled one; a failed acquire submission gives the image back and wakes the waiters.
+- **Layer, device teardown** (quest1_vkshim.c): `vkDestroyDevice` first drops what the shim keeps for that device
+  (cached freed memory, readback staging images, the name table), which outlived the device before.
+- **Layer, emulated timeline submissions** (quest1_compat_submit.c): a job whose `vkQueueSubmit` failed no longer
+  waits for its fence (it never signals) but still signals its counters; a job with signals and no fence waits for
+  its queue to go idle first.
+- **Layer, Monado's picture of the stream** (quest1_compose.c, quest1_scanout_commit.c): a half-made buffer is freed
+  on failure and the failure is retried after an idle period instead of never; on Monado's reconnection the "already
+  sent" state of the picture and the HUD is reset (it was kept, so nothing was sent again).
+- **Layer, the NV12 copy** (quest1_modifier_copy.c): its descriptor sets are freed under the lock that allocates
+  them; a second copy of the same frame is looked up again under the lock (two threads made two).
+- **Shims** (src/v4l2shim): a decoder forgotten while another thread still had it is freed later, through a 4-slot
+  list (`q1dec_forget`); `dqevent` on a closing decoder returns `EBADF`; failed `calloc`s are checked; ANGLE's
+  `eglQueryString` keeps one string per display for the process's life (it freed one that callers still held).
+- **Driver** (src/steamvr-quest1): the present callback is set and called under a mutex, called on a copy outside
+  it; a failed `xrWaitFrame` ends the frame loop only when the instance or session is lost (it ended on any error);
+  the acquire and wait results are checked, a frame whose images could not be had is ended with no layer instead of
+  drawing into them; the blit's fence wait loops while `VK_TIMEOUT`, and an error no longer resets the fence.
+- **memtrim**: the trim thread is claimed with a compare-and-swap (two first threads could start two).
+
+Checked on the headset: built, installed atomically with backups, SteamVR and Steam restarted: vrcompositor
+71.4-71.8 fps, Monado 0 late, 0 never shown, no crash; then a Steam Link VR stream and the margin test of
+docs/performance.md (2026-12-12). Compiled only, not installed yet: `q1engines_head.c` (the head mapping is opened
+again when its file is replaced) and `q1handsd.c` (the little cores' floor when the saved minimum is already higher).
+
+Later the same day, one of the findings left open: the NV12 copy's setup (`qcs_init`) and the external format's
+query (`qnv_external_format`) were tried once per process, so one failure (memory short as a stream starts) left
+every later stream of that vrcompositor on the plain NV12 view. A failed setup is now undone (`qcs_undo`) and tried
+again a second later at the earliest; a failed gralloc buffer or query likewise (a missing extension or gralloc stays
+final). Checked with a test build whose first setup failed: the stream simulator played with the views of its frames
+falling back, and its next run set the copy up (`... copied as RGBA ...: -2`, then `: 0`), vrcompositor untouched;
+then the normal build: set up at the first try, 71.5-71.8 fps.
+
+Another one: `vkImportSemaphoreFdKHR` on an emulated timeline semaphore unmapped the semaphore's old counter at once,
+while a wait in flight (`vkWaitSemaphores`, a submission's thread) still read it through the pointer it had taken.
+`test_semimport.c` (a wait on B, 2 ms at a time, while B gets A's counter imported) reproduced it: the installed layer
+died with SIGSEGV within the run, the fixed one passed 1000 imports (2118 waits). The old counters now live on until
+the semaphore's last reference goes, which the waits hold; the pointer is `_Atomic`, and a failed `calloc` in
+`vkCreateSemaphore` is checked. Installed with the NV12 fix above: the stream simulator at 71.6-71.9 fps, then Steam
+restarted (vrcompositor kept running).
+
+And a third: the NV12 entry of a freed memory (`qnv_free_memory`) was looked up after the driver's `vkFreeMemory`, so
+a new import or export on another thread that got the same handle in between lost its entry (its fds closed, its
+gralloc buffer back in the pool while in use). The entry is now taken out before the driver's call
+(`qnv_free_take`) and what it held let go after it (`qnv_free_release`). Checked with the stream simulator, three
+runs in a row on one vrcompositor: same fds, dma-bufs and GPU memory as the previous build (358, 411, 486, 504 fds;
+the growth over the first runs is vrcompositor's, as before), 71.7-71.8 fps, then Steam restarted.
+
+A fourth: the helper thread that reads vrcompositor's GPU timestamps for its next frame (`qr_thread`,
+quest1_compat_sync.c) polls for up to 200 ms outside its lock, on a query pool and a device vrcompositor could
+destroy meanwhile (at its exit). `vkDestroyQueryPool` is now intercepted, and it and `vkDestroyDevice` forget the
+slots of that pool or device, stop the helper's read on it and wait for it (`qr_forget`). Checked: the cache still
+serves 629-649 reads in 10 s from the frame before; SteamVR stopped and started again with no core, then Steam.
+
+A fifth, in the v4l2 shim: `close()` left the encoder's or decoder's entry findable under its fd number until after
+the system call, so an open of venus on another thread that got the number in between (the same device and inode:
+`find()`'s check cannot tell) had its calls go to the closing entry. The entry is now marked stale before the close
+(`q1dec_closing` does it for a decoder). Checked with the stream simulator, installed and test library alternated
+twice (the same frames and pictures), then installed and Steam restarted.
+
+And two in the driver: the controller's update thread read `activated`, then `id`, while `Deactivate` (another
+thread) set `id` invalid after clearing `activated`: a pose could go to device 0xffffffff. `id` is now atomic and
+read once. A failed `TrackedDeviceAdded` in `Init` returned with the frame and display threads `xr.Init` had started
+still running (vrserver may unload a driver whose Init failed); they are stopped now, and `XrBackend::Shutdown` can
+run twice (it closed the listening socket's number again). Checked: the installed driver was byte for byte a HEAD
+build; the new one installed, SteamVR and Steam restarted, both controllers activated, the stream simulator at
+71.3 fps.
+
+The last one of the layer: the display's consumers read only `qs_direct_scs[0]`, and a swapchain made before the
+old one went (an overlapping recreation) stayed in `[1]` with `[0]` left empty once the old one was destroyed.
+`qs_twins_forget` now moves the others down. Checked: direct scanout set up as before, the stream simulator at
+71.6-71.9 fps, Steam restarted after. Left open from this review: a decoder or encoder entry whose fd was closed
+behind the shim (a raw system call) is left allocated with its buffers; the vrlink gate keeps the datagrams of a link
+that went away; the driver's virtual display leaks a failed import's memory.
+
+Then the vrlink gate's output queue (src/v4l2shim/quest1_vrlink.c): the datagrams it handed on for a socket stayed
+queued when that socket was closed. They held slots of `gate_held` for good (a few link changes could use them up and
+drop frames), kept every later datagram queued behind them, and would have gone to the next socket given the same
+number. The shim's `close()` now has the gate drop them (`q1vr_fd_closed`, logged when there were any). Checked with
+the stream simulator (which has no network, so not this path) and installed, Steam restarted; a real stream across
+a link change is still to watch.
+
+2026-12-13: the driver's virtual display freed the image but not the memory of a backbuffer whose import succeeded and
+whose bind failed (`driver_quest1_backend.cpp`, the imported memory owns the fd); it frees both now. A path never seen
+to fail on this headset: checked only that the new driver loads, SteamVR and Steam restarted, both controllers' profiles
+bound, vrcompositor at its panels-off 2 fps.

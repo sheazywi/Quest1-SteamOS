@@ -16,7 +16,8 @@
 //    the dashboard showing it) raises that app's windows under the cover and gives it the keyboard focus;
 //  - closing the overlay from its control bar asks the app's windows to close (WM_DELETE_WINDOW), then kills
 //    the client if it is still there 5 s later; a closed app's overlay is parked without a tab and given to the next
-//    app, never destroyed (vrcompositor 2.19.3 dies after a few destroyed ones);
+//    app, never destroyed (vrcompositor 2.19.3 frees a texture twice when a dashboard overlay it drew is destroyed);
+//    once no app is left, q1apps exits (systemd starts it again), and SteamVR destroys the parked overlays itself;
 //  - during a Remote Play session (Steam's stream threads exist) it makes SPECT_TRIGGER: Monado then writes the VR
 //    view (NV12) to /dev/shm/quest1-spectator and q1screencast streams it from there, as the Frame streams what the
 //    headset shows (comp_window_mdp.c spect_tick, src/q1screencast). The cover turns dark blue for the session: that
@@ -88,6 +89,7 @@ struct App {
 	bool icon = false;
 	double gone_since = 0, close_at = 0, last_upload = 0, last_check = 0;
 	double show_until = 0, show_next = 0; //!< a parked overlay given to this app: ShowDashboard again until it is shown
+	bool was_visible = false;
 };
 
 static Display *dpy;
@@ -1106,9 +1108,16 @@ int main()
 					XKillClient(dpy, m);
 				a.close_at = 0;
 			}
+			// The app the dashboard has just shown takes the front; after that only pointing or typing at an app does.
+			// Raised for as long as it was visible, two visible overlays (one floating, or left shown under the
+			// keyboard) took the focus from each other every loop: Chromium's text fields kept losing it, 27 changes
+			// a second while typing (2026-12-12, user; X focus polled on :1).
 			bool visible = VROverlay()->IsOverlayVisible(a.ov);
-			if (visible)
+			if (visible && !a.was_visible)
 				bring_front(client);
+			if (visible != a.was_visible)
+				DBG("\"%s\": %s\n", a.name.c_str(), visible ? "visible" : "hidden");
+			a.was_visible = visible;
 			if (t - a.last_check > 2) { // the main window's title and icon come and change after it maps
 				a.last_check = t;
 				Window m = main_window(client);
@@ -1161,6 +1170,23 @@ int main()
 			}
 		}
 		spect_poll(t);
+
+		// Parked overlays only while other apps are open: 5 s after the last app went (a quick reopen keeps the
+		// process), q1apps exits and systemd starts it again (Restart=always). SteamVR then destroys its overlays itself
+		// ("because that process disconnected"), the one way that does not leave vrcompositor 2.19.3 a pointer to a
+		// freed texture (docs/streaming.md, "The crash at a stream's end", 2026-12-12); SteamVR lists nothing left
+		// open. The new process takes the windows already mapped (above), so an app opened meanwhile is not lost.
+		static double idle_since;
+		if (parked.empty() || !apps.empty() || !directs.empty() || spect.on)
+			idle_since = 0;
+		else if (!idle_since)
+			idle_since = t;
+		else if (t - idle_since > 5) {
+			fprintf(stderr, "q1apps: no app left, %zu parked overlays: exiting so that SteamVR destroys them\n",
+			        parked.size());
+			VR_Shutdown();
+			return 0;
+		}
 
 		VREvent_t ev;
 		while (VRSystem()->PollNextEvent(&ev, sizeof(ev)))

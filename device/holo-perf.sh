@@ -58,6 +58,13 @@ cat > /etc/sysctl.d/90-quest1-vm.conf <<'EOF'
 vm.swappiness=100
 vm.page-cluster=0
 vm.min_free_kbytes=49152
+# 2026-12-12: kswapd starts ~96 MB earlier and keeps ~160 MB free. With Chromium's five YouTube tabs, a stream and
+# Steam's dashboard, free memory sat at the low watermark (63-90 MB) for minutes, then a burst of GPU allocations (not
+# swappable) sent everything, SteamVR's real-time threads included, into direct reclaim within 2 s: the moment the
+# headset froze (the freeze itself was the loop device's worker reclaiming into holo.img's own journal, fixed in the
+# kernel: kernel/loop-worker-noio.patch). Reclaim done ahead by kswapd keeps real-time threads out of it. MemAvailable
+# reads ~96 MB lower for it (the watermarks are subtracted), which q1-memguard's thresholds were checked against.
+vm.extra_free_kbytes=98304
 # Android's values on this headset (init rc): write dirty pages back early and in small amounts, so that a burst of
 # writes (Steam's caches, the journal) never queues hundreds of MB in front of the page reads everything waits for
 vm.dirty_background_ratio=5
@@ -149,6 +156,13 @@ for u in quest1-steamvr:700M quest1-frame-dashboard:400M monado:150M android-tra
 	printf '[Service]\nMemoryLow=%s\n' "${u#*:}" >/etc/systemd/system/${u%%:*}.service.d/quest1-memory.conf
 done
 
+# The apps (Flatpak apps such as Chromium, in the user's app.slice) share a budget: over MemoryHigh their own pages
+# are reclaimed first (to zram), over MemoryMax the kernel ends one of their processes (Chromium's renderers have the
+# highest oom_score_adj: a tab), so one app can't take the memory the headset itself runs on (2026-12-12). A YouTube
+# video in Chromium charges ~520 MB.
+mkdir -p /etc/systemd/user/app.slice.d
+printf '[Slice]\nMemoryHigh=768M\nMemoryMax=1G\n' >/etc/systemd/user/app.slice.d/50-quest1-memory.conf
+
 mkdir -p /etc/systemd/system/sshd.service.d
 cat > /etc/systemd/system/sshd.service.d/quest1-priority.conf <<'EOF'
 # stay reachable when the headset is overloaded (inherited by the sessions)
@@ -235,9 +249,44 @@ EOF
 chmod 755 /usr/local/sbin/q1-core
 echo 'kernel.core_pattern=|/usr/local/sbin/q1-core %P %s %t %e' > /etc/sysctl.d/90-quest1-core.conf
 
+# Steam's own minidumps (breakpad): one for each of its asserts the first time it is hit, at every Steam start, and
+# one per crash of Steam, SteamVR or their helpers, in /tmp/dumps. /tmp is in memory and they are never sent (the
+# upload fails here): 68 asserts and 4 crashes, 57 MB, after 3.5 hours with Steam restarted often (2026-12-12). The
+# asserts go after 30 minutes; a crash's dump stays a day (vrcompositor's are sometimes the only record of a crash:
+# Steam's handler takes the signal before the kernel's core). Read them on the headset only.
+cat > /etc/systemd/system/q1-dumps-trim.service <<'EOF'
+[Unit]
+Description=Drop Steam's old minidumps from /tmp (memory)
+
+[Service]
+Type=oneshot
+ExecStart=-/usr/bin/find /tmp/dumps -maxdepth 1 -type f ( -name assert_*.dmp -mmin +30 -o -name crash_*.dmp -mmin +1440 ) -delete
+EOF
+cat > /etc/systemd/system/q1-dumps-trim.timer <<'EOF'
+[Unit]
+Description=Drop Steam's old minidumps from /tmp every 15 minutes
+
+[Timer]
+OnBootSec=15min
+OnUnitActiveSec=15min
+
+[Install]
+WantedBy=timers.target
+EOF
+
+# TZ set for every service. With TZ unset, glibc's localtime() frees and strdup()s its copy of the zone name and stats
+# /etc/localtime at every call (tzset_internal); with TZ set and unchanged it returns at once. That malloc is what
+# turned a vrcompositor crash into a hang (2026-12-12, 18:07): glibc found the heap corrupted and aborted with an arena
+# lock held, Steam's crash handler (crashhandler.so) called localtime() in the signal handler and waited on that lock
+# forever, and every thread that stamps a log line then waited on tzset_lock, the render loop with them. Without the
+# malloc, the handler gets to the end, the process dies and SteamVR starts again. The cost: a time zone changed while
+# running applies to a service after its restart.
+install -d /etc/systemd/system.conf.d
+printf '[Manager]\nDefaultEnvironment=TZ=:/etc/localtime\n' > /etc/systemd/system.conf.d/quest1-tz.conf
+
 systemctl daemon-reload
-systemctl enable quest1-zram.service q1-hangwatch.service quest1-io.service quest1-cpufreq.service
-systemctl start quest1-zram.service q1-hangwatch.service quest1-io.service quest1-cpufreq.service
+systemctl enable quest1-zram.service q1-hangwatch.service quest1-io.service quest1-cpufreq.service q1-dumps-trim.timer
+systemctl start quest1-zram.service q1-hangwatch.service quest1-io.service quest1-cpufreq.service q1-dumps-trim.timer
 [ -x /usr/local/sbin/q1-memguard ] && systemctl restart q1-memguard.service
 sysctl -q --system || true
 echo "holo-perf: zram swap on, sshd protected (restart sshd to apply: systemctl restart sshd)"

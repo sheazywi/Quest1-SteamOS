@@ -21,6 +21,174 @@ change (blue -> mauve -> blue) with and without the patch. End to end: the servi
 titled `SteamVR` ("patched 70", then "ok"). **To check on the headset:** the click bench of 2026-12-05 (the renderer
 main thread's run and wait from `schedstat`, home -> library and back, 8 clicks A/B), Steam's renderer memory before
 and after (expect +5-9 MB), and the accent colours of menus and toasts in the VR window.
+## 2026-12-12 (afternoon): the freezes were holo.img's loop device waiting on itself
+
+Worst cases with apps, over a stream: Chromium with five YouTube tabs (`tabs.sh`), the same with Steam's dashboard
+shown first and clicked (`tabs2.sh dashfirst`), or with Steam restarted over the tabs and the stream started again
+(`tabs2.sh steam`). On the lazy-trim kernel two of about five runs froze the headset (12:57, 13:37): ping answered,
+SSH and the serial shell did not, and only the power button helped.
+
+**What the freeze looked like.** A small daemon (mlocked, SCHED_FIFO) copied the kernel log and one line of
+counters a second to the USB serial console, read by the PC, so the record survives the freeze. At 13:37 the memory
+had already come back (q1-memguard had ended a Chrome process: 180-290 MB free, 226 MB available, no direct reclaim
+any more), yet from 13:37:04 not one read from storage completed and the blocked tasks went from 14 to 92. The
+tasks waited for a request tag (`bt_get`, readahead into ext4), for a page (`wait_on_page_bit_killable`) and for
+the ext4 journal (`do_get_write_access` from `file_update_time` and `fdatasync`): the signature of the 2026-12-01
+freeze too. Memory was the trigger, not the state the headset stayed in: the block path stopped.
+
+**The cause.** On the development headset the root is `holo.img`, a file on `/userdata`'s ext4 seen through
+`/dev/loop0`. All of loop0's I/O is done by one kernel thread, `loop0`, which reads and writes the backing file
+(direct I/O). Its allocations there are `GFP_KERNEL`; under memory pressure one goes into direct reclaim, and with
+`__GFP_FS` reclaim may shrink the inode cache of the file system *on loop0*: evicting an inode can start a journal
+handle on holo.img's ext4, which waits for a journal commit, which needs loop0's I/O, which only this thread does.
+The thread waits on itself; everything that reads the root waits on it; the tags run out. Linux fixed this upstream
+("loop: set PF_MEMALLOC_NOIO for the worker thread", 4.18, and "loop: Add PF_LESS_THROTTLE to block/loop device
+thread", 4.14); Meta's 4.4 has neither. `kernel/loop-worker-noio.patch` sets both flags on the worker:
+`memalloc_noio_flags()` then clears `__GFP_IO`/`__GFP_FS` for all its allocations, direct reclaim included
+(`try_to_free_pages`), so it never waits on a file system's I/O. A flashed install boots `userdata` as the root
+without a loop device and does not have this cycle; the development layout does, and the image build runs there.
+
+**Checked** (kernel `boot-noio`, `/proc/<loop0>/stat` flags 0x388040: both set): the three worst cases, five runs
+in a row with the stream up (`tabs2.sh steam` twice more, `tabs.sh 5`, `tabs2.sh dashfirst`), plus one run before
+them. No freeze. Blocked tasks at most 14 (92 at the freeze), loop0's and sda's in-flight requests moving every
+second, MemAvailable down to 59-89 MB, swap up to 1.8 GB, major faults up to 76,000 a second (zram's). q1-memguard
+ended 2 Chrome processes in most runs (130-243 MB each); Chromium's tab pages stayed open, Steam was active, the
+stream and vrcompositor (the same process all along) ran on, 71.7 fps at the end, no new core dump in the tests.
+
+**Also kept, for the memory side.** `vm.extra_free_kbytes=98304` (device/holo-perf.sh): kswapd starts ~96 MB
+earlier and keeps ~160 MB free, so the GPU bursts of Steam's dashboard over the tabs find free pages instead of
+sending SteamVR's real-time threads into direct reclaim (before it, free memory sat at the low watermark for
+minutes before the 12:57 freeze). MemAvailable reads ~96 MB lower for it; an everyday stream with the dashboard then
+dips to 156-161 MB, so q1-memguard's pressure line needs under 150 MB (or under 400 MB with 350 storage faults a
+second). And the user's `app.slice` (Flatpak apps) has `MemoryHigh=768M`, `MemoryMax=1G`: it never triggered in
+these tests (swapped pages leave the cgroup's charge, Chromium stayed under 700 MB resident), a bound for an app
+that keeps its memory resident.
+
+The serial logger now also asks the kernel for the blocked tasks' stacks (sysrq `w`, at most three times) when 30
+tasks are blocked, so a freeze of another kind would leave its stacks on the PC.
+
+## 2026-12-12: the headset froze with Steam, SteamVR and a stream only: memory given back, a last resort
+
+The user used the headset's Steam during a Steam Link VR stream, a few minutes after Steam had restarted, while a
+bench clicked in Steam's VR window; the headset stopped answering (ping fine, SSH's banner timing out) and only the
+power button helped. No app was open: q1-memguard had nothing it was allowed to end. User: memory freezes must be fixed
+before any release, and not only with a guard. Nothing of that boot's logs survived (the journal is in RAM; Android's
+boot overwrote pstore before anyone read it).
+
+**Margin test** (`margin.sh`, 0.5 s samples of MemAvailable, swap, major faults, KGSL): with SteamVR running, Steam
+restarted, then the stream started, then the dashboard shown with Steam's page animated (CDP) and 6 library/back
+clicks. Before: MemAvailable down to 186 MB as the stream started, major faults up to 2288 a second, 7 samples over
+1000, swap up to 425 MB, KGSL up to 888 MB.
+
+**What was pinned for nothing.** Fresh boot, Steam and SteamVR idle: KGSL held 670-700 MB, of which vrclient's
+256 MB upload rings (see 2026-12-05 below) were 221 MB resident in Steam's browser process, 51 MB in vrcompositor,
+27 MB in the dashboard's vrwebhelper. A lazy ring kept whatever its biggest burst had touched (Steam's start paints
+every window through it) until its process ended: the take from behind only moves pages to where the writer goes
+next. GPU memory is never swapped.
+
+**IOCTL_KGSL_LAZY_TRIM** (kernel/kgsl-lazy.patch) gives the idle part back. In the calling process's lazy rings, a
+1 MiB run the CPU has not touched for `age_ms` loses its CPU mapping (its pages stay); a CPU touch maps the same pages
+back through the lazy fault path, which marks the run in use; a run still unmapped `age_ms` later goes back to the
+scratch page for the GPU and its pages are freed. Its last CPU write is then over twice `age_ms` old (the layer asks
+2 s: 4 s), long consumed by the GPU (the take from behind relies on 1 s). Every lazy fault now takes
+`kgsl_lazy_mutex` and the page's reference under it, also for a page that is already backed, so no fault can map a
+page the trim frees (before, a backed page was read without the lock, which raced with the take from behind too). The
+layer (quest1_compat_memory.c) starts one thread, `q1-lazytrim`, in each process where it marked a ring lazy; it calls
+the ioctl once a second (SCHED_OTHER, not the real-time policy of the thread that allocated the ring) and stops if the
+kernel does not know the ioctl.
+
+| fresh boot, Steam and SteamVR idle | before | trim |
+| --- | --- | --- |
+| KGSL total | 702 MB | 439 MB |
+| MemAvailable | 603 MB | 886 MB |
+| ring resident, Steam's browser process | 219 MB | 8 MB (0 after 20 s on Steam's page) |
+| ring resident, vrcompositor | 52 MB | 5 MB |
+
+The margin test on the trim kernel: MemAvailable down to 264-327 MB (186 before), major faults at most 478 a second
+(2288), no sample over 1000 (7), swap up to 139 MB (425). The KGSL peak (828 MB) is the burst of Steam's start itself,
+given back within seconds. Checked panels on (snapshots, cropped, deleted): Steam's VR page whole after 20 s idle with
+its ring at 0 MB, and whole while animated (the ring back to 158 MB); the skybox and a controller whole. vrcompositor
+71.6-71.7 fps during the test. The GPU page faults in steamwebhelper at the address 0x5CF978A00 came only as SteamVR or
+Steam restarted, outside any ring: the ones seen before this change.
+
+**The last resort: Steam's UI renderer** (src/memguard). Killing the biggest steamwebhelper renderer by hand during a
+stream: Steam loaded it again by itself, its VR windows were back in 2 s, the clicks worked, the stream went on, and
+~470 MB came back until the renderer grew again (357 MB 20 s later). q1-memguard now ends, when no app is left to end,
+the biggest steamwebhelper process that Chromium marks as the one to end first (`oom_score_adj` 300 and up: its
+renderers; the browser is 0, its GPU and utility processes 200). Its thrash test also changed: the major faults are
+averaged over the last 3 s instead of every 0.5 s sample having to reach 2000 a second, since a thrash comes in bursts
+and one quieter sample reset the timer. And while memory is short (under 200 MB available, or 500 major faults a
+second; see below) it writes one line every 10 s to the kernel log, so that a freeze leaves its history in pstore. Checked with a
+test build that always found memory low: it ended the renderer (349 MB), Steam's UI answered CDP again, MemAvailable
+went from 420 to 1365 MB.
+
+**Three stress cycles** (Steam restarted, a stream started, Steam's VR window animated and clicked for ~3 min, each
+cycle; the trim kernel and the new q1-memguard): MemAvailable never under 259 / 287 / 303 MB, major faults at most
+524 / 940 / 996 a second (the peaks come within 8 s of Steam's start), never a sample over 1000, the stream up after
+every cycle, no new core dump. Swap (zram only, the file swap stayed at 0) went 232 → 298 → 369 MB across the
+cycles: cold pages of SteamVR's vrwebhelpers (55 MB for the biggest), which live on while only Steam restarts, not
+a leak. From these numbers q1-memguard's thrash rate went from 2000 to 1000 major faults a second (still held 3 s
+and under 200 MB): the freeze's own peak was 2288 with 186 MB left, a normal load now stays under 1000 with 259 MB
+or more. Its pressure line now needs under 200 MB, or under 400 MB with 500 faults a second: a Steam restart alone
+gives 500-700 a second with 1.5 GB free, which is not worth a line.
+
+**With apps: Chromium on YouTube** (asked by the user: "launch apps on the headset, like Chromium going to
+youtube.com, to really test the RAM"). Five rounds with the stream on: the Flatpak Chromium started on a YouTube
+video (13 processes, 420-690 MB resident), Steam's VR window shown, animated and clicked over it, every other round
+YouTube's home page loaded and scrolled, Chromium closed at the end of each round. No freeze, the stream up and
+vrcompositor the same process through all five, no core dump, Chromium's processes all gone after each round,
+71.8 fps at the end. MemAvailable down to 227 / 209 / 191 / 219 / 230 MB, swap (zram) up to 1.17 GB, and the major
+faults up to 14,350 a second. The memory logger (`swpin` next to `majflt`) showed that 90-99 % of those faults were
+zram's: at the worst 2 s, 7372 faults of which 7270 from zram, 102 from storage; storage never over ~870 in 2 s.
+zram decompresses in memory: that is swap doing its job, not the freeze of this morning (threads waiting on
+storage). So q1-memguard now counts **storage faults**: major faults less the reads of `/sys/block/zram*/stat`
+(exact with `vm.page-cluster` 0, a swap fault is one zram read; a swap-in from the swap file stays counted). Its
+thrash rate is 700 a second (3 s average, under 200 MB): past the ~450 a second the heaviest healthy load gave.
+Checked: idle 0-2 a second; a Chromium start on YouTube 333 a second at its peak, out of 10,164 major faults in all.
+The two dips of the display to 25-27 fps in that hour came with the stream's buffers being imported again (a stream
+reconfiguration), not with the memory peaks.
+
+## 2026-12-12: a click in Steam's VR window: CPU 7 for the renderers' main threads
+
+Goal (user): Steam twice as responsive, nothing visible changed, nothing that a Steam update breaks. Measured panels on
+(brightness minimum), nobody wearing the headset, with a click timed from inside the page (`clicklat.js`: the click,
+the first animation frame after it, the last DOM change before 800 ms of quiet, long tasks) plus the renderer main
+thread's run and wait (`schedstat`). Home -> library ("View more in your Library") settles in 1.6-2.0 s, back to the
+home in 2.0-2.9 s; the main thread runs 1.5-2.4 s of it.
+
+Where it goes (Chromium trace and V8 CPU profile of SharedJSContext, whose renderer main thread hosts every Steam
+window): React's work loop 1.5-1.9 s inclusive (Valve's components, `libraries~*.js` / `sp.js`), style recalcs ~0.5 s
+on a back click (17-26 recalcs of a ~1,000-element page), V8 GC ~0.15 s, layout ~0.1 s, `getBoundingClientRect`
+forcing layout 0.14-0.2 s. The DOM calls themselves (setAttribute, append/remove, listeners), wrapped and timed:
+~0.25 s. Not levers, measured:
+
+- **CPU clock**: the big cores pinned at their top (2.30 GHz) through two rounds: the same times. They already run
+  there during a click.
+- **V8 flags** (`--js-flags`, added to the browser process's command line by a test preload; renderers inherit it):
+  `--jitless` made clicks ~40 % slower (so the flags arrive); `--always-sparkplug` and with
+  `--no-lazy-feedback-allocation` 0-5 % faster, within the run-to-run spread. Not shipped.
+- **Valve's `:root:has()` accent rules** rewritten in the VR window (docs 2026-12-05): no change of the settle time.
+- **Accessibility** (Steam passes `--valve-enable-accessibility`): 1 ms a click in the trace.
+- **LSE traps**: 3 of ~2,900 samples of Steam's main thread; the big cores 51-69 % busy over two clicks (not saturated).
+- **Major page faults**: 0-3 a click once Steam has settled.
+
+**What helped: the wait.** The main thread waited 350-820 ms a click for a CPU, behind Steam's own GPU process,
+browser, compositor and raster threads (all on 4-7) and vrcompositor's real-time render thread (4-6). Interleaved A/B,
+two rounds of two clicks per placement:
+
+| renderer main thread / other webhelper threads | main thread wait a click | library | back |
+| --- | --- | --- | --- |
+| 4-7 / 4-7 (before) | 345-817 ms | 1.91-2.02 s | 2.21-2.89 s |
+| 4-7 / 4-6 | 216-368 ms | 1.80-1.94 s | 2.03-2.18 s |
+| 7 / 4-6 (kept) | 145-289 ms | 1.80-1.85 s | 1.89-2.07 s |
+
+An animated box on Steam's VR page: 22.1-24.4 fps in both placements, vrcompositor 71.7-71.8 fps in both.
+`q1-cpuset` (device/holo-cpuset.sh) now gives CPU 7 to each Chromium renderer's main thread and 4-6 to every other
+webhelper thread; a renderer is recognised by its `Compositor` thread, and with none found (a later Chromium) all go
+back to 4-7. Installed and checked again: wait 178-263 ms, library 1.79-2.01 s, back 1.89-2.06 s.
+
+What is left is Valve's React on one A73 core at 2.3 GHz: halving it needs less work in Valve's code (not ours to
+change) or a faster core.
 
 ## 2026-12-04 (evening): the GPU per frame, with 90 Hz in mind
 

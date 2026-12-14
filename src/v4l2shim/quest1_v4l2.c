@@ -231,6 +231,8 @@ static struct enc *adopt(int fd)
 	if (fstat(fd, &st) < 0 || !is_venc(fd, &st))
 		return NULL;
 	struct enc *e = calloc(1, sizeof(*e));
+	if (!e)
+		return NULL; // the call goes to the driver as is
 	e->fd = fd;
 	e->rdev = st.st_rdev;
 	e->ino = st.st_ino;
@@ -995,7 +997,14 @@ EXPORT int close(int fd)
 		return 0;
 	if (d)
 		q1dec_closing(d); // its thread must be off the fd before the number can be another file's
+	// From the close on, the number can be another open of the same device on another thread (venus again: the same
+	// rdev and inode, which find()'s check cannot tell apart): the entry is skipped from now, and goes after the close
+	// (2026-12-12 review: it was still found under that number until forget()). q1dec_closing does it for a decoder.
+	if (e)
+		__atomic_store_n(&e->stale, true, __ATOMIC_RELEASE);
 	int r = (int)syscall(SYS_close, fd);
+	if (!e && !d)
+		q1vr_fd_closed(fd); // (quest1_vrlink.c)
 	if (e)
 		forget(e); // after the driver let go of the buffers
 	if (d)
