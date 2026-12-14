@@ -1,36 +1,129 @@
-//! The settings: one list of sections on the left, the section on the right.
+//! The settings: the pages on the left, the page's settings on the right, each with its control at the end of its
+//! line: a switch, choices, a menu or a slider, as in SteamVR's own settings. The table is in options.rs.
 use super::*;
 use crate::device::Action;
+use crate::options::{self, AURORAS, COLORS, Kind, OPTIONS, Own, Store, Tab};
 use kit::Look;
 
 const X: i32 = 300;
 const WIDE: i32 = RIGHT - X;
+const TOP: i32 = 62;
+const ROW: i32 = 60;
+const PITCH: i32 = 66;
+const GROUP: i32 = 34;
+const SLIDER: i32 = 300;
+/// The widest row of choices shown side by side; more of them open as a menu.
+const SIDE: i32 = 330;
 
+impl View {
+    /// The settings page made of options this is, if it is one.
+    pub fn tab(self) -> Option<Tab> {
+        match self {
+            View::Controls => Some(Tab::Display),
+            View::Options(tab) => Some(tab),
+            _ => None,
+        }
+    }
+}
 impl Panel {
+    fn own(&self, own: Own) -> f32 {
+        match own {
+            Own::PanelWidth => self.placed.0[0],
+            Own::PanelDist => self.placed.0[1],
+            Own::PanelDown => self.placed.0[2],
+            Own::PanelCurve => self.placed.0[3],
+            Own::Cinema => self.cinema_on() as u8 as f32,
+            Own::ScreenWidth => self.theater_w(),
+            Own::ScreenDist => self.theater_d(),
+            Own::ScreenCurve => self.theater_c(),
+            Own::Clock24 => self.clock24 as u8 as f32,
+        }
+    }
+    pub fn set_own(&mut self, own: Own, v: f32) {
+        match own {
+            Own::PanelWidth => self.placed.0[0] = v,
+            Own::PanelDist => self.placed.0[1] = v,
+            Own::PanelDown => self.placed.0[2] = v,
+            Own::PanelCurve => self.placed.0[3] = v,
+            Own::Cinema => self.cinema_off = v < 0.5,
+            Own::Clock24 => self.clock24 = v > 0.5,
+            Own::ScreenWidth | Own::ScreenDist | Own::ScreenCurve => {
+                let (w, d, c) = (self.theater_w(), self.theater_d(), self.theater_c());
+                (self.theater_width, self.theater_dist, self.theater_curve) = match own {
+                    Own::ScreenWidth => (v, d, c),
+                    Own::ScreenDist => (w, v, c),
+                    _ => (w, d, v),
+                };
+            }
+        }
+    }
+    pub fn save_own(&self) {
+        options::own_save(|own| self.own(own));
+    }
+    /// What a setting is at now; None while it is not known.
+    pub fn value(&self, i: usize) -> Option<f32> {
+        match OPTIONS[i].store {
+            Store::Own(own) => Some(self.own(own)),
+            Store::Room => Some(self.stats.room as u8 as f32),
+            Store::Hands => Some((self.stats.hands == "hands") as u8 as f32),
+            _ => self.values.get(i).copied().flatten(),
+        }
+    }
+    /// Changes a setting here; the main loop then applies what is in `changed`.
+    pub fn set_value(&mut self, i: usize, v: f32) {
+        if self.value(i) == Some(v) {
+            return;
+        }
+        match OPTIONS[i].store {
+            Store::Own(own) => self.set_own(own, v),
+            // shown at once; the headset's own word comes with the next reading
+            Store::Room => self.stats.room = v > 0.5,
+            Store::Hands => self.stats.hands = if v > 0.5 { "hands" } else { "controllers" }.into(),
+            _ => {
+                self.values.resize(OPTIONS.len(), None);
+                self.values[i] = Some(v);
+            }
+        }
+        if !self.changed.contains(&i) {
+            self.changed.push(i);
+        }
+    }
+    /// The laser is at `x` on a slider's track.
+    pub fn slide_to(&mut self, i: usize, track: Rect, x: f32) {
+        let at = (x - track.0 as f32 - 24.) / (track.2 - 48) as f32;
+        self.set_value(i, OPTIONS[i].kind.at(at));
+    }
+
     fn sections(&mut self, p: &Pen) {
         for (i, (name, view, icon)) in [
-            ("General", View::Controls, Icon::Settings),
+            ("Display", View::Controls, Icon::Sun),
+            ("Room", View::Options(Tab::Room), Icon::Headset),
+            ("Controls", View::Options(Tab::Input), Icon::Pointer),
+            ("Sound", View::Options(Tab::Sound), Icon::Sound),
+            ("Panel and screen", View::Options(Tab::Theater), Icon::Screen),
+            ("PC streaming", View::Options(Tab::Stream), Icon::Play),
             ("Internet", View::Wifi, Icon::Wifi),
             ("Bluetooth", View::Blue, Icon::Bluetooth),
             ("Performance", View::Performance, Icon::Chart),
+            ("System", View::Options(Tab::System), Icon::Settings),
             ("Power", View::Power, Icon::Power),
         ]
         .into_iter()
         .enumerate()
         {
-            let r = Rect(LEFT, 66 + i as i32 * 50, 190, 46);
+            let r = Rect(LEFT, TOP + i as i32 * 42, 196, 40);
             let on = self.zone(r, Go(view));
             let here = self.view == view;
             let (back, ink) = match (on, here) {
                 (true, _) => (FOCUS, INK),
-                (_, true) => (RAISED, LIGHT),
+                (_, true) => (BLUE, LIGHT),
                 _ => (BG, SUB),
             };
             if on || here {
                 p.round(r, back, 8);
             }
-            p.icon(r.0 + 24, r.1 + 23, icon, ink, back);
-            p.title(Rect(r.0 + 48, r.1, 136, r.3), 15, ink, name);
+            p.icon(r.0 + 22, r.1 + 20, icon, ink, back);
+            p.title(Rect(r.0 + 44, r.1, 148, r.3), 14, ink, name);
         }
     }
     pub(super) fn settings_page(&mut self, p: &Pen) {
@@ -39,48 +132,170 @@ impl Panel {
             View::Wifi | View::Blue => self.networks(p),
             View::Performance => self.performance(p),
             View::Power => self.power(p),
-            _ => self.general(p),
+            view => {
+                let tab = view.tab().unwrap_or_default();
+                self.options_page(p, tab);
+                if let Some(i) = self.sheet {
+                    self.sheet_popup(p, i);
+                }
+            }
         }
+    }
+    fn options_page(&mut self, p: &Pen, tab: Tab) {
+        let text = if self.resetting { "Press again to reset" } else { "Reset this page" };
+        self.actions(p, &[(Icon::Refresh, text, Defaults)]);
+        let about = if tab == Tab::System { self.about.clone() } else { vec![] };
+        let steam = tab == Tab::Display && self.steam;
+        let top = if about.is_empty() { 0 } else { 92 };
+        let mut height = top + 10 + if steam { GROUP + PITCH } else { 0 };
+        let places: Vec<(usize, i32)> = options::of(tab)
+            .map(|i| {
+                if !OPTIONS[i].group.is_empty() {
+                    height += GROUP;
+                }
+                height += PITCH;
+                (i, height - PITCH - 10 - if steam { GROUP + PITCH } else { 0 })
+            })
+            .collect();
+        let area = Rect(X, TOP, WIDE, SURFACE - TOP);
+        let scroll = self.set_scroll_max((height - area.3).max(0) as f32);
+        self.with_clip(p, Rect(X - 4, TOP - 4, WIDE + 8, area.3 + 4), |this| {
+            let y0 = TOP - scroll;
+            for (i, (name, text)) in about.iter().enumerate() {
+                let w = (WIDE - 18) / 4;
+                let r = Rect(X + i as i32 * (w + 6), y0, w, 84);
+                p.round(r, PANEL, 10);
+                p.label(Rect(r.0 + 14, r.1 + 12, w - 20, 22), 13, SUB, name);
+                p.title(Rect(r.0 + 14, r.1 + 40, w - 20, 26), 14, LIGHT, if text.is_empty() { "—" } else { text });
+            }
+            for (i, at) in places {
+                let y = y0 + at;
+                if y < SURFACE && y + ROW > TOP - GROUP {
+                    if !OPTIONS[i].group.is_empty() {
+                        p.title(Rect(X + 4, y - GROUP, WIDE, GROUP - 4), 14, SUB, OPTIONS[i].group);
+                    }
+                    this.option(p, i, y);
+                }
+            }
+            if steam {
+                let y = y0 + height - 10 - PITCH;
+                p.title(Rect(X + 4, y - GROUP, WIDE, GROUP - 4), 14, SUB, "Steam");
+                this.setting(p, y, "Steam's dashboard", "Steam's own pages. They use more memory");
+                this.button(p, Rect(RIGHT - 166, y + 11, 150, 38), Look::Plain, Some(Icon::Steam), "Open", Steam);
+            }
+        });
+        p.scrollbar(Rect(RIGHT + 5, TOP, 4, area.3 - 12), self.scroll, self.scroll_max);
     }
     /// A setting's card: its name, what it does, and room on the right for its control.
     fn setting(&self, p: &Pen, y: i32, name: &str, what: &str) {
-        p.round(Rect(X, y, WIDE, 68), PANEL, 10);
-        p.title(Rect(X + 20, y + 11, 380, 24), 16, LIGHT, name);
-        p.label(Rect(X + 20, y + 36, 380, 20), 13, SUB, what);
+        p.round(Rect(X, y, WIDE, ROW), PANEL, 10);
+        p.title(Rect(X + 18, y + 9, 350, 22), 15, LIGHT, name);
+        p.label(Rect(X + 18, y + 32, 350, 18), 12, SUB, what);
     }
-    fn pair(&mut self, p: &Pen, y: i32, list: &[(&str, Command)], now: usize) {
-        let w: i32 = list.iter().map(|v| p.width(14, true, v.0) + 28).sum();
-        let x = RIGHT - 20 - w;
-        p.round(Rect(x - 3, y + 13, w + 6, 42), BG, 21);
-        self.choices(p, x, y + 16, 36, list, now);
-    }
-    fn general(&mut self, p: &Pen) {
-        use Action::{Hands, Mute, Room, Volume};
-        let (room, hands) = (self.stats.room, self.stats.hands == "hands");
-        self.setting(p, 66, "Room view", "See the room around you through the cameras");
-        self.pair(p, 66, &[("Off", Run(Room(false))), ("On", Run(Room(true)))], room as usize);
-        self.setting(p, 142, "Input", "What points at this panel and at games");
-        self.pair(p, 142, &[("Controllers", Run(Hands(false))), ("Hands", Run(Hands(true)))], hands as usize);
-        self.setting(p, 218, "Sound", "The headset's volume");
-        for (i, (icon, cmd)) in
-            [(Icon::Minus, Volume(false)), (Icon::Sound, Mute), (Icon::Plus, Volume(true))].into_iter().enumerate()
-        {
-            self.knob(p, Rect(RIGHT - 20 - 148 + i as i32 * 52, 230, 44, 44), icon, Run(cmd));
-        }
-        self.setting(p, 294, "Display", "The panels' refresh rate and the time of one frame");
-        let rate = self.stats.refresh.clone();
-        p.put(Rect(RIGHT - 260, 294, 240, 68), 15, LIGHT, true, Align::Right, &rate);
-        if !self.steam {
+    fn option(&mut self, p: &Pen, i: usize, y: i32) {
+        let o = &OPTIONS[i];
+        self.setting(p, y, o.name, o.what);
+        let right = RIGHT - 16;
+        let Some(v) = self.value(i) else {
+            let text = if self.reading { "…" } else { "Not available" };
+            p.put(Rect(right - 200, y, 200, ROW), 14, DIM, true, Align::Right, text);
             return;
+        };
+        match o.kind {
+            Kind::Switch => {
+                let now = usize::from(v > 0.5);
+                self.pills(p, right, y, &[("Off", Set(i, 0.)), ("On", Set(i, 1.))], now);
+            }
+            Kind::Slide(..) => self.slider(p, i, Rect(right - SLIDER, y + 12, SLIDER, 36), v),
+            Kind::Pick(list) => {
+                let now = o.kind.chosen(v);
+                let wide: i32 = list.iter().map(|c| p.width(14, true, c.0) + 28).sum();
+                if wide <= SIDE {
+                    let list: Vec<_> = list.iter().map(|c| (c.0, Set(i, c.1))).collect();
+                    return self.pills(p, right, y, &list, now);
+                }
+                let r = Rect(right - 220, y + 11, 220, 38);
+                let on = self.zone(r, Sheet(i));
+                let (back, ink) = if on { (FOCUS, INK) } else { (RAISED, LIGHT) };
+                p.round(r, back, 8);
+                let shift = if self.swatch(p, o.store, now, r.0 + 14, r.1 + 11) { 46 } else { 0 };
+                p.title(Rect(r.0 + 16 + shift, r.1, 160 - shift, r.3), 14, ink, list[now].0);
+                p.icon(r.right() - 20, r.1 + 19, Icon::Down, ink, back);
+            }
         }
-        self.setting(p, 370, "Steam's dashboard", "Steam's own pages. They use more memory");
-        self.button(p, Rect(RIGHT - 20 - 150, 384, 150, 40), Look::Plain, Some(Icon::Steam), "Open", Steam);
+    }
+    /// The colours of a choice of colours; false for any other.
+    fn swatch(&self, p: &Pen, store: Store, i: usize, x: i32, y: i32) -> bool {
+        let (a, b) = match store {
+            Store::Vr(_, "auroraPalette", _) => AURORAS[i],
+            Store::BoundaryColor => {
+                let c = COLORS[i].1;
+                let c = (c[0] << 16 | c[1] << 8 | c[2]) as u32;
+                (c, c)
+            }
+            _ => return false,
+        };
+        p.round(Rect(x, y, 36, 16), b, 5);
+        p.clip(Rect(x, y, 18, 16), || p.round(Rect(x, y, 36, 16), a, 5));
+        true
+    }
+    fn pills(&mut self, p: &Pen, right: i32, y: i32, list: &[(&str, Command)], now: usize) {
+        let w: i32 = list.iter().map(|v| p.width(14, true, v.0) + 28).sum();
+        p.round(Rect(right - w - 3, y + 9, w + 6, 42), BG, 21);
+        self.choices(p, right - w, y + 12, 36, list, now);
+    }
+    /// The value is in the knob. Pressed anywhere on the track, the knob follows the laser until it is let go.
+    fn slider(&mut self, p: &Pen, i: usize, r: Rect, v: f32) {
+        let held = self.drag.is_some_and(|d| d.0 == i);
+        let on = self.zone(r, Slide(i)) || held;
+        let (kind, y) = (OPTIONS[i].kind, r.1 + r.3 / 2);
+        let x = r.0 + 24 + (kind.place(v) * (r.2 - 48) as f32).round() as i32;
+        p.round(Rect(r.0, y - 4, r.2, 8), 0x2f3b48, 4);
+        p.round(Rect(r.0, y - 4, x - r.0, 8), BLUE, 4);
+        let text = kind.text(v);
+        let w = (p.width(13, true, &text) + 20).max(48);
+        // the knob stays on the track whatever its text is
+        let left = (x - w / 2).clamp(r.0, r.right() - w);
+        let knob = Rect(left, y - 15, w, 30);
+        p.round(Rect(knob.0 - 3, knob.1 - 3, w + 6, 36), PANEL, 18);
+        p.round(knob, if on { FOCUS } else { 0x46566a }, 15);
+        p.put(knob, 13, if on { INK } else { LIGHT }, true, Align::Center, &text);
+    }
+    /// A menu's choices, over the page.
+    fn sheet_popup(&mut self, p: &Pen, i: usize) {
+        let o = &OPTIONS[i];
+        let Kind::Pick(list) = o.kind else { return };
+        self.targets.clear();
+        p.shade(Rect(68, 0, W as i32 - 68, SURFACE), 0x05080c, 0.6, 18);
+        let columns = if list.len() > 12 { 3 } else { 2 };
+        let lines = (list.len() as i32 + columns - 1) / columns;
+        let h = 76 + lines * 46;
+        let r = Rect(X - 30, (SURFACE - h) / 2, WIDE, h);
+        p.round(r, 0x202a36, 14);
+        p.title(Rect(r.0 + 22, r.1 + 14, 400, 36), 18, LIGHT, o.name);
+        self.knob(p, Rect(r.right() - 52, r.1 + 14, 36, 36), Icon::Close, CloseSheet);
+        let now = self.value(i).map(|v| o.kind.chosen(v));
+        let w = (r.2 - 32 - (columns - 1) * 8) / columns;
+        for (n, (name, v)) in list.iter().enumerate() {
+            let at = n as i32;
+            let c = Rect(r.0 + 16 + at / lines * (w + 8), r.1 + 60 + at % lines * 46, w, 40);
+            let (on, here) = (self.zone(c, Set(i, *v)), now == Some(n));
+            let (back, ink) = match (on, here) {
+                (true, _) => (FOCUS, INK),
+                (_, true) => (BLUE, LIGHT),
+                _ => (RAISED, LIGHT),
+            };
+            p.round(c, back, 8);
+            let shift = if self.swatch(p, o.store, n, c.0 + 12, c.1 + 12) { 46 } else { 0 };
+            p.title(Rect(c.0 + 16 + shift, c.1, w - 24 - shift, c.3), 14, ink, name);
+        }
+        self.push_target(Rect(0, 0, W as i32, SURFACE), CloseSheet);
     }
     fn networks(&mut self, p: &Pen) {
         let wifi = self.view == View::Wifi;
         let icon = if wifi { Icon::Wifi } else { Icon::Bluetooth };
         self.actions(p, &[(Icon::Refresh, if wifi { "Scan again" } else { "Refresh" }, RefreshPage)]);
-        let area = Rect(X, 66, WIDE, SURFACE - 66);
+        let area = Rect(X, TOP, WIDE, SURFACE - TOP);
         if self.rows.is_empty() {
             let text = if wifi { "No Wi-Fi network found" } else { "No paired device" };
             return self.empty(p, area, icon, text);
@@ -106,6 +321,7 @@ impl Panel {
         });
     }
     fn performance(&mut self, p: &Pen) {
+        self.set_scroll_max(0.0);
         let s = self.stats.clone();
         let hands = if s.hands == "hands" { "Hands" } else { "Controllers" };
         let cards = [
@@ -122,7 +338,7 @@ impl Panel {
         ];
         for (i, (name, value, bar)) in cards.iter().enumerate() {
             let i = i as i32;
-            let r = Rect(X + i % 2 * 360, 66 + i / 2 * 90, 348, 80);
+            let r = Rect(X + i % 2 * 360, TOP + i / 2 * 90, 348, 80);
             p.round(r, PANEL, 10);
             p.label(Rect(r.0 + 18, r.1 + 12, 312, 20), 13, SUB, name);
             let value = if value.is_empty() { "—" } else { value };
@@ -136,8 +352,9 @@ impl Panel {
         }
     }
     fn power(&mut self, p: &Pen) {
+        self.set_scroll_max(0.0);
         let own = self.stats.battery.trim_end_matches('%').parse::<i32>().ok();
-        p.round(Rect(X, 66, WIDE, 132), PANEL, 10);
+        p.round(Rect(X, TOP, WIDE, 132), PANEL, 10);
         for (i, (name, level)) in [
             ("Headset", own),
             ("Left controller", self.ctrl_bat[0].map(i32::from)),
@@ -147,15 +364,15 @@ impl Panel {
         .enumerate()
         {
             let x = X + 20 + i as i32 * 228;
-            p.label(Rect(x, 82, 200, 20), 14, SUB, name);
+            p.label(Rect(x, 78, 200, 20), 14, SUB, name);
             let text = level.map_or("Off".into(), |v| format!("{v}%"));
-            p.title(Rect(x, 106, 200, 34), 24, if level.is_some() { LIGHT } else { DIM }, &text);
-            p.round(Rect(x, 150, 204, 8), 0x2f3b48, 4);
+            p.title(Rect(x, 102, 200, 34), 24, if level.is_some() { LIGHT } else { DIM }, &text);
+            p.round(Rect(x, 146, 204, 8), 0x2f3b48, 4);
             if let Some(v) = level {
-                p.round(Rect(x, 150, (204 * v.clamp(0, 100) / 100).max(8), 8), if v <= 20 { RED } else { GREEN }, 4);
+                p.round(Rect(x, 146, (204 * v.clamp(0, 100) / 100).max(8), 8), if v <= 20 { RED } else { GREEN }, 4);
             }
         }
-        p.label(Rect(X + 20, 166, 400, 22), 13, SUB, &self.stats.charging.clone());
+        p.label(Rect(X + 20, 162, 400, 22), 13, SUB, &self.stats.charging.clone());
         for (i, (action, name, again, what)) in [
             (Action::Sleep, "Sleep", "Press again to sleep", "Until you press the power button"),
             (Action::Restart, "Restart", "Press again to restart", "Turns the headset off and on again"),
@@ -164,12 +381,12 @@ impl Panel {
         .into_iter()
         .enumerate()
         {
-            let y = 210 + i as i32 * 76;
+            let y = 206 + i as i32 * PITCH;
             self.setting(p, y, name, what);
             let sure = self.confirm == Some(action);
             let (look, text) = if sure { (Look::Danger, again) } else { (Look::Plain, name) };
             let w = if sure { 230 } else { 150 };
-            self.button(p, Rect(RIGHT - 20 - w, y + 14, w, 40), look, None, text, Run(action));
+            self.button(p, Rect(RIGHT - 16 - w, y + 11, w, 38), look, None, text, Run(action));
         }
     }
 }

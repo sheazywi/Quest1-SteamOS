@@ -12,7 +12,12 @@ impl View {
             View::Home => "Recent games",
             View::Library | View::Game(_) => "Library",
             View::Search => "Search",
-            View::Controls | View::Wifi | View::Blue | View::Performance | View::Power => "Settings",
+            View::Controls
+            | View::Options(_)
+            | View::Wifi
+            | View::Blue
+            | View::Performance
+            | View::Power => "Settings",
             View::Store => "Store",
             View::Friends => "Friends",
             View::Downloads => "Downloads",
@@ -36,7 +41,7 @@ impl Panel {
             View::Game(_) | View::Search => View::Library,
             View::News | View::Article(_) => View::Home,
             View::Shot(_) => View::Shots,
-            View::Wifi | View::Blue | View::Performance => View::Controls,
+            View::Options(_) | View::Wifi | View::Blue | View::Performance => View::Controls,
             View::Pc => View::Link,
             view => view,
         }

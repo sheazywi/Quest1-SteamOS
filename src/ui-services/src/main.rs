@@ -1,5 +1,6 @@
 mod led;
 mod menu;
+mod quality;
 mod stream;
 use serde_json::{json, Value};
 use std::{
@@ -193,10 +194,11 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
+        Some("quality") => quality::run(std::env::args().nth(2), std::env::args().nth(3)),
         Some("desktop") => stream::desktop(),
         Some("stop-stream") => stream::stop(),
         Some("vr-stream") => stream::vr_start(),
         Some("stop-vr-stream") => stream::vr_stop(),
-        _ => Err("expected patch, menu, catalog, stream, desktop, stop-stream, vr-stream or stop-vr-stream".into()),
+        _ => Err("expected patch, menu, catalog, stream, quality, desktop, stop-stream, vr-stream or stop-vr-stream".into()),
     }
 }

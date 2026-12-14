@@ -415,6 +415,19 @@ impl Pen {
             }
             Icon::Back => path(&[(3, -6), (-3, 0), (3, 6)]),
             Icon::Next => path(&[(-3, -6), (3, 0), (-3, 6)]),
+            Icon::Down => path(&[(-6, -3), (0, 3), (6, -3)]),
+            Icon::Sun => {
+                for i in 0..8 {
+                    let a = i as f64 / 8. * tau;
+                    let at = |r: f64| ((a.cos() * r).round() as i32, (a.sin() * r).round() as i32);
+                    path(&[at(7.), at(9.5)]);
+                }
+                self.circle(x, y, 4, n);
+            }
+            Icon::Pointer => {
+                path(&[(-8, 8), (1, -1)]);
+                self.arc(fx + 4., fy - 4., 4., 0., tau);
+            }
             Icon::Plus => {
                 path(&[(-6, 0), (6, 0)]);
                 path(&[(0, -6), (0, 6)]);
@@ -460,6 +473,7 @@ impl Pen {
 pub enum Icon {
     Home, Library, Store, Friends, Media, Downloads, Settings, Screen, Power, Menu, Sound, Steam, Bell, Wifi, Search,
     Close, Back, Next, Plus, Minus, Refresh, Sort, Play, Headset, Bluetooth, Chart, News,
+    Down, Sun, Pointer,
 }
 
 #[test]

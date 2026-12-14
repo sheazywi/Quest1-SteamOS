@@ -32,7 +32,7 @@ return appStore.allApps.filter(a => a.app_type === 1 && a.appid > 0 && a.display
     !!pick(a), !!(a.vr_supported || a.vr_only), !!a.vr_only]);
 "#;
 
-fn call(body: &str) -> Result<Value> {
+pub fn call(body: &str) -> Result<Value> {
     let pages = targets()?;
     let shared = pages
         .iter()

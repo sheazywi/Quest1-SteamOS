@@ -44,6 +44,8 @@ pub enum View {
     Search,
     Game(u32),
     Controls,
+    /// a page of settings (Controls is the first one, Display)
+    Options(crate::options::Tab),
     Store,
     Friends,
     Downloads,
@@ -117,6 +119,20 @@ pub enum Command {
     Cinema(bool),
     Pad(bool),
     ShowShot(usize),
+    /// a setting of options.rs: its new value, its slider, its menu
+    Set(usize, f32),
+    Slide(usize),
+    Sheet(usize),
+    CloseSheet,
+    /// the page's settings back to their defaults
+    Defaults,
+}
+/// This panel in the room: width, distance, height over the eyes (metres), curve.
+pub struct Placed(pub [f32; 4]);
+impl Default for Placed {
+    fn default() -> Self {
+        Self([2.25, 1.8, -0.06, 0.24])
+    }
 }
 #[derive(Default)]
 pub struct Panel {
@@ -175,6 +191,19 @@ pub struct Panel {
     /// The colour of the picture at the top of the page.
     pub tint: u32,
     pub hint: Option<(Rect, &'static str)>,
+    /// The settings' values, by their place in options.rs; None: not read, or not there.
+    pub values: Vec<Option<f32>>,
+    /// Settings changed and not applied yet.
+    pub changed: Vec<usize>,
+    /// The slider held, and its track.
+    pub drag: Option<(usize, Rect)>,
+    /// The setting whose menu is open.
+    pub sheet: Option<usize>,
+    pub resetting: bool,
+    pub reading: bool,
+    pub about: Vec<(&'static str, String)>,
+    pub placed: Placed,
+    pub clock24: bool,
 }
 impl Panel {
     pub fn cinema_on(&self) -> bool {
@@ -334,7 +363,12 @@ impl Panel {
             View::Notifications => self.notifications_page(p),
             View::Shots => self.media_page(p),
             View::Shot(i) => self.shot_page(p, i),
-            View::Controls | View::Wifi | View::Blue | View::Performance | View::Power => self.settings_page(p),
+            View::Controls
+            | View::Options(_)
+            | View::Wifi
+            | View::Blue
+            | View::Performance
+            | View::Power => self.settings_page(p),
         }
         self.header(p);
         self.dock(p, false);

@@ -5,11 +5,13 @@ mod gpu;
 mod library;
 mod memory;
 mod news;
+mod options;
 #[cfg(test)]
 mod preview;
 mod ui;
 use device::Action;
 use std::{
+    sync::mpsc,
     thread,
     time::{Duration, Instant},
 };
@@ -38,6 +40,8 @@ unsafe extern "C" {
     fn theater_pad(on: bool);
     fn theater_config(width: f32, dist: f32, curv: f32);
     fn theater_focus();
+    fn panel_config(width: f32, dist: f32, height: f32, curve: f32, place: bool);
+    fn tzset();
     fn time(t: *mut i64) -> i64;
     fn localtime_r(t: *const i64, tm: *mut Tm) -> *mut Tm;
 }
@@ -56,11 +60,15 @@ struct Tm {
     tm_gmtoff: isize,
     tm_zone: *const std::ffi::c_char,
 }
-fn clock() -> String {
+fn clock(h24: bool) -> String {
     let mut now = 0i64;
     let mut tm = Tm::default();
-    if unsafe { time(&mut now); localtime_r(&now, &mut tm) }.is_null() {
+    // the zone is a setting of ours: tzset sees a changed /etc/localtime, localtime_r does not
+    if unsafe { tzset(); time(&mut now); localtime_r(&now, &mut tm) }.is_null() {
         return String::new();
+    }
+    if h24 {
+        return format!("{}:{:02}", tm.tm_hour, tm.tm_min);
     }
     let hour = match tm.tm_hour % 12 {
         0 => 12,
@@ -111,7 +119,7 @@ fn dock(ui: &mut Panel) -> bool {
     unsafe { controller_batteries(&mut left, &mut right) };
     let pct = |v: f32| (0. ..=1.).contains(&v).then(|| (v * 100.).round() as u8);
     let batteries = [pct(left), pct(right)];
-    let clock = clock();
+    let clock = clock(ui.clock24);
     let changed = batteries != ui.ctrl_bat || clock != ui.clock;
     ui.ctrl_bat = batteries;
     ui.clock = clock;
@@ -137,6 +145,7 @@ fn refusal(code: u8) -> &'static str {
 }
 fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
     let confirm = ui.confirm.take();
+    let resetting = std::mem::take(&mut ui.resetting);
     ui.status = "";
     // The quick bar only covers the dock: anything that opens a page or the menu
     // first brings the full dashboard back.
@@ -250,6 +259,7 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
         }
         Command::Go(v) => {
             ui.menu = false;
+            ui.sheet = None;
             ui.picking = false;
             if ui.view != v {
                 if ui.history.len() >= 16 {
@@ -263,6 +273,7 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
         }
         Command::Back => {
             ui.menu = false;
+            ui.sheet = None;
             if ui.quick {
                 // Back on the quick panel leaves it for the Rust dashboard.
                 ui.quick_back = true;
@@ -280,6 +291,28 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
             ui.view = View::Shot(i);
             ui.hover = None
         }
+        Command::Set(i, v) => {
+            ui.sheet = None;
+            ui.set_value(i, v)
+        }
+        Command::Sheet(i) => {
+            ui.sheet = Some(i);
+            ui.hover = None
+        }
+        Command::CloseSheet => {
+            ui.sheet = None;
+            ui.hover = None
+        }
+        Command::Defaults if resetting => {
+            for i in options::of(ui.view.tab().unwrap_or_default()) {
+                let v = options::OPTIONS[i].default;
+                if !v.is_nan() && ui.value(i).is_some() {
+                    ui.set_value(i, v);
+                }
+            }
+            ui.status = "This page is back to its defaults"
+        }
+        Command::Defaults => ui.resetting = true,
         Command::Turn(right) => ui.nudge_scroll(right),
         Command::Key(c) => {
             if c == '<' {
@@ -364,10 +397,108 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
     }
     None
 }
+/// A setting to write, or a page to read: done one after the other on the settings' own thread.
+enum Job {
+    Write(options::Store, f32),
+    Read(options::Tab),
+}
+enum Answer {
+    Failed,
+    Values(options::Tab, Vec<(usize, Option<f32>)>, Vec<(&'static str, String)>),
+}
+fn settings_thread() -> Option<(mpsc::Sender<Job>, mpsc::Receiver<Answer>)> {
+    let (jobs, todo) = mpsc::channel::<Job>();
+    let (say, answers) = mpsc::channel();
+    let work = move || {
+        while let Ok(first) = todo.recv() {
+            let mut list: Vec<Job> = std::iter::once(first).chain(todo.try_iter()).collect();
+            // a slider on the move leaves a value every turn: only its last one counts
+            let mut seen = vec![];
+            list.reverse();
+            list.retain(|job| match job {
+                Job::Write(store, _) => {
+                    let new = !seen.contains(store);
+                    seen.push(*store);
+                    new
+                }
+                _ => true,
+            });
+            for job in list.into_iter().rev() {
+                let answer = match job {
+                    Job::Write(store, v) if options::write_slow(store, v) => continue,
+                    Job::Write(..) => Answer::Failed,
+                    Job::Read(tab) => {
+                        let about = if tab == options::Tab::System { options::about() } else { vec![] };
+                        Answer::Values(tab, options::read_slow(tab), about)
+                    }
+                };
+                if say.send(answer).is_err() {
+                    return;
+                }
+            }
+        }
+    };
+    thread::Builder::new().stack_size(512 * 1024).spawn(work).ok()?;
+    Some((jobs, answers))
+}
+/// Applies what was changed on the settings pages. What moves the panel itself waits until the slider is let go: the
+/// panel would run away from the laser that holds it.
+fn apply(ui: &mut Panel, jobs: Option<&mpsc::Sender<Job>>) {
+    use options::{Own, Store};
+    let held = ui.drag.map(|d| d.0);
+    let (later, now): (Vec<_>, Vec<_>) = std::mem::take(&mut ui.changed)
+        .into_iter()
+        .partition(|&i| Some(i) == held && matches!(options::OPTIONS[i].store, Store::Own(_)));
+    ui.changed = later;
+    let mut own = false;
+    for i in now {
+        let (store, v) = (options::OPTIONS[i].store, ui.value(i).unwrap_or_default());
+        let done = match store {
+            Store::Own(what) => {
+                own = true;
+                match what {
+                    Own::PanelWidth | Own::PanelDist | Own::PanelDown | Own::PanelCurve => {
+                        let [w, d, h, c] = ui.placed.0;
+                        unsafe { panel_config(w, d, h, c, true) };
+                    }
+                    Own::Cinema => unsafe { theater_cinema(v > 0.5) },
+                    Own::ScreenWidth | Own::ScreenDist | Own::ScreenCurve => unsafe {
+                        theater_config(ui.theater_w(), ui.theater_d(), ui.theater_c())
+                    },
+                    Own::Clock24 => {
+                        dock(ui);
+                    }
+                }
+                true
+            }
+            Store::Room => device::perform(Action::Room(v > 0.5)),
+            store if store.slow() => jobs.is_some_and(|j| j.send(Job::Write(store, v)).is_ok()),
+            store => options::write_vr(store, v),
+        };
+        if !done {
+            ui.status = "That setting could not be changed";
+        }
+    }
+    if own {
+        ui.save_own();
+    }
+}
 fn run() -> Result<()> {
     let resident = std::env::var_os("Q1_HOME_SERVICE").is_some();
     let mut ui = Panel::default();
     ui.remote_recent = pins_load();
+    ui.values = vec![None; options::OPTIONS.len()];
+    for (own, v) in options::own_load() {
+        ui.set_own(own, v);
+    }
+    let settings = settings_thread();
+    let jobs = settings.as_ref().map(|s| &s.0);
+    let [w, d, h, c] = ui.placed.0;
+    unsafe {
+        panel_config(w, d, h, c, false);
+        theater_cinema(ui.cinema_on());
+        theater_config(ui.theater_w(), ui.theater_d(), ui.theater_c())
+    };
     let mut bar = vec![0; (ui::BAR_W * ui::BAR_H * 4) as usize];
     let mut previous = None;
     let mut counter = 0;
@@ -412,6 +543,7 @@ fn run() -> Result<()> {
     let mut requested = None;
     let mut page_time = last;
     let mut shown = false;
+    let mut settled = last - Duration::from_secs(2);
     loop {
         let frame = Instant::now();
         let active =
@@ -513,6 +645,18 @@ fn run() -> Result<()> {
             if !active {
                 continue;
             }
+            // 9: the trigger let go, or the laser off the panel. A slider held follows the laser until then.
+            if event == 9 {
+                dirty |= ui.drag.take().is_some();
+                continue;
+            }
+            if let Some((i, track)) = ui.drag
+                && matches!(event, 1 | 7)
+            {
+                ui.slide_to(i, track, x);
+                dirty = true;
+                continue;
+            }
             // 1/2/3 are the main panel, 4/5/6 the bar overlay, 7/8 the quick panel.
             let hit = match event {
                 4 | 5 => ui.hit_bar(x, y),
@@ -543,8 +687,15 @@ fn run() -> Result<()> {
                 continue;
             }
             if matches!(event, 2 | 5 | 8)
-                && let Some((_, cmd)) = hit
+                && let Some((rect, cmd)) = hit
             {
+                if let Command::Slide(i) = cmd {
+                    ui.drag = Some((i, rect));
+                    ui.slide_to(i, rect, x);
+                    ui.resetting = false;
+                    dirty = true;
+                    continue;
+                }
                 // Connecting takes up to 35 s: meanwhile the pages still open, only a second request has to wait.
                 if worker.is_some()
                     && (matches!(cmd, Command::RowAction(_) | Command::ScreenConnect(_))
@@ -643,6 +794,17 @@ fn run() -> Result<()> {
                     },
                     _ => (),
                 }
+                if matches!(
+                    cmd,
+                    Command::Cinema(_)
+                        | Command::TheaterSize(_)
+                        | Command::TheaterDist(_)
+                        | Command::TheaterCurve(_)
+                        | Command::SelectScreen(_)
+                        | Command::ScreenConnect(_)
+                ) {
+                    ui.save_own();
+                }
                 if std::mem::take(&mut ui.quick_back) {
                     unsafe { dashboard_action(false) };
                     ui.quick = false;
@@ -654,12 +816,38 @@ fn run() -> Result<()> {
                 break;
             }
         }
+        if !active {
+            ui.drag = None;
+        }
+        if !ui.changed.is_empty() {
+            apply(&mut ui, jobs);
+            settled = Instant::now();
+            dirty = true;
+        }
+        for answer in settings.iter().flat_map(|s| s.1.try_iter()) {
+            match answer {
+                Answer::Failed => ui.status = "That setting could not be changed",
+                Answer::Values(tab, values, about) => {
+                    ui.reading = false;
+                    // not over what was changed while it was read
+                    if settled.elapsed() >= Duration::from_secs(2) || ui.view.tab() != Some(tab) {
+                        for (i, v) in values {
+                            ui.values[i] = v;
+                        }
+                    }
+                    if !about.is_empty() {
+                        ui.about = about;
+                    }
+                }
+            }
+            dirty = true;
+        }
         if active {
             if dock_time.elapsed() >= Duration::from_secs(10) {
                 dirty |= dock(&mut ui);
                 dock_time = Instant::now();
             }
-            let watched = matches!(ui.view, View::Controls | View::Performance | View::Power);
+            let watched = matches!(ui.view, View::Options(_) | View::Performance | View::Power);
             if stats.elapsed() >= Duration::from_secs(if watched { 2 } else { 10 }) {
                 let s = device::sample(&mut previous, &mut counter);
                 dirty |= if watched {
@@ -679,6 +867,10 @@ fn run() -> Result<()> {
                 };
                 if ui.view == View::Shots {
                     ui.shots = library::screenshots();
+                }
+                if let Some(tab) = ui.view.tab() {
+                    options::read_vr(tab, &mut ui.values);
+                    ui.reading = jobs.is_some_and(|j| j.send(Job::Read(tab)).is_ok());
                 }
                 requested = Some(ui.view);
                 page_time = Instant::now() - Duration::from_secs(60);
@@ -926,6 +1118,12 @@ fn all_pages_stay_in_quest_and_warn_for_steam() {
         View::Search,
         View::Game(10),
         View::Controls,
+        View::Options(options::Tab::Room),
+        View::Options(options::Tab::Input),
+        View::Options(options::Tab::Sound),
+        View::Options(options::Tab::Theater),
+        View::Options(options::Tab::Stream),
+        View::Options(options::Tab::System),
         View::Store,
         View::Friends,
         View::Downloads,
