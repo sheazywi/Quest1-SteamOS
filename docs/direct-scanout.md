@@ -1,5 +1,31 @@
 # Direct scanout and 72 Hz reprojection
 
+## 2026-12-12 — Experimental Samsung boot timing
+
+The connected Quest reported SDC Lightman, a 60–72 Hz device tree, 72 Hz
+nominal and 638,426,880 Hz dynamic bit clock. The standard build stays at
+72 Hz. [UnLinked](https://github.com/Michy234/UnLinked) targets Windows
+Meta Link and Android. Neither controls MDSS on this SteamOS image.
+
+For an experimental RAM boot only, set `Q1_SDC_HZ=90` on the kernel step
+of tools/build-boot.sh in a separate build directory. Use that output for
+the image step. The Samsung-only transformation checks each original
+value before changing it. Timing values come from
+[TheCez's published panel change](https://github.com/TheCez/quest_kernel_build/blob/3a7ae6e81e759f377b11bacd2a6af8a218d7edde/q1_build/quest1-monterey-extra-patches/0002-True-90Hz-panel-timing-for-the-primary-DSI-display.patch).
+Do not use the stock Monado, Vulkan layer or driver with this experiment.
+Rebuild all three. The updated startup code requires both the Samsung 90 Hz
+device tree and a matching DSI bit clock to select the shorter period.
+The driver and Vulkan layer also accept measured 10.8–11.4 ms periods.
+That check sets software pacing only. It cannot revert hardware timings.
+
+The source transform passed against the pinned Samsung tree and rejected
+modified, AUO-labelled and already transformed input. The driver and layer
+cross-built. The 90 Hz kernel and Monado build have not run on hardware.
+There is no live 90 Hz switch. Before exposing one, compare measured fps,
+pixel clock, vsync intervals, dropped frames, temperatures and wake cycles
+to a stock boot. A 90 Hz label alone proves nothing. Stop streaming before
+testing. Use the stock RAM boot image for recovery. Never flash the test.
+
 How SteamVR's frames reach the Quest 1 panels, and the plan for smooth head motion when vrcompositor
 renders below 72 fps.
 

@@ -404,10 +404,10 @@ index eb41c3c..5214613 100644
  
 diff --git a/src/xrt/compositor/main/comp_window_mdp.c b/src/xrt/compositor/main/comp_window_mdp.c
 new file mode 100644
-index 0000000..f2d557f
+index 0000000..08a59ff
 --- /dev/null
 +++ b/src/xrt/compositor/main/comp_window_mdp.c
-@@ -0,0 +1,1315 @@
+@@ -0,0 +1,1318 @@
 +// Copyright 2026, Quest1-SteamOS contributors
 +// SPDX-License-Identifier: BSL-1.0
 +/*!
@@ -445,6 +445,7 @@ index 0000000..f2d557f
 +#include "main/comp_compositor.h"
 +
 +#include "quest1_direct_proto.h"
++#include "quest1_refresh.h"
 +#include "quest1_lens_decenter.h"
 +#include "quest1_spect_spv.h"
 +#include "quest1_warp_spv.h"
@@ -489,7 +490,8 @@ index 0000000..f2d557f
 +#define MDP_W 2880
 +#define MDP_H 1600
 +#define MDP_HALF (MDP_W / 2)
-+#define MDP_PERIOD_NS (U_TIME_1S_IN_NS / 72)
++static int64_t mdp_period_ns = U_TIME_1S_IN_NS / 72;
++#define MDP_PERIOD_NS mdp_period_ns
 +//! The head pose a commit is shown for, on Monado's pose clock: the vsync before the commit + this (the commit is
 +//! latched at the next vsync, 13.9 ms later, and scanned out over the period after that: 21 ms to the middle of
 +//! the panel on paper). History: worn on 2026-11-07, 21 ms deformed the dashboard while the head turned, 10 was
@@ -1639,6 +1641,7 @@ index 0000000..f2d557f
 +		return false;
 +	}
 +
++	mdp_period_ns = U_TIME_1S_IN_NS / q1_panel_rate();
 +	load_panel_calibration();
 +	mdp_files_start();
 +	struct mdp_target *t = U_TYPED_CALLOC(struct mdp_target);
@@ -11463,7 +11466,7 @@ index 0000000..899204b
 +}
 diff --git a/src/xrt/drivers/quest1/quest1_hmd.c b/src/xrt/drivers/quest1/quest1_hmd.c
 new file mode 100644
-index 0000000..74171a7
+index 0000000..d97c375
 --- /dev/null
 +++ b/src/xrt/drivers/quest1/quest1_hmd.c
 @@ -0,0 +1,1275 @@
@@ -11498,6 +11501,7 @@ index 0000000..74171a7
 +#include "util/u_device.h"
 +#include "util/u_distortion_mesh.h"
 +#include "../../compositor/main/quest1_lens_decenter.h"
++#include "../../compositor/main/quest1_refresh.h"
 +#include "util/u_logging.h"
 +#include "util/u_misc.h"
 +#include "util/u_time.h"
@@ -11537,7 +11541,6 @@ index 0000000..74171a7
 +
 +#define Q1_PANEL_W 1440
 +#define Q1_PANEL_H 1600
-+#define Q1_REFRESH_HZ 72
 +//! SCHED_FIFO priority of the thread that takes q1trackd's poses (see meta_thread)
 +#define QUEST1_META_RT_PRIO 52
 +
@@ -12580,7 +12583,7 @@ index 0000000..74171a7
 +
 +	hmd->screens[0].w_pixels = 2 * Q1_PANEL_W;
 +	hmd->screens[0].h_pixels = Q1_PANEL_H;
-+	hmd->screens[0].nominal_frame_interval_ns = U_TIME_1S_IN_NS / Q1_REFRESH_HZ;
++	hmd->screens[0].nominal_frame_interval_ns = U_TIME_1S_IN_NS / q1_panel_rate();
 +	hmd->view_count = 2;
 +
 +	// Meta's runtime: up 47°, down 53°, outer 52°, inner 42°.
@@ -13248,3 +13251,42 @@ index 78efb9b..74bf1f2 100644
  #ifdef T_BUILDER_QWERTY // High up to override any real hardware.
      t_builder_qwerty_create,
  #endif // T_BUILDER_QWERTY
+diff --git a/src/xrt/compositor/main/quest1_refresh.h b/src/xrt/compositor/main/quest1_refresh.h
+new file mode 100644
+index 0000000..bcd3222
+--- /dev/null
++++ b/src/xrt/compositor/main/quest1_refresh.h
+@@ -0,0 +1,33 @@
++#pragma once
++#include <stdint.h>
++#include <stdio.h>
++
++static inline int q1_valid_period(int64_t ns)
++{
++	return (ns >= 10800000 && ns <= 11400000) || (ns >= 12000000 && ns <= 16000000);
++}
++
++static inline int q1_clock_rate(unsigned int mode, unsigned int bitclk)
++{
++	return mode == 90 && bitclk >= 790000000 && bitclk <= 806000000 ? 90 : 72;
++}
++
++static inline int q1_panel_rate(void)
++{
++	FILE *f = fopen("/proc/device-tree/soc/qcom,mdss_mdp@c900000/qcom,mdss_dsi_sdc_lightman_video/"
++	                "qcom,mdss-dsi-panel-framerate", "rb");
++	if (!f)
++		return 72;
++	unsigned char bytes[4];
++	int high = fread(bytes, 1, 4, f) == 4 && !bytes[0] && !bytes[1] && !bytes[2] && bytes[3] == 90;
++	fclose(f);
++	if (!high)
++		return 72;
++	f = fopen("/sys/class/graphics/fb0/dynamic_bitclk", "r");
++	if (!f)
++		return 72;
++	unsigned int bitclk = 0;
++	int ok = fscanf(f, "%u", &bitclk) == 1;
++	fclose(f);
++	return ok ? q1_clock_rate(90, bitclk) : 72;
++}

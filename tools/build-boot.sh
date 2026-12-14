@@ -74,6 +74,11 @@ kernel() {
 	git -C kernel apply "$P/kernel/mdss-pipe-owner.patch"
 	# raid6 and xor speed tests at boot (for btrfs): shorter, 3 s less before the boot logo
 	git -C kernel apply "$P/kernel/boot-bench-short.patch"
+	case "${Q1_SDC_HZ:-72}" in
+		72) ;;
+		90) python3 "$P/kernel/sdc90.py" kernel ;;
+		*) echo "Q1_SDC_HZ must be 72 or 90" >&2; exit 2 ;;
+	esac
 	# Kconfig sources Meta's unpublished internal/ drivers: empty stand-ins (ignored by git)
 	mkdir -p kernel/drivers/staging/oculus/internal
 	touch kernel/drivers/staging/oculus/internal/Kconfig kernel/drivers/staging/oculus/internal/Makefile

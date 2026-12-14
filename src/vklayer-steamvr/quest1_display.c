@@ -22,6 +22,7 @@ typedef struct AHardwareBuffer AHardwareBuffer;
 
 #include "quest1_display_proto.h"
 #include "quest1_direct_proto.h"
+#include "quest1_refresh.h"
 
 #define QD_DISPLAY ((VkDisplayKHR)(uintptr_t)0x51d1500d)
 #define QD_MODE ((VkDisplayModeKHR)(uintptr_t)0x51d1500e)
@@ -118,8 +119,7 @@ static void qd_init(void)
 	// graphicsdevicesupport:1)") and stayed at this mode's 72.00, so vrlink answered "still at 72.00 Hz" and the
 	// PC's frames slid across the panels' vsync (a whole period every ~5.5 s).
 	uint32_t m = qd_measured_mhz();
-	if (m)
-		qd_mhz = m;
+	qd_mhz = m ? m : (uint32_t)q1_panel_rate() * 1000;
 	if ((s = getenv("QUEST1_DISPLAY_HZ")))
 		qd_mhz = (uint32_t)(atof(s) * 1000);
 	LOG("display: mode %ux%u @ %.3f Hz (%s)\n", qd_width, qd_height, qd_mhz / 1000.0, m ? "the panels' measured rate" : "nominal");

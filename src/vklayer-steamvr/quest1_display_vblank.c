@@ -278,7 +278,8 @@ static bool qd_real_vsync(int64_t *vsync, int64_t *period)
 		__atomic_thread_fence(__ATOMIC_ACQUIRE);
 		if (__atomic_load_n(&qd_vsync_page->seq, __ATOMIC_RELAXED) != s0)
 			continue;
-		if (v <= 0 || p < 12000000 || p > 16000000 || (int64_t)now_ns() - v > 500000000)
+		if (v <= 0 || !q1_valid_period(p) ||
+		    (int64_t)now_ns() - v > 500000000)
 			return false;
 		*vsync = v;
 		*period = p;
@@ -297,7 +298,7 @@ static uint32_t qd_measured_mhz(void)
 	if (!qd_vsync_page)
 		return 0;
 	p = __atomic_load_n(&qd_vsync_page->period_ns, __ATOMIC_RELAXED);
-	if (p < 12000000 || p > 16000000)
+	if (!q1_valid_period(p))
 		return 0;
 	return (uint32_t)((1000000000000ull + (uint64_t)p / 2) / (uint64_t)p);
 }
