@@ -207,6 +207,8 @@ pub enum Action {
     StopStream,
     VrStream,
     StopVrStream,
+    /// a PC game in VR: SteamVR on the PC, Steam Link VR, then the game
+    StreamVr(u32),
     Start(u32),
     Volume(bool),
     Mute,
@@ -282,28 +284,39 @@ pub fn toggle_bluetooth(mac: &str, connect: bool) -> bool {
         .is_ok_and(|out| out.status.success())
 }
 pub fn perform(action: Action) -> bool {
+    attempt(action).is_ok()
+}
+/// Err holds why a PC game did not start: Steam's k_ERemoteClientLaunch code, 0 when unknown.
+pub fn attempt(action: Action) -> Result<(), u8> {
     if !cfg!(target_os = "linux")
         || !Path::new("/run/q1track").is_dir()
         || env::var("USER").as_deref() != Ok("steamos")
     {
-        return false;
+        return Err(0);
     }
     use Action::*;
     // SteamVR on the PC takes up to 30 s to start, and its end up to 10
     let limit = match action {
         VrStream => "35",
+        StreamVr(_) => "60",
+        Stream(_) => "40",
         StopVrStream | StopStream => "12",
         _ => "5",
     };
-    let command = |program: &str, args: &[&str]| {
-        Command::new("timeout")
+    let run = |program: &str, args: &[&str]| {
+        let out = Command::new("timeout")
             .env_remove("LD_PRELOAD")
             .env_remove("LD_LIBRARY_PATH")
             .args(["-k", "1", limit, program])
             .args(args)
-            .output()
-            .is_ok_and(|out| out.status.success())
+            .output();
+        match out.ok().and_then(|out| out.status.code()) {
+            Some(0) => Ok(()),
+            Some(code @ 101..=199) => Err((code - 100) as u8),
+            _ => Err(0),
+        }
     };
+    let command = |program: &str, args: &[&str]| run(program, args).is_ok();
     let steam = |url: &str| {
         command(
             "/usr/bin/env",
@@ -315,8 +328,9 @@ pub fn perform(action: Action) -> bool {
             ],
         )
     };
-    match action {
-        Stream(id) => command("/usr/local/bin/q1-ui", &["stream", &id.to_string()]),
+    let done = match action {
+        Stream(id) => return run("/usr/local/bin/q1-ui", &["stream", &id.to_string()]),
+        StreamVr(id) => return run("/usr/local/bin/q1-ui", &["stream", &id.to_string(), "vr"]),
         Desktop => command("/usr/local/bin/q1-ui", &["desktop"]),
         StopStream => command("/usr/local/bin/q1-ui", &["stop-stream"]),
         VrStream => command("/usr/local/bin/q1-ui", &["vr-stream"]),
@@ -351,7 +365,8 @@ pub fn perform(action: Action) -> bool {
         Restart => command("systemctl", &["reboot"]),
         Shutdown => command("systemctl", &["poweroff"]),
         Power => steam("steam://longpowerpress"),
-    }
+    };
+    if done { Ok(()) } else { Err(0) }
 }
 #[test]
 fn installed() {

@@ -29,7 +29,10 @@ impl Panel {
             if games.is_empty() {
                 return self.empty(p, area, Icon::Screen, "Connect to your PC once to see its games here");
             }
-            return self.grid(p, area, &games, |id| Run(Action::Stream(id)));
+            let only: Vec<u32> = self.catalog.iter().filter(|g| g.vr_only).map(|g| g.id).collect();
+            return self.grid(p, area, &games, |id| {
+                Run(if only.contains(&id) { Action::StreamVr(id) } else { Action::Stream(id) })
+            });
         }
         self.pc_tabs(p, 0);
         self.set_scroll_max(0.0);
@@ -45,7 +48,12 @@ impl Panel {
         let (state, title, text) = if vr {
             ("CONNECTED", "Steam Link VR".into(), "Your PC draws everything. Tap STEAM for its dashboard.")
         } else if self.stream_active {
-            ("CONNECTED", self.stream_name(), "Tap STEAM to show or hide this panel over the screen.")
+            let text = if self.mouse {
+                "Point and click on the screen. Tap STEAM to show or hide this panel."
+            } else {
+                "Hold Menu: right stick is the D-pad, B Back, A Steam."
+            };
+            ("CONNECTED", self.stream_name(), text)
         } else {
             ("NOT CONNECTED", "Your PC".into(), "See its desktop on a big screen, or play its VR games.")
         };
@@ -116,6 +124,10 @@ impl Panel {
     }
     fn quick(&mut self, p: &Pen) {
         p.title(Rect(LEFT, 378, 400, 24), 15, LIGHT, "Start on the PC");
+        let pads = [("Gamepad", Pad(true)), ("Mouse", Pad(false))];
+        let width: i32 = pads.iter().map(|v| p.width(14, true, v.0) + 28).sum();
+        self.choices(p, RIGHT - width, 373, 30, &pads, usize::from(self.mouse));
+        p.put(Rect(RIGHT - width - 212, 373, 200, 30), 14, SUB, false, Align::Right, "Controllers on the screen");
         let mut list = self.remote_recent.clone();
         for g in self.catalog.iter().filter(|g| g.pc) {
             if list.len() >= 3 {
@@ -148,7 +160,8 @@ impl Panel {
         };
         tile(self, 0, "PC Desktop", Run(Action::Desktop), Err(Icon::Screen));
         for (i, (id, name)) in list.iter().enumerate() {
-            tile(self, i + 1, name, Run(Action::Stream(*id)), Ok(*id));
+            let play = self.play(*id);
+            tile(self, i + 1, name, play, Ok(*id));
         }
         tile(self, list.len() + 1, "Add a game", PickApp(true), Err(Icon::Plus));
     }

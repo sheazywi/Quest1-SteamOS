@@ -1,6 +1,6 @@
 # Remote PC & 3D Luxury Cinema Guide
 
-Theater Mode lets you stream PC games ("Play on PC") or your full PC Desktop to the Quest 1 without starting SteamVR's heavy `vrdashboard` / `vrwebhelper` (~665 MB RAM saved), either inside a native 72 fps 3D Luxury Cinema room or as a floating curved screen in Passthrough.
+Theater Mode lets you stream PC games ("Play in Theater") or your full PC Desktop to the Quest 1 without starting SteamVR's heavy `vrdashboard` / `vrwebhelper` (~665 MB RAM saved), either inside a native 72 fps 3D Luxury Cinema room or as a floating curved screen in Passthrough.
 
 ## 1. Using Remote PC & Theater Mode
 
@@ -31,10 +31,27 @@ Inside our panel during a session, the My PC page gives you:
 - **Reset panel** — puts the panel back in front of you if you turned or moved since opening it (and re-centres
   the cinema when it is running).
 
-### Stream a PC game ("Play on PC")
+### Play a PC game: Theater or VR
 1. Open **Library** or **My PC → Games** and choose any PC-hosted title.
-2. Select **Play on PC**.
-3. Once the stream starts, the dashboard hides automatically and places the game on the cinema screen.
+2. Select **Play in Theater** (a flat game, or the flat version of one that has both) or **Play in VR** (SteamVR and
+   Steam Link VR start on the PC, then the game; in a session already running, the game joins it).
+3. In Theater, once the stream starts, the dashboard hides automatically and places the game on the cinema screen.
+
+### The controllers as a gamepad (Theater)
+A game started in Theater gets the Touch controllers as its gamepad; the PC's desktop gets the laser as its mouse.
+**Gamepad / Mouse** on the My PC page switches at any time. Sticks, triggers, A/B/X/Y and the stick clicks are the same
+as on an Xbox pad, the grips are LB/RB, and:
+
+| Press | Gives |
+| --- | --- |
+| Menu (left), short | Start |
+| Menu held + right stick | D-pad |
+| Menu held + B | Back (View) |
+| Menu held + A | Guide (the Steam button) |
+| Menu held 0.7 s, nothing else | our panel |
+| right Oculus button | our panel |
+
+The gamepad rests while the panel is open.
 
 ### Controls while streaming
 - **Toggle the dashboard over your stream:** Tap the **right Oculus button** anytime.
@@ -111,7 +128,34 @@ chmod 0755 /usr/local/lib/q1-panel
 sh /root/q1restart.sh user "update q1-panel" systemctl restart quest1-home.service
 ```
 
-## 4. Troubleshooting
+## 4. Why the gamepad never worked, and how a game starts (2026-12-14)
+
+**The gamepad.** `streaming_client` always sent the PC a gamepad (SDL's OpenVR video driver attaches a "Virtual
+Controller" fed by SteamVR actions), but it never moved: Valve's manifest for it
+(`resource/streaming_client/sdloverlay_actions.json`) has bindings for the Index and Frame controllers only. The wrapper
+now hands SteamVR our manifest, with Touch bindings and the game's rumble (`src/v4l2shim/streampad/`, installed in
+`/usr/local/share/quest1-streampad`), and adds the buttons Touch lacks (`quest1_streampad.h`, test `test_streampad.c`).
+A second, uinput pad would have doubled every press.
+
+SteamVR gives an overlay app its actions only while no overlay takes the laser: 0 of 13 actions active with our panel
+shown, 13 with it hidden, with or without a scene. So gamepad mode turns the stream overlay's laser off
+(`theater_pad`, bridge.cpp), and opening the panel rests the gamepad by itself.
+
+**Starting a game.** Steam asks about a launch (which version, the licence, a cloud conflict) through callbacks whose
+dialogs are drawn in Steam's own window, which nobody sees in the headset: a game with a choice to make waited there.
+`q1-ui stream <app> [vr]` picks the launch option from the button pressed (OpenVR / OpenXR, or the default one) and
+answers the question if it still comes. A licence, a cloud conflict, a locked PC or another running game end the start
+with a message on the panel (exit code 100 + Steam's `k_ERemoteClientLaunch`): those are the user's to settle.
+
+**Checked** on the headset with simulated presses, nobody wearing it, through a stand-in that does what SDL does
+(manifest, actions, dashboard overlay): every button, stick and trigger, Start, D-pad and Back reach the gamepad in the
+cinema and without it; holding Menu for the D-pad does not open the panel, holding it alone does. **Not checked**: a
+real game on a PC, in either way; rumble; what Steam does when a VR game is started in a running session.
+
+## 5. Troubleshooting
+
+- **The controllers do nothing in the game:** choose **Gamepad** on **My PC**; `/tmp/streaming_client.log` must have
+  `quest1_streamovr: gamepad of the Touch controllers (error 0)`.
 
 - **Audio plays, but no video screen appears:**
   - Verify `/usr/local/lib/quest1-streamclient/libopenvr_api.so` points to `../libquest1_streamovr.so`.

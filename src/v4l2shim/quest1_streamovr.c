@@ -10,6 +10,13 @@
 // FnTable:IVROverlay_026 so CreateDashboardOverlay creates a normal world overlay (CreateOverlay),
 // resolves KeyInUse (17) automatically, and publishes the active overlay key to
 // /tmp/q1-stream-overlay-key for q1-panel and q1-cinema.
+//
+// It also makes the Touch controllers the game's gamepad (2026-12-14). SDL's OpenVR driver already attaches a virtual
+// gamepad fed by SteamVR actions, and streaming_client sends it to the PC; but Valve's action manifest
+// (resource/streaming_client/sdloverlay_actions.json) has bindings for the Index and Frame controllers only, so with
+// Touch it never moved. FnTable:IVRInput_010 gets our manifest instead (streampad/), and the buttons Touch does not
+// have come from holding Menu (quest1_streampad.h). SteamVR gives the actions only while no overlay takes the laser:
+// q1-panel turns the stream's laser off in gamepad mode, and the pad rests by itself while the panel is open.
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <pthread.h>
@@ -17,7 +24,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
+
+#include "quest1_streampad.h"
 
 #define EXPORT __attribute__((visibility("default")))
 
@@ -178,6 +188,134 @@ static int hook_create_dashboard_overlay(const char *key, const char *friendly,
 	return OVR_ERR_NONE;
 }
 
+// --- The gamepad: FnTable:IVRInput_010 ---------------------------------------------------------------
+#define PAD_MANIFEST "/usr/local/share/quest1-streampad/actions.json"
+// q1-panel's long press of the same button opens the panel: not after the button was held for the D-pad
+#define PAD_CHORD_FILE "/tmp/q1-pad-chord"
+#define INPUT_TABLE_SLOTS 64
+enum { IN_SET_MANIFEST = 0, IN_GET_ACTION = 2, IN_UPDATE = 4, IN_DIGITAL = 5, IN_ANALOG = 6 };
+
+// InputDigitalActionData_t and InputAnalogActionData_t
+struct digital_data {
+	uint8_t active;
+	uint64_t origin;
+	uint8_t state, changed;
+	float update_time;
+};
+struct analog_data {
+	uint8_t active;
+	uint64_t origin;
+	float x, y, z, dx, dy, dz, update_time;
+};
+static void *input_table[INPUT_TABLE_SLOTS];
+static int input_ready, pad_ours;
+static int (*real_set_manifest)(const char *);
+static int (*real_get_action)(const char *, uint64_t *);
+static int (*real_update)(void *, uint32_t, uint32_t);
+static int (*real_digital)(uint64_t, struct digital_data *, uint32_t, uint64_t);
+static int (*real_analog)(uint64_t, struct analog_data *, uint32_t, uint64_t);
+static const char *const pad_names[PAD_BUTTONS] = {
+	[PAD_A] = "a",	     [PAD_B] = "b",	      [PAD_START] = "start",	 [PAD_BACK] = "back",
+	[PAD_GUIDE] = "guide", [PAD_UP] = "dpad_up", [PAD_DOWN] = "dpad_down", [PAD_LEFT] = "dpad_left",
+	[PAD_RIGHT] = "dpad_right",
+};
+static uint64_t pad_handle[PAD_BUTTONS], pad_stick;
+static struct pad_state pad;
+
+static int hook_set_manifest(const char *path)
+{
+	if (access(PAD_MANIFEST, R_OK) == 0) {
+		int err = real_set_manifest(PAD_MANIFEST);
+		fprintf(stderr, "quest1_streamovr: gamepad of the Touch controllers (error %d)\n", err);
+		if (err == 0) {
+			pad_ours = 1;
+			return 0;
+		}
+	}
+	return real_set_manifest(path);
+}
+
+static int hook_get_action(const char *name, uint64_t *out)
+{
+	static const char in[] = "/actions/virtualgamepad/in/";
+	int err = real_get_action(name, out);
+	if (err == 0 && name && out && strncmp(name, in, sizeof(in) - 1) == 0) {
+		name += sizeof(in) - 1;
+		for (int i = 0; i < PAD_BUTTONS; i++)
+			if (strcmp(name, pad_names[i]) == 0)
+				pad_handle[i] = *out;
+		if (strcmp(name, "stick_right") == 0)
+			pad_stick = *out;
+	}
+	return err;
+}
+
+static int pad_digital(int button)
+{
+	struct digital_data d = {0};
+	return real_digital(pad_handle[button], &d, sizeof(d), 0) == 0 && d.active && d.state;
+}
+
+static int hook_update(void *sets, uint32_t size, uint32_t count)
+{
+	int err = real_update(sets, size, count);
+	if (err || !pad_ours)
+		return err;
+	struct analog_data s = {0};
+	if (real_analog(pad_stick, &s, sizeof(s), 0) || !s.active)
+		s.x = s.y = 0;
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	const int was = pad.chord;
+	pad_update(&pad, pad_digital(PAD_START), pad_digital(PAD_A), pad_digital(PAD_B), s.x, s.y,
+		   ts.tv_sec * 1000LL + ts.tv_nsec / 1000000);
+	if (pad.chord && !was) {
+		FILE *f = fopen(PAD_CHORD_FILE, "w");
+		if (f)
+			fclose(f);
+	}
+	return 0;
+}
+
+static int hook_digital(uint64_t action, struct digital_data *d, uint32_t size, uint64_t device)
+{
+	int err = real_digital(action, d, size, device);
+	if (pad_ours && err == 0 && d && size >= sizeof(*d))
+		for (int i = 0; i < PAD_BUTTONS; i++)
+			if (action == pad_handle[i])
+				d->state = pad.out[i];
+	return err;
+}
+
+static int hook_analog(uint64_t action, struct analog_data *d, uint32_t size, uint64_t device)
+{
+	int err = real_analog(action, d, size, device);
+	if (pad_ours && err == 0 && d && size >= sizeof(*d) && action == pad_stick && pad.stick_off)
+		d->x = d->y = 0;
+	return err;
+}
+
+static void *patch_input(void *iface)
+{
+	pthread_mutex_lock(&init_lock);
+	if (!input_ready) {
+		memcpy(input_table, iface, sizeof(input_table));
+		real_set_manifest = (int (*)(const char *))input_table[IN_SET_MANIFEST];
+		real_get_action = (int (*)(const char *, uint64_t *))input_table[IN_GET_ACTION];
+		real_update = (int (*)(void *, uint32_t, uint32_t))input_table[IN_UPDATE];
+		real_digital = (int (*)(uint64_t, struct digital_data *, uint32_t, uint64_t))input_table[IN_DIGITAL];
+		real_analog = (int (*)(uint64_t, struct analog_data *, uint32_t, uint64_t))input_table[IN_ANALOG];
+		input_table[IN_SET_MANIFEST] = (void *)hook_set_manifest;
+		input_table[IN_GET_ACTION] = (void *)hook_get_action;
+		input_table[IN_UPDATE] = (void *)hook_update;
+		input_table[IN_DIGITAL] = (void *)hook_digital;
+		input_table[IN_ANALOG] = (void *)hook_analog;
+		input_ready = 1;
+	}
+	pthread_mutex_unlock(&init_lock);
+	return input_table;
+}
+
 EXPORT uint32_t VR_InitInternal(int *peError, int eType)
 {
 	typedef uint32_t (*fn_t)(int *, int);
@@ -269,5 +407,7 @@ EXPORT void *VR_GetGenericInterface(const char *pchInterfaceVersion, int *peErro
 		pthread_mutex_unlock(&init_lock);
 		return patched_table;
 	}
+	if (iface && pchInterfaceVersion && strcmp(pchInterfaceVersion, "FnTable:IVRInput_010") == 0)
+		return patch_input(iface);
 	return iface;
 }

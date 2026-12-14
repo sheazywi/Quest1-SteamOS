@@ -60,7 +60,10 @@ Changes made and checked on the table, waiting for someone to wear the headset:
 - A long run drifts: 16.6 px rms off the world after hours (2.5-3 fresh), 64-71 -> 55 fps over 90 minutes: follow
   it over a long run (`mjit.py`, vrcompositor's fps, fds and memory).
 - Picture quality, the user's calls: a larger sharp centre (`steamvr/preferredFoveatedAngle`), the PC's sharpening.
-- Steam Link 2D: a gamepad connected to the headset itself, untested.
+- Steam Link 2D: a gamepad connected to the headset itself, untested. The Touch controllers as the gamepad, and "Play in
+  VR" (docs/theater-cinema.md section 4): to check with a real PC game, rumble too.
+- Remote Play's picture ran at 21 fps with ~130 ms (the PC's log, 2026-12-14), with three streams open at once by the
+  Disconnect bug fixed since: measure one stream alone.
 - Hardware video decoding system-wide: GStreamer's v4l2 decoders (CAPTURE set up after SOURCE_CHANGE). Chromium
   (Flatpak) decodes H.264 on venus since 2026-12-05 (docs/desktop.md, "Chromium: the GPU and hardware video"); left
   there: VP9 in the VA driver (hidden frames) for YouTube's 4K, and other VA-API clients untried.

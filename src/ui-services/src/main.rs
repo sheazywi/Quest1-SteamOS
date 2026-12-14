@@ -184,7 +184,15 @@ fn main() -> Result<()> {
         Some("menu") => menu::run(),
         Some("catalog") => stream::catalog(),
         Some("friends" | "downloads") => stream::page(&std::env::args().nth(1).unwrap()),
-        Some("stream") => stream::start(std::env::args().nth(2).ok_or("missing game")?.parse()?),
+        // stream <game> [vr]: on failure the exit code is 100 + Steam's reason
+        Some("stream") => {
+            let id = std::env::args().nth(2).ok_or("missing game")?.parse()?;
+            if let Err(code) = stream::start(id, std::env::args().nth(3).as_deref() == Some("vr")) {
+                eprintln!("the game did not start on the PC (reason {code})");
+                std::process::exit(100 + i32::from(code));
+            }
+            Ok(())
+        }
         Some("desktop") => stream::desktop(),
         Some("stop-stream") => stream::stop(),
         Some("vr-stream") => stream::vr_start(),

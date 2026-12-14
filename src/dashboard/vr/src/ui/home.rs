@@ -1,6 +1,7 @@
 //! The first page: the recent games, then what is new, the friends, and the store's picks.
 use super::*;
-use crate::{art::Art, device::Action, library::Game};
+use crate::{art::Art, library::Game};
+use games::ways;
 use kit::{Look, is_playing, presence};
 
 const CARDS: i32 = 66; // the games' row
@@ -109,16 +110,10 @@ impl Panel {
             };
             p.label(Rect(LEFT + 18, 277, 540, 20), 14, SUB, &format!("{}  ·  {time}", place(&g)));
             let mut right = RIGHT;
-            if g.pc {
-                right -= 156;
-                let r = Rect(right, 254, 156, 40);
-                self.button(p, r, Look::Play, Some(Icon::Play), "Play on PC", Run(Action::Stream(g.id)));
+            for (look, icon, text, action) in ways(&g) {
+                right -= 172;
+                self.button(p, Rect(right, 254, 172, 40), look, Some(icon), text, Run(action));
                 right -= 10;
-            }
-            if g.installed {
-                let look = if g.pc { Look::Plain } else { Look::Play };
-                let r = Rect(right - 156, 254, 156, 40);
-                self.button(p, r, look, Some(Icon::Headset), "Play here", Run(Action::Start(g.id)));
             }
         } else {
             let text = if self.status.is_empty() {

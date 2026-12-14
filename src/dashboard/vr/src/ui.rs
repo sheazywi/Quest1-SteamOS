@@ -115,6 +115,7 @@ pub enum Command {
     ResetPanel,
     PickApp(bool),
     Cinema(bool),
+    Pad(bool),
     ShowShot(usize),
 }
 #[derive(Default)]
@@ -161,6 +162,8 @@ pub struct Panel {
     pub theater_curve: f32,
     pub active_screen: usize,
     pub cinema_off: bool,
+    /// The controllers point at the stream's screen instead of being the game's gamepad.
+    pub mouse: bool,
     pub picking: bool,
     /// Steam's own dashboard can be opened.
     pub steam: bool,
@@ -565,5 +568,24 @@ mod tests {
                 assert!(inside && (r.bottom() <= SURFACE || r.1 >= DOCK_Y), "{view:?} {cmd:?} {r:?}");
             }
         }
+    }
+    #[test]
+    fn a_pc_game_is_played_both_ways() {
+        let game = |vr, vr_only| crate::library::Game { id: 5, pc: true, vr, vr_only, ..Default::default() };
+        let actions = |g: &crate::library::Game| games::ways(g).into_iter().map(|w| w.3).collect::<Vec<_>>();
+        assert_eq!(actions(&game(false, false)), [Action::Stream(5)]);
+        assert_eq!(actions(&game(true, false)), [Action::StreamVr(5), Action::Stream(5)]);
+        assert_eq!(actions(&game(true, true)), [Action::StreamVr(5)]);
+        let mut ui = Panel { catalog: vec![game(true, true)], ..Default::default() };
+        // the desktop is pointed at, a game has a gamepad
+        activate(&mut ui, Run(Action::Desktop));
+        assert!(ui.mouse);
+        let play = ui.play(5);
+        assert_eq!(activate(&mut ui, play), Some(Action::StreamVr(5)));
+        assert!(!ui.mouse);
+        // in SteamVR a VR game starts, a flat one does not
+        ui.vr_stream_active = true;
+        assert_eq!(activate(&mut ui, Run(Action::StreamVr(5))), Some(Action::StreamVr(5)));
+        assert_eq!(activate(&mut ui, Run(Action::Stream(5))), None);
     }
 }

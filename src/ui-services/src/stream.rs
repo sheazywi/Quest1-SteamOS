@@ -29,7 +29,7 @@ return appStore.allApps.filter(a => a.app_type === 1 && a.appid > 0 && a.display
     .sort((a,b) => b.rt_last_time_played - a.rt_last_time_played)
     .slice(0,4096).map(a => [a.appid, a.display_name.slice(0,128), a.rt_last_time_played || 0,
     a.minutes_playtime_forever || 0, a.minutes_playtime_last_two_weeks || 0,
-    !!pick(a), !!(a.vr_supported || a.vr_only)]);
+    !!pick(a), !!(a.vr_supported || a.vr_only), !!a.vr_only]);
 "#;
 
 fn call(body: &str) -> Result<Value> {
@@ -76,7 +76,44 @@ pub fn catalog() -> Result<()> {
     page("catalog")
 }
 
-fn request(id: u32) -> String {
+/// What Steam asks while a game starts on the PC (2026-12-14). It asks through callbacks whose dialogs are drawn in
+/// Steam's own window, which nobody sees here: a game with a choice to make (Subnautica: flat or VR) waited there for
+/// ever. The way to play is chosen by our button, so the questions about it are answered here. A licence to accept
+/// and two versions of a save are the user's to settle: the start ends with Steam's code for it, and the panel says so.
+const ANSWERS: &str = r#"
+const S = SteamClient.Streaming;
+const q = window.__q1launch ??= {};
+const mine = id => q.state === 0 && Date.now() < q.until && (!id || id === q.id);
+if (!q.ready) {
+    q.ready = true;
+    S.RegisterForStreamingPrelaunchCheck(id => {
+        // Steam answers this one by itself when it has nothing to show
+        if (mine(id)) setTimeout(() => { if (mine(id) && !q.started) S.StreamingContinueStreamGame(); }, 1000);
+    });
+    S.RegisterForStreamingShowLaunchOptions((id, list) => {
+        if (mine(id)) S.StreamingSetLaunchOption(choose(list ?? [], q.vr) ?? q.option);
+    });
+    const end = code => id => { if (mine(id)) { q.state = code; S.CancelStreamGame(); } };
+    S.RegisterForStreamingShowEula(end(5));
+    S.RegisterForStreamingShowCloudConflict(end(31));
+    S.RegisterForStreamingStillDownloading(end(10));
+    S.RegisterForStreamingLaunchComplete(code => { if (mine()) q.state = code; });
+    S.RegisterForStreamingClientStarted(() => { if (mine()) { q.started = true; q.state = 1; } });
+}
+"#;
+/// The index of the launch option to play with: k_ELaunchOptionType 5 OpenVR, 16 OpenXR, 13 OculusVR, 1 default,
+/// 0 none. Undefined when the game cannot be played that way.
+const CHOOSE: &str = r#"
+const choose = (list, vr) => {
+    const is = o => !!o.bIsVRLaunchOption || [5, 13, 15, 16].includes(o.eType);
+    const rank = vr ? [5, 16, 13, 15] : [1, 0];
+    const fit = list.filter(o => is(o) === vr && o.eType !== 14);
+    const at = o => { const i = rank.indexOf(o.eType); return i < 0 ? rank.length : i; };
+    return fit.sort((a, b) => at(a) - at(b) || a.nIndex - b.nIndex)[0]?.nIndex;
+};
+"#;
+
+fn request(id: u32, vr: bool) -> String {
     format!(
         r#"
     const a=appStore.GetAppOverviewByAppID({id});
@@ -84,17 +121,49 @@ fn request(id: u32) -> String {
     const pc=pick(a);
     if (!pc) return false;
     if (pc.streaming_to_local_client) return true;
-    const r = await SteamClient.Apps.StreamGame({id},pc.clientid,-1);
+    {CHOOSE}{ANSWERS}
+    const list = await SteamClient.Apps.GetLaunchOptionsForApp({id}) ?? [];
+    const option = choose(list, {vr});
+    if ({vr} && option === undefined && list.length) return false;
+    Object.assign(q, {{id:{id}, vr:{vr}, option: option ?? -1, state: 0, started: false, until: Date.now() + 60000}});
+    const r = await SteamClient.Apps.StreamGame({id},pc.clientid,q.option);
     return r !== false;
     "#
     )
 }
 
-pub fn start(id: u32) -> Result<()> {
-    if id == 0 || call(&request(id))? != true {
-        return Err("PC game unavailable".into());
+/// Starts a game of the PC and waits until its picture is on the way. Flat games come through Steam Remote Play
+/// (streaming_client, the Theater screen); with `vr`, Steam starts SteamVR on the PC, its link (vrlink) and the game.
+/// On failure, Err holds Steam's k_ERemoteClientLaunch code when there is one.
+pub fn start(id: u32, vr: bool) -> std::result::Result<(), u8> {
+    let joined = pid_by_comm(VRLINK).is_some();
+    if id == 0 || !call(&request(id, vr)).is_ok_and(|v| v == true) {
+        return Err(0);
     }
-    Ok(())
+    let want = if vr { VRLINK } else { STREAM };
+    // in a session already, the game joins it: Steam's own word tells when
+    let joins = vr && joined;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(if vr { 50 } else { 30 });
+    while std::time::Instant::now() < deadline {
+        // Remote Play beside a Steam Link VR session breaks it: the session wins
+        if joined && pid_by_comm(STREAM).is_some() {
+            stop_by_comm(&[STREAM], 3);
+            return Err(23);
+        }
+        if !joins && pid_by_comm(want).is_some() {
+            return Ok(());
+        }
+        let state = call("return window.__q1launch?.state ?? 0;").ok().and_then(|v| v.as_u64()).unwrap_or(0);
+        if state > 1 {
+            return Err(state.min(99) as u8);
+        }
+        if state == 1 && joins {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(400));
+    }
+    let _ = call("window.__q1launch.state = 6; SteamClient.Streaming.CancelStreamGame(); return true;");
+    Err(6)
 }
 
 pub fn desktop() -> Result<()> {
@@ -246,7 +315,8 @@ fn names_as_the_kernel_keeps_them() {
 }
 #[test]
 fn selection() {
-    assert!(request(42).contains("StreamGame(42,pc.clientid,-1)"));
+    assert!(request(42, true).contains("StreamGame(42,pc.clientid,q.option)"));
+    assert!(request(42, true).contains("choose(list, true)"));
     assert!(!LIST.contains("StreamGame"));
-    assert!(start(0).is_err());
+    assert_eq!(start(0, false), Err(0));
 }

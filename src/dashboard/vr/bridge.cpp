@@ -64,6 +64,9 @@ static bool streamWasActive;
 static bool theaterPlaced;
 static bool cinemaEnabled = true;
 static bool cinemaPoseApplied;
+// The Touch controllers are the streamed game's gamepad (src/v4l2shim/quest1_streamovr.c) rather than a laser on its
+// screen. SteamVR gives an app the controllers only while no overlay takes the laser, so the two exclude each other.
+static bool theaterPad = true;
 static pid_t cinemaPid;
 static bool vrSessionWasActive;
 static float theaterWidth = 3.0f;
@@ -174,8 +177,8 @@ static void apply_theater(IVROverlay *ov, bool reposition)
     }
     streamOv = h;
     ov->SetOverlayAlpha(streamOv, 1.0f);
-    ov->SetOverlayInputMethod(streamOv, VROverlayInputMethod_Mouse);
-    ov->SetOverlayFlag(streamOv, VROverlayFlags_MakeOverlaysInteractiveIfVisible, true);
+    ov->SetOverlayInputMethod(streamOv, theaterPad ? VROverlayInputMethod_None : VROverlayInputMethod_Mouse);
+    ov->SetOverlayFlag(streamOv, VROverlayFlags_MakeOverlaysInteractiveIfVisible, !theaterPad);
     ov->SetOverlayFlag(streamOv, VROverlayFlags_VisibleInDashboard, true);
 
     bool inCinema = false;
@@ -320,8 +323,11 @@ static void poll_trigger(bool dashboardOpen)
         }
         if (down && !triggerDown) triggerSince = now;
         if (!down && triggerDown &&
-            now - triggerSince > std::chrono::milliseconds(700))
-            toggle_quick(dashboardOpen);
+            now - triggerSince > std::chrono::milliseconds(700)) {
+            // held for the gamepad's D-pad, Back or Guide: not for the panel
+            bool pad = unlink("/tmp/q1-pad-chord") == 0 && streamWasActive && theaterPad;
+            if (!pad) toggle_quick(dashboardOpen);
+        }
         triggerDown = down;
     }
     // Right Oculus button single tap toggles the standalone overlay while preserving
@@ -913,6 +919,12 @@ extern "C" void theater_cinema(bool enable)
         }
         apply_theater(VROverlay(), true);
     }
+}
+
+extern "C" void theater_pad(bool on)
+{
+    theaterPad = on;
+    if (streamWasActive) apply_theater(VROverlay(), false);
 }
 
 extern "C" void theater_config(float width, float dist, float curv)

@@ -1,0 +1,182 @@
+{
+	"default_bindings": [
+		{
+			"controller_type": "oculus_touch",
+			"binding_url": "touch.json"
+		}
+	],
+	"action_sets": [
+		{
+			"name": "/actions/virtualgamepad",
+			"usage": "single"
+		}
+	],
+	"actions": [
+		{
+			"name": "/actions/virtualgamepad/in/stick_left",
+			"type": "vector2",
+			"requirement": "optional"
+		},
+		{
+			"name": "/actions/virtualgamepad/in/stick_right",
+			"type": "vector2",
+			"requirement": "optional"
+		},
+		{
+			"name": "/actions/virtualgamepad/in/trigger_left",
+			"type": "vector1",
+			"requirement": "optional"
+		},
+		{
+			"name": "/actions/virtualgamepad/in/trigger_right",
+			"type": "vector1",
+			"requirement": "optional"
+		},
+		{
+			"name": "/actions/virtualgamepad/in/a",
+			"type": "boolean",
+			"requirement": "optional"
+		},
+		{
+			"name": "/actions/virtualgamepad/in/b",
+			"type": "boolean",
+			"requirement": "optional"
+		},
+		{
+			"name": "/actions/virtualgamepad/in/x",
+			"type": "boolean",
+			"requirement": "optional"
+		},
+		{
+			"name": "/actions/virtualgamepad/in/y",
+			"type": "boolean",
+			"requirement": "optional"
+		},
+		{
+			"name": "/actions/virtualgamepad/in/back",
+			"type": "boolean",
+			"requirement": "optional"
+		},
+		{
+			"name": "/actions/virtualgamepad/in/guide",
+			"type": "boolean",
+			"requirement": "optional"
+		},
+		{
+			"name": "/actions/virtualgamepad/in/start",
+			"type": "boolean",
+			"requirement": "optional"
+		},
+		{
+			"name": "/actions/virtualgamepad/in/stick_click_left",
+			"type": "boolean",
+			"requirement": "optional"
+		},
+		{
+			"name": "/actions/virtualgamepad/in/stick_click_right",
+			"type": "boolean",
+			"requirement": "optional"
+		},
+		{
+			"name": "/actions/virtualgamepad/in/shoulder_left",
+			"type": "boolean",
+			"requirement": "optional"
+		},
+		{
+			"name": "/actions/virtualgamepad/in/shoulder_right",
+			"type": "boolean",
+			"requirement": "optional"
+		},
+		{
+			"name": "/actions/virtualgamepad/in/dpad_up",
+			"type": "boolean",
+			"requirement": "optional"
+		},
+		{
+			"name": "/actions/virtualgamepad/in/dpad_down",
+			"type": "boolean",
+			"requirement": "optional"
+		},
+		{
+			"name": "/actions/virtualgamepad/in/dpad_left",
+			"type": "boolean",
+			"requirement": "optional"
+		},
+		{
+			"name": "/actions/virtualgamepad/in/dpad_right",
+			"type": "boolean",
+			"requirement": "optional"
+		},
+		{
+			"name": "/actions/virtualgamepad/in/misc_1",
+			"type": "boolean",
+			"requirement": "optional"
+		},
+		{
+			"name": "/actions/virtualgamepad/in/paddle_1",
+			"type": "boolean",
+			"requirement": "optional"
+		},
+		{
+			"name": "/actions/virtualgamepad/in/paddle_2",
+			"type": "boolean",
+			"requirement": "optional"
+		},
+		{
+			"name": "/actions/virtualgamepad/in/paddle_3",
+			"type": "boolean",
+			"requirement": "optional"
+		},
+		{
+			"name": "/actions/virtualgamepad/in/paddle_4",
+			"type": "boolean",
+			"requirement": "optional"
+		},
+		{
+			"name": "/actions/virtualgamepad/in/touchpad_click",
+			"type": "boolean",
+			"requirement": "optional"
+		},
+		{
+			"name": "/actions/virtualgamepad/in/misc_2",
+			"type": "boolean",
+			"requirement": "optional"
+		},
+		{
+			"name": "/actions/virtualgamepad/in/misc_3",
+			"type": "boolean",
+			"requirement": "optional"
+		},
+		{
+			"name": "/actions/virtualgamepad/in/misc_4",
+			"type": "boolean",
+			"requirement": "optional"
+		},
+		{
+			"name": "/actions/virtualgamepad/in/misc_5",
+			"type": "boolean",
+			"requirement": "optional"
+		},
+		{
+			"name": "/actions/virtualgamepad/in/misc_6",
+			"type": "boolean",
+			"requirement": "optional"
+		},
+		{
+			"name": "/actions/virtualgamepad/out/haptic_left",
+			"type": "vibration",
+			"requirement": "optional"
+		},
+		{
+			"name": "/actions/virtualgamepad/out/haptic_right",
+			"type": "vibration",
+			"requirement": "optional"
+		}
+	],
+	"localization": [
+		{
+			"language_tag": "en_US",
+			"/actions/virtualgamepad": "Gamepad of the streamed PC game"
+		}
+	]
+}

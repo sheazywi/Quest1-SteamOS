@@ -148,6 +148,11 @@ if [ -n "$V4L2SRC" ]; then
 		"$V4L2SRC/quest1_streamdrm.c"
 	gcc -std=gnu11 -O2 -Wall -fPIC -shared -fvisibility=hidden -o /usr/local/lib/libquest1_vlcfix.so \
 		"$V4L2SRC/quest1_vlcfix.c" -ldl
+	gcc -std=gnu11 -O2 -Wall -fPIC -shared -fvisibility=hidden -o /usr/local/lib/libquest1_streamovr.so \
+		"$V4L2SRC/quest1_streamovr.c" -ldl -lpthread
+	# the stream client's gamepad: SteamVR actions with bindings for the Touch controllers
+	mkdir -p /usr/local/share/quest1-streampad
+	cp "$V4L2SRC"/streampad/*.json /usr/local/share/quest1-streampad/
 fi
 # Steam's stream client (Steam Link) draws with ANGLE, on the GPU: these are its libEGL.so.1 and libGL.so.1, in a
 # directory only that process has in its library path (src/v4l2shim/quest1_streamclient.c). Its libdrm.so.2 there
@@ -159,6 +164,11 @@ if [ -f /usr/local/lib/libquest1_angle_egl.so ]; then
 	ln -sfn ../libquest1_angle_egl.so /usr/local/lib/quest1-streamclient/libGL.so.1
 	[ -f /usr/local/lib/libquest1_streamdrm.so ] &&
 		ln -sfn ../libquest1_streamdrm.so /usr/local/lib/quest1-streamclient/libdrm.so.2
+	# Theater and its gamepad (src/v4l2shim/quest1_streamovr.c)
+	[ -f /usr/local/lib/libquest1_streamovr.so ] &&
+		for l in libopenvr_api.so openvr_api.so; do
+			ln -sfn ../libquest1_streamovr.so /usr/local/lib/quest1-streamclient/$l
+		done
 fi
 # Hardware video decoding for a program that uses FFmpeg's V4L2 decoders (h264_v4l2m2m, hevc_v4l2m2m): the same
 # library turns their calls into what the venus decoder takes (src/v4l2shim/quest1_vdec.c). For example

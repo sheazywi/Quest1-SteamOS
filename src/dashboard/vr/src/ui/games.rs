@@ -8,9 +8,31 @@ const COLS: i32 = 6;
 const COVER: Rect = Rect(0, 0, 143, 214); // Steam's 2:3 portrait
 const GAP: i32 = 12;
 
+/// How a game can be played, the best way first.
+pub(super) fn ways(g: &Game) -> Vec<(Look, Icon, &'static str, Action)> {
+    let mut list = vec![];
+    if g.pc && g.vr {
+        list.push((Icon::Headset, "Play in VR", Action::StreamVr(g.id)));
+    }
+    if g.pc && !g.vr_only {
+        list.push((Icon::Screen, "Play in Theater", Action::Stream(g.id)));
+    }
+    if g.installed {
+        list.push((Icon::Play, "Play here", Action::Start(g.id)));
+    }
+    list.into_iter()
+        .enumerate()
+        .map(|(i, (icon, text, action))| (if i == 0 { Look::Play } else { Look::Plain }, icon, text, action))
+        .collect()
+}
 impl Panel {
+    /// What one press on a PC game's tile does: Theater, or VR for a game with nothing to show on a screen.
+    pub(super) fn play(&self, id: u32) -> Command {
+        let vr = self.catalog.iter().any(|g| g.id == id && g.vr_only);
+        Run(if vr { Action::StreamVr(id) } else { Action::Stream(id) })
+    }
     /// Covers side by side; pointing at one shows its name over its foot.
-    pub(super) fn grid(&mut self, p: &Pen, area: Rect, games: &[usize], open: fn(u32) -> Command) {
+    pub(super) fn grid(&mut self, p: &Pen, area: Rect, games: &[usize], open: impl Fn(u32) -> Command) {
         let rows = games.len().div_ceil(COLS as usize);
         self.list(p, area, COVER.3 + GAP, rows, |this, row, y| {
             for (col, &at) in games.iter().skip(row * COLS as usize).take(COLS as usize).enumerate() {
@@ -148,12 +170,8 @@ impl Panel {
             this.button(p, Rect(x, 420, 216, 56), look, Some(icon), text, cmd);
             x += 228;
         };
-        if g.pc {
-            add(self, Look::Play, Icon::Play, "Play on PC", Run(Action::Stream(id)));
-        }
-        if g.installed {
-            let look = if g.pc { Look::Plain } else { Look::Play };
-            add(self, look, Icon::Headset, "Play here", Run(Action::Start(id)));
+        for (look, icon, text, action) in ways(&g) {
+            add(self, look, icon, text, Run(action));
         }
         if !g.pc && !g.installed {
             add(self, Look::Plain, Icon::Screen, "My PC", Go(View::Link));
@@ -162,7 +180,11 @@ impl Panel {
             add(self, Look::Plain, Icon::News, "Latest news", Go(View::Article(gid)));
         }
         let note = match (g.pc, g.installed) {
-            (true, _) => "Play on PC runs the game there and shows it here.",
+            (true, _) if g.vr && !g.vr_only => {
+                "VR: you are in the game, through SteamVR on your PC. Theater: a big screen, your controllers are a gamepad."
+            }
+            (true, _) if g.vr => "Your PC runs the game in SteamVR, and you are in it here.",
+            (true, _) => "Your PC runs the game. It plays on a big screen here, and your controllers are a gamepad.",
             (_, true) => "This game runs on the headset itself.",
             _ => "Install it on your PC to play it here through Steam Link.",
         };

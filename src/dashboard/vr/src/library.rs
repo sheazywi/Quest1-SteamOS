@@ -14,6 +14,8 @@ pub struct Game {
     pub installed: bool,
     pub pc: bool,
     pub vr: bool,
+    /// cannot be played on a flat screen
+    pub vr_only: bool,
 }
 fn history(text: &str) -> HashMap<u32, Game> {
     let mut out = HashMap::new();
@@ -174,11 +176,11 @@ fn remote() -> Option<HashMap<u32, Game>> {
     if !data.status.success() {
         return None;
     }
-    type Row = (u32, String, u64, u64, u64, bool, bool);
+    type Row = (u32, String, u64, u64, u64, bool, bool, bool);
     let rows: Vec<Row> = serde_json::from_slice(&data.stdout).ok()?;
     Some(
         rows.into_iter()
-            .map(|(id, title, last, minutes, recent, pc, vr)| {
+            .map(|(id, title, last, minutes, recent, pc, vr, vr_only)| {
                 (
                     id,
                     Game {
@@ -189,6 +191,7 @@ fn remote() -> Option<HashMap<u32, Game>> {
                         recent,
                         pc,
                         vr,
+                        vr_only,
                         installed: false,
                     },
                 )

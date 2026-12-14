@@ -35,6 +35,7 @@ unsafe extern "C" {
     fn theater_recenter();
     fn quick_reset();
     fn theater_cinema(enable: bool);
+    fn theater_pad(on: bool);
     fn theater_config(width: f32, dist: f32, curv: f32);
     fn theater_focus();
     fn time(t: *mut i64) -> i64;
@@ -119,6 +120,20 @@ fn dock(ui: &mut Panel) -> bool {
 /// Actions that need no answer and can be repeated quickly.
 fn quiet(action: Action) -> bool {
     matches!(action, Action::Volume(_) | Action::Mute)
+}
+/// Why a game did not start on the PC: Steam's k_ERemoteClientLaunch codes.
+fn refusal(code: u8) -> &'static str {
+    match code {
+        3 | 13 => "Your PC asks something on its own screen first",
+        5 => "Accept the game's licence on your PC, then try again",
+        9 => "Another game is running on your PC: close it first",
+        10 => "Your PC is still downloading this game",
+        14 | 29 => "Your PC refused: allow Remote Play for this headset",
+        18 => "Your PC is locked: unlock it first",
+        22 | 23 | 30 => "Your PC is busy with another stream",
+        31 => "The cloud save and the PC's differ: choose one on your PC",
+        _ => "Your PC does not answer. Is Steam running on it?",
+    }
 }
 fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
     let confirm = ui.confirm.take();
@@ -205,6 +220,7 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
             } else {
                 ui.active_stream_name = "PC Desktop".into();
                 ui.status = "Connecting to your PC…";
+                ui.mouse = true;
                 return Some(Action::Desktop);
             }
         }
@@ -223,6 +239,10 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
         Command::Cinema(on) => {
             ui.cinema_off = !on;
             ui.status = if on { "The screen is in the cinema" } else { "The screen is in your room" };
+        }
+        Command::Pad(on) => {
+            ui.mouse = !on;
+            ui.status = if on { "Your controllers are the gamepad" } else { "Your controllers point at the screen" };
         }
         Command::TheaterFocus => {
             ui.menu = false;
@@ -281,6 +301,7 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
             | Action::Shutdown
             | Action::Start(_)
             | Action::Stream(_)
+            | Action::StreamVr(_)
             | Action::Desktop
             | Action::StopStream
             | Action::VrStream
@@ -293,15 +314,18 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
             // A Steam Link VR session owns the VR scene on the PC: starting a flat Remote Play stream beside it
             // breaks it (a second streaming_client over vrlink), so those tiles only explain themselves here.
             if ui.vr_stream_active && matches!(a, Action::Stream(_) | Action::Desktop) {
-                ui.status = "Steam Link VR is running: disconnect it first";
+                ui.status = "You are in SteamVR: tap STEAM for your PC's screen, or disconnect first";
                 return None;
             }
             match a {
+                // a desktop is for pointing, a game for a gamepad; My PC changes it at any time
                 Action::Desktop => {
+                    ui.mouse = true;
                     ui.active_stream_name = "PC Desktop".into();
                     ui.status = "Connecting to your PC…";
                 }
-                Action::Stream(id) => {
+                Action::Stream(id) | Action::StreamVr(id) => {
+                    ui.mouse = false;
                     let name = ui
                         .catalog
                         .iter()
@@ -314,7 +338,11 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
                     ui.remote_recent.truncate(6);
                     ui.picking = false;
                     pins_save(&ui.remote_recent);
-                    ui.status = "Starting it on your PC…";
+                    ui.status = if matches!(a, Action::StreamVr(_)) && !ui.vr_stream_active {
+                        "Starting SteamVR and the game on your PC…"
+                    } else {
+                        "Starting it on your PC…"
+                    };
                 }
                 Action::StopStream => {
                     ui.active_stream_name.clear();
@@ -371,7 +399,7 @@ fn run() -> Result<()> {
     let mut stats = last;
     let mut dock_time = last;
     let mut games = last;
-    let mut worker: Option<thread::JoinHandle<(bool, bool)>> = None;
+    let mut worker: Option<thread::JoinHandle<(std::result::Result<(), u8>, bool)>> = None;
     let mut streaming = false;
     let mut dirty = false;
     let mut store_time = None;
@@ -450,11 +478,11 @@ fn run() -> Result<()> {
             }
         }
         if worker.as_ref().is_some_and(|w| w.is_finished()) {
-            let (ok, refresh_page) = worker.take().unwrap().join().unwrap_or((false, false));
-            ui.status = match (streaming, ok) {
-                (true, true) => "Your PC's screen is opening…",
-                (true, false) => "Your PC does not answer. Is Steam running on it?",
-                (false, true) => "",
+            let (done, refresh_page) = worker.take().unwrap().join().unwrap_or((Err(0), false));
+            ui.status = match (streaming, done) {
+                (true, Ok(())) => "Your PC's picture is on its way…",
+                (true, Err(code)) => refusal(code),
+                (false, Ok(())) => "",
                 _ => "That did not work",
             };
             if refresh_page {
@@ -572,7 +600,7 @@ fn run() -> Result<()> {
                                     View::Blue => device::toggle_bluetooth(&row.key, !row.active),
                                     _ => false,
                                 };
-                                (ok, true)
+                                (if ok { Ok(()) } else { Err(0) }, true)
                             })
                             .ok();
                         if worker.is_none() {
@@ -590,10 +618,11 @@ fn run() -> Result<()> {
                     }
                     !quiet(*a)
                 }) {
-                    streaming = matches!(action, Action::Stream(_) | Action::Desktop);
+                    streaming = matches!(action, Action::Stream(_) | Action::StreamVr(_) | Action::Desktop);
+                    unsafe { theater_pad(!ui.mouse) };
                     worker = thread::Builder::new()
                         .stack_size(512 * 1024)
-                        .spawn(move || (device::perform(action), false))
+                        .spawn(move || (device::attempt(action), false))
                         .ok();
                     if worker.is_none() {
                         ui.status = "That did not work"
@@ -603,6 +632,7 @@ fn run() -> Result<()> {
                     Command::TheaterRecenter => unsafe { theater_recenter() },
                     Command::ResetPanel => unsafe { quick_reset() },
                     Command::Cinema(_) => unsafe { theater_cinema(ui.cinema_on()) },
+                    Command::Pad(on) => unsafe { theater_pad(on) },
                     Command::TheaterFocus => unsafe { theater_focus() },
                     Command::TheaterSize(_)
                     | Command::TheaterDist(_)
