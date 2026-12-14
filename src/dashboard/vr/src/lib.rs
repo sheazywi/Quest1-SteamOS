@@ -44,6 +44,7 @@ unsafe extern "C" {
     fn theater_focus();
     fn pc_dashboard_toggle() -> bool;
     fn steam_here(on: bool);
+    fn stock_dashboard_mode(on: bool);
     fn panel_config(width: f32, dist: f32, height: f32, curve: f32, place: bool);
     fn tzset();
     fn time(t: *mut i64) -> i64;
@@ -586,6 +587,7 @@ fn apply(ui: &mut Panel, jobs: Option<&mpsc::Sender<Job>>) {
                         dock(ui);
                     }
                     Own::SteamHere => unsafe { steam_here(v > 0.5) },
+                    Own::Stock => unsafe { stock_dashboard_mode(v > 0.5) },
                 }
                 true
             }
@@ -615,6 +617,7 @@ fn run() -> Result<()> {
     unsafe {
         panel_config(w, d, h, c, false);
         steam_here(ui.steam_here);
+        stock_dashboard_mode(ui.stock);
         theater_cinema(ui.cinema_on());
         theater_config(ui.theater_w(), ui.theater_d(), ui.theater_c())
     };

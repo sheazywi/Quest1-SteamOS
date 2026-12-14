@@ -134,6 +134,8 @@ Changes made and checked on the table, waiting for someone to wear the headset:
 - Passthrough: q1-ptprovider takes 32-33 % of a core while the room view shows; depth artifacts at object edges
   (snap the mesh across a depth step); the top cameras' part mapped at 3 m; Meta's route to depth (the Venus
   encoder's motion vectors).
+- Steam's own dashboard (docs/desktop.md, 2026-12-14): judge it worn (laser, keyboard, reopening after the trim);
+  check what a Steam restart gives back after switching to this panel.
 - The camera test in SteamVR's settings: the dashboard panel lags while it runs.
 - Slim the install: drop what this headset never uses (other controllers' render models).
 

@@ -59,6 +59,8 @@ pub enum Own {
     Clock24,
     /// the STEAM button in a Steam Link VR session: the PC's dashboard, or this panel
     SteamHere,
+    /// Steam's own dashboard instead of this panel
+    Stock,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Unit {
@@ -250,6 +252,8 @@ pub static OPTIONS: &[Opt] = &[
         Switch, Vr(OURS, "handAutoSwitch", Bool), 1.),
     opt(Tab::Input, "", "Ignore STEAM while moving", "A fast swing does not press it by accident",
         Switch, Vr(OURS, "ignoreSystemWhileMoving", Bool), 1.),
+    opt(Tab::Input, "STEAM button", "Dashboard", "What it opens. Hold left Menu (Steam's closed) for this one",
+        Pick(&[("This panel", 0.), ("Steam's own", 1.)]), Store::Own(Own::Stock), LEFT_ALONE),
     opt(Tab::Input, "", "STEAM in PC VR", "What the button opens while your PC draws the game",
         Pick(&[("PC's dashboard", 0.), ("This panel", 1.)]), Store::Own(Own::SteamHere), 0.),
     opt(Tab::Input, "Pointer", "Ray", "How thick the ray is",

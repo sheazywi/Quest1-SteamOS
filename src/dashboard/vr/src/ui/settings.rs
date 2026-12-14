@@ -38,6 +38,7 @@ impl Panel {
             Own::ScreenCurve => self.theater_c(),
             Own::Clock24 => self.clock24 as u8 as f32,
             Own::SteamHere => self.steam_here as u8 as f32,
+            Own::Stock => self.stock as u8 as f32,
         }
     }
     pub fn set_own(&mut self, own: Own, v: f32) {
@@ -49,6 +50,7 @@ impl Panel {
             Own::Cinema => self.cinema_off = v < 0.5,
             Own::Clock24 => self.clock24 = v > 0.5,
             Own::SteamHere => self.steam_here = v > 0.5,
+            Own::Stock => self.stock = v > 0.5,
             Own::ScreenWidth | Own::ScreenDist | Own::ScreenCurve => {
                 let (w, d, c) = (self.theater_w(), self.theater_d(), self.theater_c());
                 (self.theater_width, self.theater_dist, self.theater_curve) = match own {

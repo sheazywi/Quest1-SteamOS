@@ -353,6 +353,36 @@ rest. Not done: Steam's dashboard and chat would be gone until Steam restarts.
 `Q1_PREVIEW_DIR=/tmp/pages cargo test --release --lib preview -- --ignored --nocapture`. The pictures show the local
 Steam library: don't commit them.
 
+## 2026-12-14 — A choice: this panel or Steam's own dashboard
+
+*Settings > Controls > Dashboard* (`Stock` in `~/.config/q1-panel/settings.tsv`). "This panel" stays the default.
+"Steam's own" is Valve's dashboard, unchanged: its host (above, `host_poll`) runs all the time, SteamVR opens it on the
+STEAM button, and our panel comes only when the left Menu is held with Steam's dashboard closed. A Steam Link VR session
+is the same with either choice (the PC's dashboard on STEAM).
+
+Measured on the headset (simulated controllers, panels on, nobody wearing it; MemAvailable and the GPU driver's total):
+
+| | MemAvailable | GPU memory |
+| --- | --- | --- |
+| This panel (Steam's dashboard never started since boot) | ~1600 MB | ~260 MB |
+| Steam's own, open | ~940-1000 MB | ~590-600 MB |
+| Steam's own, closed | ~930-940 MB | ~570-610 MB |
+| Steam's own, closed, trimmed | ~990-1000 MB | ~470 MB |
+
+Right after switching back to this panel, with Steam not restarted, 1260 MB was available and the GPU total 460 MB.
+vrcompositor and Monado present at 72 Hz either way.
+
+Trimming it:
+
+- **Kept:** a few seconds after Steam's dashboard closes, `q1-ui trim` asks each of Steam's pages over CEF to collect its
+  garbage and sends it a critical memory pressure notice. ~100-140 MB of GPU memory and ~40-60 MB of RAM come back, the
+  pages rebuild what they need when opened again (checked in a snapshot after reopening).
+- Freezing the hidden pages (`Page.setWebLifecycleState`) on top saved hardly more, so it is not done.
+- **Not possible:** ending SteamVR's `vrwebhelper` processes (~280 MB of RAM). Without them the STEAM button shows no
+  dashboard at all, only SteamVR's grid. They have no DevTools port, so their pages can't be trimmed either.
+- **Not done:** fewer vrcompositor redraws when nothing moves. The head pose moves all the time and the picture is
+  re-projected at every vsync. With the dashboard closed the GPU was busy 5.5 ms of each 13.9 ms.
+
 ## 2026-12-12 — Optional Quest Dashboard
 
 The GPUI app in src/dashboard runs on demand on Steam's X display. Build

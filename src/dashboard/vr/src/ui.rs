@@ -243,6 +243,8 @@ pub struct Panel {
     pub clock24: bool,
     /// The STEAM button opens this panel in a Steam Link VR session too, rather than the PC's dashboard.
     pub steam_here: bool,
+    /// Steam's own dashboard is the one the STEAM button opens, not this panel.
+    pub stock: bool,
     pub collections: crate::library::Sets,
     /// The collection shown in the library, counted from 1.
     pub library_set: usize,
