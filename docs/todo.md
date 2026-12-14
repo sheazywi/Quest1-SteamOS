@@ -91,6 +91,10 @@ Changes made and checked on the table, waiting for someone to wear the headset:
 - vrcompositor aborted once in a `Connection` thread (`pthread_mutex_lock` assertion) ~20 s after Steam's dashboard was
   switched on in a live Steam Link VR session (2026-12-13, docs/desktop.md "Steam's dashboard during Steam Link VR"):
   cause not known. Also open there: Theater's cinema with a real PC stream since its start/stop loop was fixed.
+- The PC's dashboard in a Steam Link VR session (docs/desktop.md, 2026-12-14): a real session, worn. The PC's log must say
+  `SteamVRClientLegacyDual`, the STEAM button open its dashboard, the laser work on it, the stream keep the Frame's
+  profile. Once it does, remove the fallback that runs Steam's dashboard on the headset (`hostWanted`, `host_poll`,
+  `--dashboard-host` in `src/dashboard/vr/bridge.cpp`).
 - Controllers: one woken up late must still connect; after a real tracking loss the headset keeps its last position.
 - The floor's direction seen adjusting at a put-on (user, 2026-11-12).
 - vrcompositor dies when dashboard overlays are destroyed and made again: it imports a stale fd number (the driver's

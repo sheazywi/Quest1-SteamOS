@@ -19,6 +19,7 @@ unsafe extern "C" {
     fn next_event(x: *mut f32, y: *mut f32) -> i32;
     fn show(w: u32, h: u32) -> bool;
     fn visible() -> bool;
+    fn panel_wait(ms: u32);
     fn dashboard_action(stock: bool) -> bool;
     fn steam_requested() -> bool;
     fn game_running() -> bool;
@@ -726,13 +727,11 @@ fn run() -> Result<()> {
         // Closed or panels off: 4 Hz is enough to notice the dashboard opening and
         // cuts the resident wakeups from 12.5 to 4 a second. During smooth scrolling,
         // pace at ~72 Hz (14 ms) to match the headset panels.
-        thread::sleep(Duration::from_millis(if scrolling {
-            14
-        } else if active {
-            20
+        if scrolling || active {
+            thread::sleep(Duration::from_millis(if scrolling { 14 } else { 20 }));
         } else {
-            250
-        }));
+            unsafe { panel_wait(250) }; // ends early when a button of the dashboard changes
+        }
     }
 }
 #[unsafe(no_mangle)]

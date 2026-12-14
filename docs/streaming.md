@@ -521,7 +521,8 @@ vrlink writes its own log, `~/.local/share/Steam/logs/vrlink.txt` (the PC's side
      takes a model starting with "steam frame" or "deckard" for a Steam Frame (headset type 5), and only then is the PC's
      SteamVR in the Frame's dashboard mode (`SteamVRClientUnified`: no dashboard of its own, its panels go to the headset's
      dashboard) and uses the Frame's stream profile. The PC's overlays show in the headset's dashboard only when the PC's
-     SteamVR started after vrlink: restarting vrlink alone leaves them out.
+     SteamVR started after vrlink: restarting vrlink alone leaves them out. Since 2026-12-14 the headset opts out of that
+     dashboard mode and the PC draws its own (docs/desktop.md, "The PC's dashboard in a Steam Link VR session").
    - Realtime threads: vrlink asks SCHED_FIFO 80 for its network and decoding threads; Steam may only go to 40
      (`LimitRTPRIO=40` in steam.service, `device/holo-steam-session.sh`), so they stayed normal threads, ran late with the
      headset busy, and the PC read that as a bad link ("Bad link event", holdoff) and held its encoder back. The shim lowers

@@ -181,7 +181,48 @@ Not explained: the first try of the live switch, in a real session with nobody w
 with vrcompositor aborting in a `Connection` thread (glibc's assertion in `pthread_mutex_lock`), just as a test client
 connected or left. A core with the same thread name is from 08:48 that day, before any of this. It did not come back in the later tests.
 
+## 2026-12-14 — The PC's dashboard in a Steam Link VR session
+
+The user's choice (2026-12-14, replacing both sections around this one): connected to SteamVR on the PC, the dashboard
+is always the PC's. The STEAM button opens and closes it, the PC draws it into its picture, and none of Steam's web
+helpers run on the headset for it.
+
+Why the PC drew none before: SteamVR 2.19 has three dashboard modes in a vrlink session (`eVRLinkDashboardMode` in the
+PC's `vrwebhelper` logs). The headset advertises capabilities to the PC as a 64-bit mask; with number 25 on both sides
+the mode is `SteamVRClientUnified`, the Frame's, where the PC draws no dashboard and sends its panels to the headset's
+(every session so far was in that mode). Without it, by the names and routing of the PC's web code, the mode is
+`SteamVRClientLegacyDual`: each side keeps a full dashboard, and the headset sends its button presses to the PC.
+
+- `dashboard.disableUnifiedDashboard_2` true (`device/holo-frame-mode.sh`) makes the headset's vrserver leave number 25
+  out. Read in vrserver's shared memory: the bit goes away as soon as the setting changes, no restart. The Frame's
+  stream profile comes from the model name ("Deckard"), not from this mask.
+- The STEAM tap in a session sends `{"type":"remote_dashboard_toggle"}` to vrlink's mailbox `svl/client`
+  (`pc_dashboard` in `src/dashboard/vr/bridge.cpp`, `IVRMailbox_002`), as SteamVR's own dashboard does in that mode.
+  vrlink passes it on and the PC's driver_vrlink toggles its dashboard. "Open Steam dashboard" in our panel sends
+  `remote_dashboard_open`. The headset's own Steam dashboard (`hostWanted`) stays as the fallback when the message
+  can't be sent. A message sent with no vrlink running waits in the mailbox for the next one, so none is sent outside
+  a session.
+- Our panel (Stop SteamVR session, displays, games) opens with a long press of the left Menu button. While it is up, a
+  STEAM tap closes it, and the next one is the PC's dashboard again.
+
+Two faults found on the way, both older than this change:
+
+- Short taps were missed while the panel was closed: it polled the button 4 times a second and a tap lasts ~0.1 s.
+  `panel_wait` now looks at the button's shared memory every 10 ms during that wait (3-5 ticks of CPU in 5 s).
+- SteamVR's dashboard stayed "visible" on the headset (`IsDashboardVisible`) after a session: vrserver opens it when a
+  scene app ends (`showOnAppExit`, true on the Frame) and no web helper closed it. The next session started with it
+  open, and the left Menu long press then closed our panel instead of opening it. The setting is now false.
+
+Checked on the headset with the stream simulator and a stand-in for vrlink's mailbox: taps of 0.12 s, 5 of 5 arrive; the
+long press opens our panel and a tap closes it; dashboard not visible through the session; input back to the scene when
+our panel closes; 71.5-71.8 fps, no web helpers, panel tests 28/28. **Not checked: a real session** (no PC in the
+simulator): that the PC's log says `SteamVRClientLegacyDual`, that its dashboard opens and takes the laser, and that
+the stream keeps the Frame's profile.
+
 ## 2026-12-13 — Our panel is the dashboard of a Steam Link VR session
+
+*Superseded on 2026-12-14 by the section above: the STEAM button opens the PC's dashboard, and our panel is on the left
+Menu long press. What the panel itself offers in a session, below, still holds.*
 
 The user's choice (2026-12-13, asked directly because it reverses the earlier instruction): in a Steam Link VR
 session **our** panel is the dashboard, and Steam's is the fallback. `q1-panel` runs standalone (`enableDashboard`
@@ -222,8 +263,7 @@ What the Remote PC & Theater view does with a session (2026-12-13):
 Checked on the headset: panel tests 28/28, relinked with RUNPATH verified, installed atomically (backup
 `/tmp/q1-panel.bak6`), restarted through `q1restart.sh` with a live Steam Link VR session running; the session
 survived and the panel logged its stand-down for vrlink. A simulated right-Oculus press (`/tmp/quest1-ctrl-press`)
-does not reach the panel: the driver publishes `/dev/shm/quest1-sysbtn` from real input only, so opening our panel in
-a session is a worn check. Not checked: the session worn (STEAM opening our panel over vrlink, laser on it, Connect
+did not reach the panel (it does: the panel polled too slowly, see the section above). Not checked: the session worn (STEAM opening our panel over vrlink, laser on it, Connect
 and Reset position in it), and Theater with a real PC stream.
 
 ## 2026-12-12 — Touch bindings for local games

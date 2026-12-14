@@ -69,7 +69,6 @@ FRAME = {
         "allowFreeTransform": True,
         "allowIncognitoMode": True,
         "allowQuickLaunchInVRGamepadUI": True,
-        "showOnAppExit": True,
         "maxInlineTabs": 3,
         "scaleSliderMin": 0.5,
         "scaleSliderMax": 2.5,
@@ -79,10 +78,19 @@ FRAME = {
         "steamMatchesHMDFramerate": False,
         # 2026-12-13: native Rust dashboard (q1-panel) runs standalone as a normal overlay,
         # so SteamVR's vrdashboard + 8 vrwebhelper processes (~550 MB RSS) stay stopped.
-        # q1-panel switches it on in the running vrserver for the length of a Steam Link VR session, where Steam's
-        # dashboard is the UI (src/dashboard/vr/bridge.cpp, host_poll); writing False here at every SteamVR start
-        # also undoes a session that ended in a crash.
+        # q1-panel can switch it on in the running vrserver during a Steam Link VR session, as a fallback
+        # (src/dashboard/vr/bridge.cpp, host_poll); writing False here at every SteamVR start also undoes a session
+        # that ended in a crash.
         "enableDashboard": False,
+        # 2026-12-14: in a Steam Link VR session the dashboard is the PC's. A headset that says it can show the PC's
+        # panels in its own dashboard (the Frame's "unified" mode, vrserver's capability 25) makes the PC draw none;
+        # without it the PC draws its whole dashboard into the stream, and the STEAM button asks for it
+        # (bridge.cpp, pc_dashboard). The Frame's stream profile comes from the model name, not from this.
+        "disableUnifiedDashboard_2": True,
+        # True on the Frame: vrserver opens the dashboard when a scene app ends. With no web
+        # helper to close it again it stays "visible" (IsDashboardVisible) into the next session, where our menu long
+        # press then closed the panel instead of opening it.
+        "showOnAppExit": False,
     },
     "steamvr": {
         # no desktop-window webhelpers (SteamVR settings/bindings windows nobody sees here)

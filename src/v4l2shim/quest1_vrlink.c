@@ -17,7 +17,8 @@
 // starting with "steam frame" or "deckard" (any case) for a Steam Frame, and only then is the PC's SteamVR in the
 // Frame's dashboard mode (SteamVRClientUnified: no dashboard of its own, its panels go to the headset's dashboard;
 // "ThirdPartyClient" otherwise) and uses the Frame's stream profile (2026-11-11). The model is the only thing it
-// looks at for that, and it is also the name the PC shows.
+// looks at for that, and it is also the name the PC shows. The dashboard mode also needs a capability the headset no
+// longer advertises (2026-12-14, dashboard.disableUnifiedDashboard_2 in device/holo-frame-mode.sh).
 #define _GNU_SOURCE
 #include <dirent.h>
 #include <dlfcn.h>

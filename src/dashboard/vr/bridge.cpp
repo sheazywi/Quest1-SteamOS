@@ -204,8 +204,8 @@ static void apply_theater(IVROverlay *ov, bool reposition)
 
 static void toggle_quick(bool dashboardOpen)
 {
-    // Works in a Steam Link VR session too: there our panel is the dashboard (2026-12-13), and Steam's own is the
-    // fallback (hostWanted), so the STEAM button and the menu long press open ours over the PC's VR scene.
+    // Works in a Steam Link VR session too, over the PC's VR scene: the menu long press opens it there, while the
+    // STEAM button is the PC's dashboard (steam_tap).
     quickState = dashboardOpen || quickState == 2 ? 0 : 2;
     if (quickPanel) {
         if (quickState == 2) {
@@ -219,6 +219,47 @@ static void toggle_quick(bool dashboardOpen)
             fprintf(stderr, "q1-panel: quickPanel hidden\n");
         }
     }
+}
+
+// The PC's own dashboard in a Steam Link VR session (2026-12-14). vrlink registers the SteamVR mailbox "svl/client" and
+// turns this message into the event the PC's driver_vrlink opens or closes its dashboard with; it is what SteamVR's own
+// dashboard sends in that mode (dashboard.disableUnifiedDashboard_2, device/holo-frame-mode.sh). IVRMailbox is not in
+// openvr.h: the layout is the one vrlink calls (2.19.3). False when it could not be sent.
+class IMailbox {
+public:
+    virtual int Register(const char *name, uint64_t *handle, char *fullName, uint32_t size) = 0;
+    virtual int Unregister(uint64_t handle) = 0;
+    virtual int Send(uint64_t handle, const char *to, const char *json) = 0;
+    virtual int Read(uint64_t handle, char *out, uint32_t size, uint32_t *length) = 0;
+};
+
+static bool pc_dashboard(const char *type)
+{
+    static uint64_t handle;
+    EVRInitError ie = VRInitError_None;
+    auto box = static_cast<IMailbox *>(VR_GetGenericInterface("IVRMailbox_002", &ie));
+    if (!box || ie != VRInitError_None) return false;
+    char name[85] = {0}, json[64];
+    if (!handle) {
+        int err = box->Register("quest1/panel", &handle, name, sizeof(name));
+        if (err || !handle) {
+            handle = 0;
+            fprintf(stderr, "q1-panel: no mailbox for the PC's dashboard (error %d)\n", err);
+            return false;
+        }
+    }
+    snprintf(json, sizeof(json), "{\"type\":\"%s\"}", type);
+    int err = box->Send(handle, "svl/client", json);
+    fprintf(stderr, "q1-panel: %s sent to the PC (error %d)\n", type, err);
+    return err == 0;
+}
+
+// The STEAM button: our panel, but in a Steam Link VR session the PC's dashboard (ours only closes there, and opens
+// when the PC's cannot be reached).
+static void steam_tap()
+{
+    if (vrSessionWasActive && quickState != 2 && pc_dashboard("remote_dashboard_toggle")) return;
+    toggle_quick(false);
 }
 
 static void on_sys_button(bool down, std::chrono::steady_clock::time_point now)
@@ -247,7 +288,7 @@ static void poll_trigger(bool dashboardOpen)
         if (standalone) {
             if (sev.eventType == VREvent_DashboardRequested) {
                 fprintf(stderr, "q1-panel: VREvent_DashboardRequested\n");
-                toggle_quick(false);
+                steam_tap();
             } else if (sev.eventType == VREvent_ButtonPress &&
                        sev.data.controller.button == k_EButton_System) {
                 on_sys_button(true, now);
@@ -301,10 +342,29 @@ static void poll_trigger(bool dashboardOpen)
         }
         if (sysPendingTap && now - sysTapAt >= std::chrono::milliseconds(400)) {
             sysPendingTap = false;
-            toggle_quick(false);
+            steam_tap();
         }
     }
 }
+// The wait between two polls while nothing of ours is shown (250 ms). A tap of the STEAM button is ~100 ms long, so
+// polling alone missed most of them (2026-12-14): the buttons' word in shared memory is looked at every 10 ms, and a
+// change ends the wait. A tap waiting for its double-tap time is not held up either.
+extern "C" void panel_wait(uint32_t ms)
+{
+    static uint32_t seen;
+    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(sysPendingTap ? 50 : ms);
+    while (std::chrono::steady_clock::now() < end) {
+        if (sysBtnShm) {
+            uint32_t seq = __atomic_load_n(&sysBtnShm->seq, __ATOMIC_ACQUIRE);
+            if (seq != seen) {
+                seen = seq;
+                return;
+            }
+        }
+        usleep(sysBtnShm ? 10000 : 50000);
+    }
+}
+
 static constexpr auto key = "quest1.native.panel";
 static constexpr auto steam = "valve.steam.gamepadui.main";
 // Steam's dashboard is several overlays, not one: the main panel, its bottom bar and a
@@ -590,8 +650,8 @@ extern "C" void controller_batteries(float *left, float *right)
 // and the web helpers are ended. quest1-frame-settings writes false again at every SteamVR start.
 static constexpr auto kHostMarker = "/run/user/1000/q1-steam-dashboard"; // the setting is on because of us
 static bool hostOn;
-// Our panel is the dashboard of a Steam Link VR session (2026-12-13); Steam's dashboard is the fallback and its web
-// helpers (~300-500 MB of the headset's 4 GB) are only started when the user asks for it or ours cannot present.
+// The dashboard of a Steam Link VR session is the PC's (pc_dashboard, 2026-12-14); the headset's own Steam dashboard is
+// the fallback, and its web helpers (~300-500 MB of the headset's 4 GB) only start when neither the PC's nor ours opens.
 static bool hostWanted;
 static pid_t hostPid;
 static std::chrono::steady_clock::time_point hostNext;
@@ -721,8 +781,8 @@ static void poll_stream_overlay(IVROverlay *ov, std::chrono::steady_clock::time_
     const bool vrActive = is_vrlink(scenePid);
     if (vrActive && !vrSessionWasActive) {
         vrSessionWasActive = true;
-        // Our panel is the dashboard here; Steam's host waits to be asked for (hostWanted), so the stream's own
-        // start gets the memory first.
+        // The PC's dashboard is the one here; the headset's Steam host waits to be asked for (hostWanted), so the
+        // stream's own start gets the memory first.
         hostWanted = false;
         hostNext = now + std::chrono::seconds(5);
         stop_cinema();
@@ -872,11 +932,9 @@ extern "C" bool visible()
     auto now = std::chrono::steady_clock::now();
     poll_stream_overlay(ov, now);
     if (vrSessionWasActive) {
-        // Steam Link VR session (SteamVR on the PC). Our panel is the dashboard here (2026-12-13): the STEAM button
-        // and the menu long press open it over the PC's VR scene, and the taskbar/monitors/games it offers work in
-        // the session. Steam's own dashboard is the fallback: it only runs when asked for from our UI or when ours
-        // cannot present (hostWanted), because its web helpers take ~300-500 MB. While our panel is up, Steam's bar
-        // is hidden so there is one dock, not two; when it is down and Steam's host runs, Steam's bar stays its own.
+        // Steam Link VR session (SteamVR on the PC). The STEAM button opens the PC's dashboard, drawn by the PC into
+        // its picture (steam_tap, 2026-12-14); the menu long press opens our panel over it. The headset's own Steam
+        // dashboard is only the fallback (hostWanted), because its web helpers take ~300-500 MB.
         poll_trigger(ov->IsDashboardVisible());
         if (!quickPanel) hostWanted = true; // ours cannot present: Steam's dashboard is the way in
         if (quickState == 2) {
@@ -1001,11 +1059,11 @@ extern "C" bool dashboard_action(bool stock)
 {
     auto ov = VROverlay();
     if (vrSessionWasActive) {
-        // Our panel is the dashboard of a Steam Link VR session; Steam's is the fallback and starts only when asked
-        // for here (its web helpers cost ~300-500 MB, so they never run unasked). Closing ours closes ours only.
+        // "Open Steam dashboard" is the PC's here too; the headset's own only when that can't be asked for (its web
+        // helpers cost ~300-500 MB, so they never run unasked). Closing ours closes ours only.
         quickState = 0;
         if (quickPanel) ov->HideOverlay(quickPanel);
-        if (!stock) return true;
+        if (!stock || pc_dashboard("remote_dashboard_open")) return true;
         VROverlayHandle_t target;
         if (ov->FindOverlay(steam, &target) != VROverlayError_None) return false;
         hostWanted = true;
