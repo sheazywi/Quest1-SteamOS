@@ -370,7 +370,9 @@ Measured on the headset (simulated controllers, panels on, nobody wearing it; Me
 | Steam's own, closed, trimmed | ~990-1000 MB | ~470 MB |
 
 Right after switching back to this panel, with Steam not restarted, 1260 MB was available and the GPU total 460 MB.
-vrcompositor and Monado present at 72 Hz either way.
+This panel alone, `quest1-home` stopped for 15 s and started again: ~25 MB of MemAvailable and ~10 MB of the GPU total.
+(The GPU driver's per-process figure counts shared buffers, so it is not used here.) vrcompositor's `display:` line
+read 72.0 fps with Steam's dashboard running; Monado's late commits were not looked at.
 
 Trimming it:
 
