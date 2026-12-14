@@ -107,7 +107,15 @@ impl Panel {
     }
 
     pub(super) fn downloads_page(&mut self, p: &Pen) {
-        self.actions(p, &[(Icon::Steam, "Open Steam", Steam), (Icon::Refresh, "Refresh", RefreshPage)]);
+        let waiting = self.rows.iter().any(|r| matches!(r.key.as_str(), "active" | "queued"));
+        let held = self.rows.iter().any(|r| r.key == "paused");
+        let mut buttons = vec![(Icon::Refresh, "Refresh", RefreshPage)];
+        if held {
+            buttons.push((Icon::Play, "Resume", Transfer("resume", 0)));
+        } else if waiting {
+            buttons.push((Icon::Minus, "Pause", Transfer("pause", 0)));
+        }
+        self.actions(p, &buttons);
         if self.rows.is_empty() {
             return self.empty(p, AREA, Icon::Downloads, "Nothing to download: everything is up to date");
         }
@@ -115,26 +123,24 @@ impl Panel {
         self.list(p, AREA, 84, rows.len(), |this, i, y| {
             let (r, row) = (Rect(LEFT, y, AREA.2, 76), &rows[i]);
             p.round(r, PANEL, 10);
-            let game = this.catalog.iter().find(|g| g.title.eq_ignore_ascii_case(&row.title)).map(|g| g.id);
-            let art = Rect(r.0 + 10, r.1 + 10, 120, 56);
-            match game {
-                Some(id) => {
-                    this.game_art(p, art, id, &row.title);
-                }
-                None => {
-                    p.round(art, CARD, 6);
-                    p.icon(art.0 + 60, art.1 + 28, Icon::Downloads, DIM, CARD);
-                }
+            this.game_art(p, Rect(r.0 + 10, r.1 + 10, 120, 56), row.app, &row.title);
+            let mut right = r.right() - 16;
+            if !matches!(row.key.as_str(), "done" | "later") {
+                right -= 110;
+                this.button(p, Rect(right, r.1 + 20, 110, 36), Look::Plain, None, "Remove", Transfer("remove", row.app));
             }
-            p.title(Rect(r.0 + 150, r.1 + 14, 560, 24), 16, LIGHT, &row.title);
-            let done = row.detail.trim_end_matches('%').parse::<i32>().ok().filter(|v| *v > 0);
-            p.put(Rect(r.right() - 220, r.1 + 14, 200, 24), 15, SUB, done.is_some(), Align::Right, &row.detail);
-            if let Some(v) = done {
-                let w = AREA.2 - 170;
-                p.round(Rect(r.0 + 150, r.1 + 50, w, 8), 0x2f3b48, 4);
-                p.round(Rect(r.0 + 150, r.1 + 50, (w * v.min(100) / 100).max(8), 8), BLUE, 4);
-            } else {
-                p.label(Rect(r.0 + 150, r.1 + 42, 400, 20), 13, DIM, "Waiting for its turn");
+            if matches!(row.key.as_str(), "queued" | "stopped" | "later") {
+                right -= 118;
+                this.button(p, Rect(right, r.1 + 20, 110, 36), Look::Plain, None, "Start now", Transfer("now", row.app));
+            }
+            let w = right - r.0 - 170;
+            p.title(Rect(r.0 + 150, r.1 + 10, w, 24), 16, LIGHT, &row.title);
+            let ink = if row.key == "done" { GREEN } else { SUB };
+            p.label(Rect(r.0 + 150, r.1 + 34, w, 20), 13, ink, &row.detail);
+            if matches!(row.key.as_str(), "active" | "paused") {
+                p.round(Rect(r.0 + 150, r.1 + 60, w, 6), 0x2f3b48, 3);
+                let ink = if row.active { BLUE } else { DIM };
+                p.round(Rect(r.0 + 150, r.1 + 60, (w * row.time as i32 / 100).max(6), 6), ink, 3);
             }
         });
     }
@@ -163,23 +169,53 @@ impl Panel {
         }
         self.list(p, AREA, 84, posts.len(), |this, i, y| this.post_line(p, y, &posts[i], time));
     }
+    /// Steam's own notifications, as it keeps them in the account.
     pub(super) fn notifications_page(&mut self, p: &Pen) {
-        let friends: Vec<Row> = in_order(&self.rows).into_iter().map(|v| v.1).filter(|r| r.active).take(6).collect();
-        let (mut posts, time) = (unique(&self.posts), now());
-        posts.truncate(6);
-        if friends.is_empty() && posts.is_empty() {
+        let mut buttons = vec![(Icon::Refresh, "Refresh", RefreshPage)];
+        if self.rows.iter().any(|r| r.active) {
+            buttons.push((Icon::Bell, "Mark all as read", ReadAll));
+        }
+        self.actions(p, &buttons);
+        if self.rows.is_empty() {
             return self.empty(p, AREA, Icon::Bell, "No notifications");
         }
-        self.list(p, AREA, 84, friends.len() + posts.len(), |this, i, y| {
-            let Some(f) = friends.get(i) else {
-                return this.post_line(p, y, &posts[i - friends.len()], time);
+        let (rows, time) = (self.rows.clone(), now());
+        self.list(p, AREA, 84, rows.len(), |this, i, y| {
+            let (r, row) = (Rect(LEFT, y, AREA.2, 76), &rows[i]);
+            let to = match row.saved.as_str() {
+                "friend" | "comment" => Some(View::Friends),
+                "download" => Some(View::Downloads),
+                _ if this.catalog.iter().any(|g| g.id == row.app) => Some(View::Game(row.app)),
+                "sale" => Some(View::Store),
+                _ => None,
             };
-            let r = Rect(LEFT, y, AREA.2, 76);
-            let on = this.zone(r, Go(View::Friends));
+            let on = to.is_some_and(|to| this.zone(r, Go(to)));
             p.round(r, PANEL, 10);
-            this.avatar(p, Rect(r.0 + 46, r.1 + 14, 48, 48), f);
-            let text = if is_playing(&f.detail) { format!("is playing {}", f.detail) } else { f.detail.clone() };
-            this.line(p, r, on, 150, &f.title, &text, presence(f));
+            let face = matches!(row.saved.as_str(), "friend" | "comment" | "gift");
+            let art = if face { Rect(r.0 + 42, r.1 + 10, 56, 56) } else { Rect(r.0 + 10, r.1 + 10, 120, 56) };
+            if !matches!(this.photo(p, art, &row.key), Art::Ready(_)) {
+                let icon = match row.saved.as_str() {
+                    "sale" => Icon::Store,
+                    "download" => Icon::Downloads,
+                    "friend" | "comment" => Icon::Friends,
+                    _ => Icon::Bell,
+                };
+                p.icon(art.0 + art.2 / 2, art.1 + art.3 / 2, icon, SUB, CARD);
+            }
+            let text = if row.detail.is_empty() {
+                ago(row.time, time)
+            } else {
+                format!("{}  ·  {}", row.detail, ago(row.time, time))
+            };
+            let ink = if row.active { LIGHT } else { SUB };
+            p.title(Rect(r.0 + 150, r.1 + 14, r.2 - 210, 24), 16, ink, &row.title);
+            p.label(Rect(r.0 + 150, r.1 + 41, r.2 - 210, 20), 13, SUB, &text);
+            if row.active {
+                p.circle(r.right() - 24, r.1 + 38, 5, BLUE);
+            }
+            if on {
+                this.ring(p, r);
+            }
         });
     }
     pub(super) fn article_page(&mut self, p: &Pen, gid: u64) {

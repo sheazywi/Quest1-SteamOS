@@ -85,7 +85,23 @@ pub struct Row {
     pub detail: String,
     pub key: String,
     pub active: bool,
+    /// Wi-Fi: the known network's id; Bluetooth: "paired"; a notification: its kind. Empty otherwise.
+    pub saved: String,
+    pub app: u32,
+    pub time: u64,
 }
+/// The Wi-Fi password being typed.
+#[derive(Default, Clone)]
+pub struct Join {
+    pub ssid: String,
+    pub secret: crate::tasks::Secret,
+    pub sae: bool,
+    pub shown: bool,
+}
+// What the keyboards' wide keys type
+pub const DELETE: char = '\u{8}';
+pub const SHIFT: char = '\u{e}';
+pub const SYMBOLS: char = '\u{f}';
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Command {
     Go(View),
@@ -98,6 +114,27 @@ pub enum Command {
     Steam,
     AcceptSteam,
     RowAction(usize),
+    /// forgets a known network or device
+    Forget(usize),
+    /// connects with the password typed
+    JoinNow,
+    ShowSecret,
+    /// a game on the headset itself
+    Install(u32),
+    Uninstall(u32),
+    Transfer(&'static str, u32),
+    ReadAll,
+    /// the answers to a question over the page
+    Yes,
+    No,
+    /// the quick settings
+    Glance,
+    CloseGlance,
+    /// the PC's own SteamVR dashboard, in a session
+    PcDashboard,
+    /// a collection of games (0: none), and the list to choose one from
+    LibrarySet(usize),
+    LibrarySets(bool),
     RefreshPage,
     Menu,
     MenuDismiss,
@@ -204,8 +241,27 @@ pub struct Panel {
     pub about: Vec<(&'static str, String)>,
     pub placed: Placed,
     pub clock24: bool,
+    /// The STEAM button opens this panel in a Steam Link VR session too, rather than the PC's dashboard.
+    pub steam_here: bool,
+    pub collections: crate::library::Sets,
+    /// The collection shown in the library, counted from 1.
+    pub library_set: usize,
+    pub library_sets: bool,
+    pub join: Option<Join>,
+    pub shift: bool,
+    pub symbols: bool,
+    pub ask: Option<crate::tasks::Ask>,
+    pub glance: bool,
+    /// Steam's notifications, for the bell.
+    pub notices: Vec<Row>,
 }
 impl Panel {
+    /// Closes what is over the page.
+    pub fn close_popups(&mut self) {
+        (self.menu, self.glance, self.library_sets) = (false, false, false);
+        (self.sheet, self.ask, self.join) = (None, None, None);
+        (self.shift, self.symbols) = (false, false);
+    }
     pub fn cinema_on(&self) -> bool {
         !self.cinema_off
     }
@@ -375,6 +431,12 @@ impl Panel {
         self.messages(p);
         if self.menu {
             self.menu_popup(p);
+        } else if self.ask.is_some() {
+            self.ask_popup(p);
+        } else if self.glance {
+            self.glance_popup(p);
+        } else if self.library_sets && self.view == View::Library {
+            self.sets_popup(p);
         }
     }
     // The dock alone in its own BAR_W x BAR_H surface, for the bar overlay that can outlive the dashboard. Both
@@ -579,6 +641,7 @@ mod tests {
             detail: "Online".into(),
             key: red.to_string_lossy().into_owned(),
             active: true,
+            ..Default::default()
         }];
         let px = paint(&mut ui);
         assert_eq!(pixel(&px, 34, 31), [0, 255, 0, 255]); // the rail
@@ -593,7 +656,11 @@ mod tests {
         for id in 1..60 {
             ui.catalog.push(Game { id, pc: true, title: format!("Game {id}"), ..Default::default() });
         }
-        for view in [View::Home, View::Library, View::Pc, View::Search, View::Link] {
+        use crate::options::Tab;
+        let all = [Tab::Display, Tab::Room, Tab::Input, Tab::Sound, Tab::Theater, Tab::Stream, Tab::System];
+        ui.values = crate::options::OPTIONS.iter().map(|o| Some(if o.default.is_nan() { 0. } else { o.default })).collect();
+        let pages = [View::Home, View::Library, View::Pc, View::Search, View::Link, View::Power, View::Controls];
+        for view in pages.into_iter().chain(all.map(View::Options)) {
             ui.view = view;
             ui.reset_scroll();
             paint(&mut ui);
@@ -602,6 +669,69 @@ mod tests {
                 assert!(inside && (r.bottom() <= SURFACE || r.1 >= DOCK_Y), "{view:?} {cmd:?} {r:?}");
             }
         }
+    }
+    #[test]
+    fn questions_and_popups_are_modal() {
+        use crate::tasks::{Ask, Task};
+        let mut ui = Panel { view: View::Wifi, ..Default::default() };
+        let row = |name: &str, detail: &str, saved: &str| Row {
+            title: name.into(),
+            detail: detail.into(),
+            key: name.into(),
+            saved: saved.into(),
+            ..Default::default()
+        };
+        ui.rows = vec![row("Known", "WPA2", "id"), row("New", "WPA2", ""), row("Open", "Open", "")];
+        paint(&mut ui);
+        assert!(has(&ui, Forget(0)) && !has(&ui, Forget(1)));
+        // a known or an open network connects at once, a new one asks its password first
+        assert!(matches!(crate::begin(&mut ui, RowAction(0)), Some(Task::Wifi { .. })));
+        assert!(matches!(crate::begin(&mut ui, RowAction(2)), Some(Task::Wifi { .. })));
+        assert_eq!(crate::begin(&mut ui, RowAction(1)), None);
+        for c in "Pass".chars().chain([DELETE]).chain("s word<".chars()) {
+            activate(&mut ui, Key(c));
+        }
+        assert_eq!(ui.join.as_ref().unwrap().secret.0, "Pass word<");
+        assert!(ui.query.is_empty());
+        paint(&mut ui);
+        assert!(has(&ui, JoinNow) && has(&ui, Key(SHIFT)) && !has(&ui, RowAction(0)));
+        // Back leaves the password, not the page
+        activate(&mut ui, Back);
+        assert!(ui.join.is_none() && ui.view == View::Wifi);
+        // forgetting is asked again
+        assert_eq!(crate::begin(&mut ui, Forget(0)), None);
+        paint(&mut ui);
+        assert!(has(&ui, Yes) && has(&ui, No) && !has(&ui, RowAction(0)));
+        assert_eq!(crate::begin(&mut ui, Yes), Some(Task::ForgetWifi("id".into())));
+        assert!(ui.ask.is_none());
+        let task = Task::Uninstall(5);
+        ui.ask = Some(Ask { title: "A".into(), text: "B".into(), yes: "Uninstall", danger: true, task });
+        activate(&mut ui, No);
+        assert!(ui.ask.is_none());
+        activate(&mut ui, Glance);
+        paint(&mut ui);
+        assert!(has(&ui, CloseGlance) && has(&ui, Go(View::Blue)) && !has(&ui, RowAction(0)));
+        activate(&mut ui, Go(View::Blue));
+        assert!(!ui.glance);
+    }
+    #[test]
+    fn a_collection_filters_the_library() {
+        let mut ui = Panel { view: View::Library, ..Default::default() };
+        for id in [7, 8] {
+            ui.catalog.push(Game { id, title: format!("Game {id}"), ..Default::default() });
+        }
+        ui.collections = vec![("Fav".into(), vec![8])];
+        paint(&mut ui);
+        assert!(has(&ui, LibrarySets(true)) && has(&ui, Go(View::Game(7))));
+        activate(&mut ui, LibrarySet(1));
+        paint(&mut ui);
+        assert!(!has(&ui, Go(View::Game(7))) && has(&ui, Go(View::Game(8))));
+        ui.view = View::Game(8);
+        paint(&mut ui);
+        assert!(has(&ui, Install(8)) && !has(&ui, Uninstall(8)));
+        ui.catalog[1].installed = true;
+        paint(&mut ui);
+        assert!(has(&ui, Uninstall(8)) && !has(&ui, Install(8)));
     }
     #[test]
     fn a_pc_game_is_played_both_ways() {

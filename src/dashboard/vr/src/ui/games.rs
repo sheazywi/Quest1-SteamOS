@@ -58,15 +58,24 @@ impl Panel {
         let tabs: Vec<_> = names.iter().enumerate().map(|(i, s)| (s.as_str(), LibraryTab(i))).collect();
         self.choices(p, LEFT, 62, 34, &tabs, self.library_tab);
         let kinds = [("All", LibraryVr(0)), ("VR", LibraryVr(1)), ("Flat", LibraryVr(2))];
-        self.choices(p, 608, 62, 34, &kinds, self.library_vr);
+        self.choices(p, 520, 62, 34, &kinds, self.library_vr);
+        if !self.collections.is_empty() {
+            let name = match self.library_set.checked_sub(1).and_then(|i| self.collections.get(i)) {
+                Some(set) => set.0.clone(),
+                None => "Collections".into(),
+            };
+            let look = if self.library_set > 0 { Look::Primary } else { Look::Plain };
+            self.button(p, Rect(688, 62, 156, 34), look, Some(Icon::Down), &name, LibrarySets(true));
+        }
         let sort = if self.library_alpha { "A to Z" } else { "Last played" };
         self.button(p, Rect(RIGHT - 156, 62, 156, 34), Look::Plain, Some(Icon::Sort), sort, LibrarySort);
 
         let (tab, vr) = (self.library_tab, self.library_vr);
+        let set = self.library_set.checked_sub(1).and_then(|i| self.collections.get(i)).map(|s| &s.1);
         let mut games: Vec<_> = (0..self.catalog.len())
             .filter(|&i| {
                 let g = &self.catalog[i];
-                (match tab {
+                set.is_none_or(|s| s.contains(&g.id)) && (match tab {
                     1 => g.installed,
                     2 => g.pc,
                     3 => g.recent > 0,
@@ -86,6 +95,14 @@ impl Panel {
             return self.empty(p, area, Icon::Library, "No games here");
         }
         self.grid(p, area, &games, |id| Go(View::Game(id)))
+    }
+    /// The user's collections, over the library.
+    pub(super) fn sets_popup(&mut self, p: &Pen) {
+        let list: Vec<_> = std::iter::once(("All games".to_owned(), LibrarySet(0)))
+            .chain(self.collections.iter().enumerate().map(|(i, s)| (format!("{}  {}", s.0, s.1.len()), LibrarySet(i + 1))))
+            .take(27)
+            .collect();
+        self.picker(p, "Collections", &list, Some(self.library_set), LibrarySets(false), |_, _, _, _| false);
     }
     pub(super) fn pc_games(&self) -> Vec<usize> {
         let mut games: Vec<_> = (0..self.catalog.len()).filter(|&i| self.catalog[i].pc).collect();
@@ -132,17 +149,10 @@ impl Panel {
             }
             p.label(Rect(LEFT, 256, RIGHT - LEFT, 24), 15, SUB, &name);
         }
-        for (row, chars) in ["1234567890", "QWERTYUIOP", "ASDFGHJKL<", "ZXCVBNM .-"].into_iter().enumerate() {
+        for (row, chars) in ["1234567890", "QWERTYUIOP", "ASDFGHJKL\u{8}", "ZXCVBNM .-"].into_iter().enumerate() {
             for (col, ch) in chars.chars().enumerate() {
                 let r = Rect(LEFT + col as i32 * 93, 292 + row as i32 * 58, 83, 50);
-                let on = self.zone(r, Key(ch));
-                let (back, ink) = if on { (FOCUS, INK) } else { (RAISED, LIGHT) };
-                p.round(r, back, 8);
-                match ch {
-                    '<' => p.put(r, 14, ink, true, Align::Center, "Delete"),
-                    ' ' => p.put(r, 14, ink, true, Align::Center, "Space"),
-                    c => p.put(r, 18, ink, true, Align::Center, &c.to_string()),
-                };
+                self.key(p, r, ch);
             }
         }
     }
@@ -173,8 +183,10 @@ impl Panel {
         for (look, icon, text, action) in ways(&g) {
             add(self, look, icon, text, Run(action));
         }
-        if !g.pc && !g.installed {
-            add(self, Look::Plain, Icon::Screen, "My PC", Go(View::Link));
+        if g.installed {
+            add(self, Look::Plain, Icon::Close, "Uninstall", Uninstall(id));
+        } else {
+            add(self, Look::Plain, Icon::Downloads, "Install here", Install(id));
         }
         if let Some(gid) = self.posts.iter().find(|post| post.id == id).map(|post| post.gid) {
             add(self, Look::Plain, Icon::News, "Latest news", Go(View::Article(gid)));
@@ -186,7 +198,7 @@ impl Panel {
             (true, _) if g.vr => "Your PC runs the game in SteamVR, and you are in it here.",
             (true, _) => "Your PC runs the game. It plays on a big screen here, and your controllers are a gamepad.",
             (_, true) => "This game runs on the headset itself.",
-            _ => "Install it on your PC to play it here through Steam Link.",
+            _ => "Install it on your PC to play it here through Steam Link, or on the headset itself if it can run there.",
         };
         p.label(Rect(LEFT, 488, RIGHT - LEFT, 22), 14, DIM, note);
         if matches!(art, Art::Missing) {

@@ -26,8 +26,8 @@ fn save(px: &mut [u8], name: &str) {
 
 fn sample() -> Panel {
     let mut ui = Panel::default();
-    let row = |t: &str, d: &str, active| Row { title: t.into(), detail: d.into(), key: String::new(), active };
-    ui.catalog = library::load(&[]);
+    let row = |t: &str, d: &str, active| Row { title: t.into(), detail: d.into(), active, ..Default::default() };
+    (ui.catalog, ui.collections) = library::load(&[]);
     if ui.catalog.is_empty() {
         for i in 0..40u32 {
             ui.catalog.push(library::Game {
@@ -76,6 +76,9 @@ fn sample() -> Panel {
     ui.stats.refresh = "72.0 Hz   /   13.89 ms".into();
     ui.stats.tracking = "Good".into();
     ui.stats.charging = "Charging".into();
+    ui.values = options::OPTIONS.iter().map(|o| (!o.default.is_nan()).then_some(o.default).or(Some(0.5))).collect();
+    ui.about = vec![("SteamOS", "20251118.3".into()), ("Kernel", "4.4.205".into()),
+        ("Storage", "87 GB free".into()), ("On for", "5 h 02 min".into())];
     ui
 }
 
@@ -92,18 +95,36 @@ fn pages(ui: &Panel) -> Vec<(&'static str, View, Setup)> {
         ("search", View::Search, none),
         ("game", View::Game(ui.catalog[0].id), none),
         ("settings", View::Controls, none),
+        ("set-room", View::Options(options::Tab::Room), none),
+        ("set-input", View::Options(options::Tab::Input), none),
+        ("set-sound", View::Options(options::Tab::Sound), none),
+        ("set-theater", View::Options(options::Tab::Theater), none),
+        ("set-stream", View::Options(options::Tab::Stream), none),
+        ("set-system", View::Options(options::Tab::System), none),
+        ("set-menu", View::Controls, |ui| ui.sheet = Some(2)),
         ("store", View::Store, |ui| ui.rows = ui.home_recommended.clone()),
         ("friends", View::Friends, rows),
         ("downloads", View::Downloads, |ui| {
             ui.rows = ui.catalog.iter().take(4).enumerate().map(|(i, g)| Row {
                 title: g.title.clone(),
-                detail: if i == 0 { "42%".into() } else { "Queued".into() },
+                detail: ["42%  ·  12.3 MB/s  ·  4 min left", "Waiting for its turn", "Not started", "Done"][i].into(),
+                key: ["active", "queued", "stopped", "done"][i].into(),
+                active: i == 0,
+                time: [42, 0, 0, 100][i],
+                app: g.id,
                 ..Default::default()
             }).collect()
         }),
         ("news", View::News, none),
         ("article", View::Article(1), none),
-        ("notifications", View::Notifications, rows),
+        ("notifications", View::Notifications, |ui| {
+            let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs();
+            ui.rows = [("friend", "Alex wants to be your friend", "Answer on your PC or phone"),
+                ("sale", "4 games of your wishlist are on sale", ""), ("item", "New item in your inventory", "Sample Game"),
+                ("other", "Steam Support has answered", "")]
+                .iter().enumerate().map(|(i, (kind, t, d))| Row { title: (*t).into(), detail: (*d).into(), saved: (*kind).into(),
+                    active: i < 2, time: now - 90_000 * i as u64 - 700, ..Default::default() }).collect()
+        }),
         ("media", View::Shots, none),
         ("wifi", View::Wifi, |ui| {
             ui.rows = ["Home", "Guest", "Office"].iter().enumerate().map(|(i, n)| Row {
@@ -111,9 +132,34 @@ fn pages(ui: &Panel) -> Vec<(&'static str, View, Setup)> {
                 detail: if i == 0 { "WPA2  ·  82%".into() } else { "WPA2  ·  54%".into() },
                 key: (*n).into(),
                 active: i == 0,
+                saved: if i < 2 { "id".into() } else { String::new() },
+                ..Default::default()
             }).collect()
         }),
-        ("bluetooth", View::Blue, none),
+        ("bluetooth", View::Blue, |ui| {
+            ui.rows = [("Headphones", "Connected", "paired"), ("Gamepad", "Paired", "paired"), ("Keyboard", "New", "")]
+                .iter().enumerate().map(|(i, (t, d, s))| Row { title: (*t).into(), detail: (*d).into(), key: "x".into(),
+                    saved: (*s).into(), active: i == 0, ..Default::default() }).collect()
+        }),
+        ("password", View::Wifi, |ui| {
+            let secret = crate::tasks::Secret("correct horse".into());
+            ui.join = Some(crate::ui::Join { ssid: "Guest".into(), secret, ..Default::default() })
+        }),
+        ("password-symbols", View::Wifi, |ui| {
+            let secret = crate::tasks::Secret("short".into());
+            ui.join = Some(crate::ui::Join { ssid: "Guest".into(), secret, shown: true, ..Default::default() });
+            ui.symbols = true
+        }),
+        ("glance", View::Library, |ui| ui.glance = true),
+        ("collections", View::Library, |ui| {
+            ui.collections = ["Favorites", "To play", "Co-op"].iter().map(|n| (n.to_string(), vec![10])).collect();
+            ui.library_sets = true
+        }),
+        ("install", View::Home, |ui| ui.ask = Some(crate::tasks::Ask {
+            title: "Install Sample Game?".into(),
+            text: "It needs 1.5 GB of the 87 GB free on the headset. Many PC games do not run on the headset itself yet.".into(),
+            yes: "Install", danger: false, task: crate::tasks::Task::Install(10),
+        })),
         ("performance", View::Performance, none),
         ("power", View::Power, none),
         ("remote", View::Link, none),

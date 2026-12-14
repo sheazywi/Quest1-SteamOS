@@ -91,6 +91,88 @@ impl Panel {
         }
         total
     }
+    /// SteamVR's switch: two equal halves, the one that holds lit.
+    pub(super) fn switch(&mut self, p: &Pen, r: Rect, off: Command, on: Command, now: bool) {
+        p.round(r, BG, 6);
+        let half = (r.2 - 6) / 2;
+        for (i, text, cmd) in [(0, "Off", off), (1, "On", on)] {
+            let c = Rect(r.0 + 3 + i * half, r.1 + 3, half, r.3 - 6);
+            let pointed = self.zone(c, cmd);
+            let (back, ink) = match (pointed, now == (i == 1)) {
+                (true, _) => (FOCUS, INK),
+                (_, true) if now => (BLUE, LIGHT),
+                (_, true) => (0x46566a, LIGHT),
+                _ => (BG, SUB),
+            };
+            p.round(c, back, 4);
+            p.put(c, 14, ink, true, Align::Center, text);
+        }
+    }
+    /// A key of the on-screen keyboards.
+    pub(super) fn key(&mut self, p: &Pen, r: Rect, ch: char) {
+        let on = self.zone(r, Key(ch));
+        let held = (ch == SHIFT && self.shift) || (ch == SYMBOLS && self.symbols);
+        let (back, ink) = if on { (FOCUS, INK) } else if held { (BLUE, LIGHT) } else { (RAISED, LIGHT) };
+        p.round(r, back, 8);
+        let (size, text) = match ch {
+            DELETE => (13, "Delete".into()),
+            SHIFT => (13, "Shift".into()),
+            SYMBOLS => (13, if self.symbols { "abc" } else { "#+=" }.into()),
+            ' ' => (13, "Space".into()),
+            c => (18, c.to_string()),
+        };
+        p.put(r, size, ink, true, Align::Center, &text);
+    }
+    /// A list to choose from, over the page: at most 27 lines of text. `mark` may draw beside one, and says if it did.
+    pub(super) fn picker(
+        &mut self,
+        p: &Pen,
+        title: &str,
+        list: &[(String, Command)],
+        now: Option<usize>,
+        close: Command,
+        mark: impl Fn(&Self, usize, i32, i32) -> bool,
+    ) {
+        self.targets.clear();
+        self.hint = None;
+        p.shade(Rect(68, 0, W as i32 - 68, SURFACE), 0x05080c, 0.6, 18);
+        let columns = if list.len() > 12 { 3 } else { 2 };
+        let lines = (list.len() as i32 + columns - 1) / columns;
+        let h = 76 + lines * 46;
+        let r = Rect(234, (SURFACE - h) / 2, 708, h);
+        p.round(r, 0x202a36, 14);
+        p.title(Rect(r.0 + 22, r.1 + 14, 400, 36), 18, LIGHT, title);
+        self.knob(p, Rect(r.right() - 52, r.1 + 14, 36, 36), Icon::Close, close);
+        let w = (r.2 - 32 - (columns - 1) * 8) / columns;
+        for (n, (name, cmd)) in list.iter().enumerate() {
+            let at = n as i32;
+            let c = Rect(r.0 + 16 + at / lines * (w + 8), r.1 + 60 + at % lines * 46, w, 40);
+            let (on, here) = (self.zone(c, *cmd), now == Some(n));
+            let (back, ink) = match (on, here) {
+                (true, _) => (FOCUS, INK),
+                (_, true) => (BLUE, LIGHT),
+                _ => (RAISED, LIGHT),
+            };
+            p.round(c, back, 8);
+            let shift = if mark(self, n, c.0 + 12, c.1 + 12) { 46 } else { 0 };
+            p.title(Rect(c.0 + 16 + shift, c.1, w - 24 - shift, c.3), 14, ink, name);
+        }
+        self.push_target(Rect(0, 0, W as i32, SURFACE), close);
+    }
+    /// A question over the page.
+    pub(super) fn ask_popup(&mut self, p: &Pen) {
+        let Some(ask) = self.ask.clone() else { return };
+        self.targets.clear();
+        self.hint = None;
+        p.shade(Rect(0, 0, W as i32, SURFACE), 0x05080c, 0.6, 18);
+        let r = Rect(236, 146, 600, 240);
+        p.round(r, 0x202a36, 14);
+        p.title(Rect(r.0 + 28, r.1 + 22, r.2 - 56, 34), 21, LIGHT, &ask.title);
+        p.wrap(Rect(r.0 + 28, r.1 + 70, r.2 - 56, 80), 15, SUB, 24, 3, &ask.text);
+        self.button(p, Rect(r.0 + 28, r.1 + 168, 260, 48), Look::Plain, None, "Cancel", No);
+        let look = if ask.danger { Look::Danger } else { Look::Primary };
+        self.button(p, Rect(r.0 + 312, r.1 + 168, 260, 48), look, None, ask.yes, Yes);
+    }
     /// Draws a picture, or an empty card in its place; false for the card.
     pub(super) fn picture(&self, p: &Pen, r: Rect, art: &Art) -> bool {
         if let Art::Ready(picture) = art {

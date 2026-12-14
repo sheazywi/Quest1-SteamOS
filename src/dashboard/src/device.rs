@@ -239,50 +239,6 @@ fn hands(enabled: bool) -> Option<bool> {
     c.take(4096).read_to_string(&mut data).ok()?;
     Some(serde_json::from_str::<Value>(data.split_once("\r\n\r\n")?.1).ok()?["ok"] == true)
 }
-pub fn connect_wifi(ssid: &str) -> bool {
-    if !cfg!(target_os = "linux")
-        || !Path::new("/run/q1track").is_dir()
-        || env::var("USER").as_deref() != Ok("steamos")
-        || ssid.is_empty()
-        || ssid.contains('\0')
-    {
-        return false;
-    }
-    let run = |args: &[&str]| {
-        Command::new("timeout")
-            .env_remove("LD_PRELOAD")
-            .env_remove("LD_LIBRARY_PATH")
-            .args(["-k", "1", "12", "nmcli", "--wait", "10"])
-            .args(args)
-            .output()
-            .is_ok_and(|out| out.status.success())
-    };
-    run(&["connection", "up", "id", ssid]) || run(&["device", "wifi", "connect", ssid])
-}
-pub fn toggle_bluetooth(mac: &str, connect: bool) -> bool {
-    let valid = mac.len() == 17
-        && mac.bytes().enumerate().all(|(i, b)| {
-            if i % 3 == 2 {
-                b == b':'
-            } else {
-                b.is_ascii_hexdigit()
-            }
-        });
-    if !cfg!(target_os = "linux")
-        || !Path::new("/run/q1track").is_dir()
-        || env::var("USER").as_deref() != Ok("steamos")
-        || !valid
-    {
-        return false;
-    }
-    let verb = if connect { "connect" } else { "disconnect" };
-    Command::new("timeout")
-        .env_remove("LD_PRELOAD")
-        .env_remove("LD_LIBRARY_PATH")
-        .args(["-k", "1", "10", "bluetoothctl", verb, mac])
-        .output()
-        .is_ok_and(|out| out.status.success())
-}
 pub fn perform(action: Action) -> bool {
     attempt(action).is_ok()
 }

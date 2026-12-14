@@ -7,11 +7,14 @@ use std::{
 };
 
 fn output(cmd: &str, args: &[&str]) -> Option<Vec<u8>> {
+    output_in("8", cmd, args)
+}
+fn output_in(seconds: &str, cmd: &str, args: &[&str]) -> Option<Vec<u8>> {
     let data = Process::new("/usr/bin/timeout")
         .env_remove("LD_PRELOAD")
         .env_remove("LD_LIBRARY_PATH")
         .env("LC_ALL", "C")
-        .args(["-k", "1", "8", cmd])
+        .args(["-k", "1", seconds, cmd])
         .args(args)
         .output()
         .ok()?;
@@ -136,6 +139,102 @@ fn split_nmcli_line(line: &str) -> Option<(bool, u32, String, String)> {
     Some((connected, signal, security, parts[3].clone()))
 }
 
+/// The networks the headset knows: id and name.
+fn known_wifi() -> Vec<(String, String)> {
+    let list = output("/usr/bin/nmcli", &["-t", "-f", "UUID,TYPE", "connection", "show"]).unwrap_or_default();
+    let list = String::from_utf8_lossy(&list).into_owned();
+    list.lines()
+        .filter_map(|l| l.strip_suffix(":802-11-wireless"))
+        .take(64)
+        .filter_map(|id| {
+            let name = output("/usr/bin/nmcli", &["-e", "no", "-g", "802-11-wireless.ssid", "connection", "show", id])?;
+            Some((id.to_owned(), String::from_utf8_lossy(&name).trim_end_matches('\n').to_owned()))
+        })
+        .collect()
+}
+/// Devices a search found; those that give no name are not worth a line (it is their address again).
+fn found(text: &str) -> Vec<Row> {
+    text.lines()
+        .filter_map(|s| s.strip_prefix("Device ")?.split_once(' '))
+        .filter(|(mac, name)| !name.trim().is_empty() && name.replace('-', ":") != *mac)
+        .map(|(mac, name)| Row { title: name.into(), detail: "New".into(), key: mac.into(), ..Default::default() })
+        .collect()
+}
+/// q1-ui downloads. A row's key is its state: active, queued, stopped, later, paused, done; `time` is its percentage.
+fn downloads(v: &serde_json::Value) -> Vec<Row> {
+    let paused = v["paused"] == true;
+    let (speed, left) = (v["speed"].as_f64().unwrap_or(0.), v["left"].as_f64().unwrap_or(-1.));
+    let rows = v["rows"].as_array().map(Vec::as_slice).unwrap_or_default();
+    rows.iter()
+        .filter_map(|r| {
+            let (app, title) = (r[0].as_u64()? as u32, r[1].as_str()?.to_owned());
+            let done = r[2].as_f64().unwrap_or(0.).clamp(0., 100.) as u64;
+            let key = match r[3].as_str()? {
+                state if paused && state != "done" => "paused",
+                state => state,
+            };
+            let mut detail = match key {
+                "active" if speed > 0. => format!("{done}%  ·  {:.1} MB/s", speed / 1e6),
+                "active" => format!("{done}%"),
+                "paused" => format!("{done}%  ·  Paused"),
+                "queued" => "Waiting for its turn".into(),
+                "done" => "Done".into(),
+                "later" => "Later".into(),
+                _ => "Not started".into(),
+            };
+            if key == "active" && left > 0. {
+                let m = (left / 60.).ceil() as u64;
+                detail += &match m {
+                    0..60 => format!("  ·  {m} min left"),
+                    _ => format!("  ·  {} h {} min left", m / 60, m % 60),
+                };
+            }
+            Some(Row { title, detail, key: key.into(), active: key == "active", app, time: done, ..Default::default() })
+        })
+        .collect()
+}
+/// q1-ui notifications. `saved` is the kind, `active` is unread, `key` a friend's avatar.
+fn notices(v: &serde_json::Value) -> Vec<Row> {
+    let rows = v.as_array().map(Vec::as_slice).unwrap_or_default();
+    rows.iter()
+        .filter_map(|r| {
+            Some(Row {
+                saved: r[0].as_str()?.into(),
+                title: r[1].as_str()?.into(),
+                detail: r[2].as_str()?.into(),
+                app: r[3].as_u64().unwrap_or(0) as u32,
+                time: r[4].as_u64().unwrap_or(0),
+                active: r[5] == true,
+                key: r[6].as_str().unwrap_or_default().into(),
+            })
+        })
+        .collect()
+}
+/// A friend's face, or a game's picture: the key becomes the file.
+fn with_pictures(mut rows: Vec<Row>) -> Vec<Row> {
+    let face = |h: &str| (format!("https://avatars.steamstatic.com/{h}_full.jpg"), format!("{h}_full.jpg"));
+    let faces: Vec<_> = rows.iter().filter(|r| valid_avatar_hash(&r.key)).map(|r| face(&r.key)).collect();
+    let games: Vec<_> = rows
+        .iter()
+        .filter(|r| r.app > 0)
+        .map(|r| {
+            let at = "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps";
+            (format!("{at}/{}/header.jpg", r.app), format!("{}.jpg", r.app))
+        })
+        .collect();
+    let (friends, store) = (cache_dir("q1-avatars"), cache_dir("q1-notices"));
+    pictures(&friends, &faces);
+    pictures(&store, &games);
+    for r in &mut rows {
+        r.key = if valid_avatar_hash(&r.key) {
+            cached(&friends, &format!("{}_full.jpg", r.key))
+        } else {
+            cached(&store, &format!("{}.jpg", r.app))
+        };
+    }
+    rows
+}
+
 impl View {
     pub fn remote_rows(self) -> bool {
         matches!(
@@ -188,6 +287,7 @@ impl View {
                             detail: if discount > 0 { format!("-{discount}%  ·  {price}") } else { price },
                             key: file,
                             active: discount > 0,
+                            ..Default::default()
                         })
                     }
                 }
@@ -197,14 +297,17 @@ impl View {
                 }
                 Some(rows)
             }
-            Self::Downloads | Self::Friends | Self::Notifications => {
-                let cmd = if self == Self::Downloads {
-                    "downloads"
-                } else {
-                    "friends"
-                };
+            Self::Downloads => {
+                let data = output("/usr/local/bin/q1-ui", &["downloads"])?;
+                Some(downloads(&serde_json::from_slice(&data).ok()?))
+            }
+            Self::Notifications => {
+                let data = output("/usr/local/bin/q1-ui", &["notifications"])?;
+                Some(with_pictures(notices(&serde_json::from_slice(&data).ok()?)))
+            }
+            Self::Friends => {
                 let items: Vec<Vec<String>> =
-                    serde_json::from_slice(&output("/usr/local/bin/q1-ui", &[cmd])?).ok()?;
+                    serde_json::from_slice(&output("/usr/local/bin/q1-ui", &["friends"])?).ok()?;
                 let dir = cache_dir("q1-avatars");
                 let wanted: Vec<_> = items
                     .iter()
@@ -227,7 +330,7 @@ impl View {
                             };
                             let detail = v.remove(1);
                             let title = v.remove(0);
-                            let active = self != Self::Downloads && detail != "Offline";
+                            let active = detail != "Offline";
                             let key = if valid_avatar_hash(&hash) {
                                 cached(&dir, &format!("{hash}_full.jpg"))
                             } else {
@@ -238,12 +341,14 @@ impl View {
                                 detail,
                                 key,
                                 active,
+                                ..Default::default()
                             })
                         })
                         .collect(),
                 )
             }
             Self::Wifi => {
+                let known = known_wifi();
                 let data = output(
                     "/usr/bin/nmcli",
                     &[
@@ -271,13 +376,18 @@ impl View {
                         .map(|(connected, quality, mode, ssid)| Row {
                             title: ssid.clone(),
                             detail: format!("{mode}  ·  {quality}%"),
+                            saved: known.iter().find(|k| k.1 == ssid).map(|k| k.0.clone()).unwrap_or_default(),
                             key: ssid,
                             active: connected,
+                            ..Default::default()
                         })
                         .collect(),
                 )
             }
             Self::Blue => {
+                if rescan {
+                    let _ = output_in("10", "/usr/bin/bluetoothctl", &["--timeout", "8", "scan", "on"]);
+                }
                 let paired = output("/usr/bin/bluetoothctl", &["devices", "Paired"])?;
                 let connected_raw =
                     output("/usr/bin/bluetoothctl", &["devices", "Connected"]).unwrap_or_default();
@@ -303,11 +413,19 @@ impl View {
                             },
                             key: mac.into(),
                             active: is_conn,
+                            saved: "paired".into(),
+                            ..Default::default()
                         })
                     })
                     .take(64)
                     .collect();
                 rows.sort_by(|a, b| b.active.cmp(&a.active));
+                if rescan && let Some(all) = output("/usr/bin/bluetoothctl", &["devices"]) {
+                    let near = found(&String::from_utf8_lossy(&all));
+                    let new: Vec<Row> =
+                        near.into_iter().filter(|n| !rows.iter().any(|r| r.key == n.key)).take(24).collect();
+                    rows.extend(new);
+                }
                 Some(rows)
             }
             _ => None,
@@ -315,6 +433,21 @@ impl View {
     }
 }
 
+#[test]
+fn rows_of_q1_ui() {
+    let v = serde_json::json!({"paused": false, "speed": 12_300_000, "left": 130,
+        "rows": [[10, "A", 42, "active"], [11, "B", 0, "queued"], [12, "C", 100, "done"]]});
+    let rows = downloads(&v);
+    assert_eq!(rows[0].detail, "42%  ·  12.3 MB/s  ·  3 min left");
+    assert_eq!((rows[0].active, rows[0].time, rows[2].detail.as_str()), (true, 42, "Done"));
+    let held = serde_json::json!({"paused": true, "rows": [[10, "A", 42, "active"]]});
+    assert_eq!((downloads(&held)[0].key.as_str(), downloads(&held)[0].active), ("paused", false));
+    assert!(downloads(&serde_json::json!(null)).is_empty());
+    let n = notices(&serde_json::json!([["sale", "On sale", "Game", 10, 99, true, ""], ["bad"]]));
+    assert_eq!((n.len(), n[0].app, n[0].time, n[0].active), (1, 10, 99, true));
+    let near = found("Device AA:BB:CC:DD:EE:FF Headphones\nDevice AA:BB:CC:DD:EE:00 AA-BB-CC-DD-EE-00\n[NEW] x\n");
+    assert_eq!((near.len(), near[0].title.as_str()), (1, "Headphones"));
+}
 #[test]
 fn nmcli_parsing() {
     assert_eq!(

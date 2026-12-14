@@ -1,3 +1,5 @@
+mod inbox;
+mod installs;
 mod led;
 mod menu;
 mod quality;
@@ -185,6 +187,23 @@ fn main() -> Result<()> {
         Some("menu") => menu::run(),
         Some("catalog") => stream::catalog(),
         Some("friends" | "downloads") => stream::page(&std::env::args().nth(1).unwrap()),
+        Some("notifications") => inbox::run(std::env::args().nth(2).as_deref()),
+        Some(what @ ("install-check" | "install" | "uninstall")) => {
+            let id = std::env::args().nth(2).ok_or("missing game")?.parse()?;
+            let done = match what {
+                "install" => installs::install(id),
+                "uninstall" => installs::uninstall(id),
+                _ => installs::check(id),
+            };
+            if let Err(code) = done {
+                std::process::exit(100 + i32::from(code));
+            }
+            Ok(())
+        }
+        Some("download") => {
+            let id = std::env::args().nth(3).map_or(Ok(0), |v| v.parse())?;
+            installs::download(&std::env::args().nth(2).unwrap_or_default(), id)
+        }
         // stream <game> [vr]: on failure the exit code is 100 + Steam's reason
         Some("stream") => {
             let id = std::env::args().nth(2).ok_or("missing game")?.parse()?;
@@ -199,6 +218,6 @@ fn main() -> Result<()> {
         Some("stop-stream") => stream::stop(),
         Some("vr-stream") => stream::vr_start(),
         Some("stop-vr-stream") => stream::vr_stop(),
-        _ => Err("expected patch, menu, catalog, stream, quality, desktop, stop-stream, vr-stream or stop-vr-stream".into()),
+        _ => Err("expected patch, menu, catalog, friends, downloads, download, install-check, install, uninstall, notifications, stream, quality, desktop, stop-stream, vr-stream or stop-vr-stream".into()),
     }
 }

@@ -75,6 +75,10 @@ static float theaterCurv = 0.28f;
 static float theaterDown = 0.04f;
 static std::chrono::steady_clock::time_point nextStreamCheck;
 static void place_overlay(VROverlayHandle_t o, float dist, float down);
+// The panel in the room, the user's (Settings > Panel and screen): its width, its distance, how far under the eyes.
+// With the PC's screen behind it, it comes a little closer and lower.
+static float panelWidth = 2.25f, panelDist = 1.8f, panelDown = 0.06f, panelCurve = 0.24f;
+static void place_panel();
 
 static bool find_stream_overlay(IVROverlay *ov, VROverlayHandle_t *out)
 {
@@ -212,9 +216,7 @@ static void toggle_quick(bool dashboardOpen)
     quickState = dashboardOpen || quickState == 2 ? 0 : 2;
     if (quickPanel) {
         if (quickState == 2) {
-            float dist = streamWasActive ? 1.65f : 1.8f;
-            float down = streamWasActive ? 0.10f : 0.06f;
-            place_overlay(quickPanel, dist, down);
+            place_panel();
             auto err = VROverlay()->ShowOverlay(quickPanel);
             fprintf(stderr, "q1-panel: quickPanel shown (err=%d)\n", (int)err);
         } else {
@@ -259,12 +261,21 @@ static bool pc_dashboard(const char *type)
 
 // The STEAM button: our panel, but in a Steam Link VR session the PC's dashboard (ours only closes there, and opens
 // when the PC's cannot be reached).
+static bool steamHere; // Settings > Controls: this panel in a session too
 static void steam_tap()
 {
-    if (vrSessionWasActive && quickState != 2 && pc_dashboard("remote_dashboard_toggle")) return;
+    if (!steamHere && vrSessionWasActive && quickState != 2 && pc_dashboard("remote_dashboard_toggle")) return;
     toggle_quick(false);
 }
 
+// The panel's "PC's dashboard" button: ours closes and the PC's opens in the picture.
+extern "C" bool pc_dashboard_toggle()
+{
+    if (!pc_dashboard("remote_dashboard_toggle")) return false;
+    if (quickState == 2) toggle_quick(false);
+    return true;
+}
+extern "C" void steam_here(bool on) { steamHere = on; }
 static void on_sys_button(bool down, std::chrono::steady_clock::time_point now)
 {
     if (down && !sysDown) sysDownSince = now;
@@ -302,7 +313,7 @@ static void poll_trigger(bool dashboardOpen)
                        sev.trackedDeviceIndex == k_unTrackedDeviceIndex_Hmd) {
                 if (VRApplications()->GetCurrentSceneProcessId() == 0 && !vrSessionWasActive) {
                     quickState = 2;
-                    place_overlay(quickPanel, 1.8f, 0.06f);
+                    place_panel();
                     VROverlay()->ShowOverlay(quickPanel);
                     fprintf(stderr, "q1-panel: headset worn, quickPanel shown\n");
                 }
@@ -551,12 +562,12 @@ extern "C" bool show(uint32_t w, uint32_t h)
     if (!quickPanel)
         ov->CreateOverlay("quest1.native.quick", "Quest Quick Panel", &quickPanel);
     if (quickPanel) {
-        HmdMatrix34_t m = {{{1, 0, 0, 0}, {0, 1, 0, -0.06f}, {0, 0, 1, -1.8f}}};
+        HmdMatrix34_t m = {{{1, 0, 0, 0}, {0, 1, 0, -panelDown}, {0, 0, 1, -panelDist}}};
         ov->SetOverlayTransformTrackedDeviceRelative(quickPanel, k_unTrackedDeviceIndex_Hmd, &m);
-        ov->SetOverlayWidthInMeters(quickPanel, 2.25f);
+        ov->SetOverlayWidthInMeters(quickPanel, panelWidth);
         ov->SetOverlayInputMethod(quickPanel, VROverlayInputMethod_Mouse);
         ov->SetOverlayMouseScale(quickPanel, &scale);
-        ov->SetOverlayCurvature(quickPanel, 0.24f);
+        ov->SetOverlayCurvature(quickPanel, panelCurve);
         ov->SetOverlayFlag(quickPanel, VROverlayFlags_EnableClickStabilization, true);
         ov->SetOverlayFlag(quickPanel, VROverlayFlags_SendVRSmoothScrollEvents, true);
         ov->SetOverlayFlag(quickPanel, VROverlayFlags_MakeOverlaysInteractiveIfVisible, true);
@@ -567,7 +578,7 @@ extern "C" bool show(uint32_t w, uint32_t h)
         prevScenePid = VRApplications()->GetCurrentSceneProcessId();
         if (!resident || !prevScenePid) {
             quickState = 2;
-            place_overlay(quickPanel, 1.8f, 0.06f);
+            place_panel();
             auto err = ov->ShowOverlay(quickPanel);
             fprintf(stderr, "q1-panel: standalone show quickPanel (err=%d, scene=%u)\n",
                     (int)err, prevScenePid);
@@ -619,6 +630,45 @@ static void place_overlay(VROverlayHandle_t o, float dist, float down)
                         {-fx, 0, fz, m.m[2][3] - dist * fz}}};
     VROverlay()->SetOverlayTransformAbsolute(o, vr::TrackingUniverseStanding, &t);
     if (o == barPanel) barM = t;
+}
+
+static void place_panel()
+{
+    place_overlay(quickPanel, streamWasActive ? panelDist - 0.15f : panelDist,
+                  streamWasActive ? panelDown + 0.04f : panelDown);
+}
+
+extern "C" void panel_config(float width, float dist, float height, float curve, bool place)
+{
+    panelWidth = width, panelDist = dist, panelDown = -height, panelCurve = curve;
+    if (!quickPanel) return;
+    auto ov = VROverlay();
+    ov->SetOverlayWidthInMeters(quickPanel, width);
+    ov->SetOverlayCurvature(quickPanel, curve);
+    if (place && quickState == 2) place_panel();
+}
+
+// SteamVR's settings for the settings pages (options.rs): kind 0 bool, 1 int, 2 float. False: no such key.
+extern "C" bool setting_get(const char *section, const char *name, int kind, float *value)
+{
+    EVRSettingsError err = VRSettingsError_None;
+    auto s = VRSettings();
+    *value = kind == 0   ? (s->GetBool(section, name, &err) ? 1.f : 0.f)
+             : kind == 1 ? (float)s->GetInt32(section, name, &err)
+                         : s->GetFloat(section, name, &err);
+    return err == VRSettingsError_None;
+}
+
+extern "C" bool setting_set(const char *section, const char *name, int kind, float value)
+{
+    EVRSettingsError err = VRSettingsError_None;
+    auto s = VRSettings();
+    if (kind == 0) s->SetBool(section, name, value > 0.5f, &err);
+    else if (kind == 1) s->SetInt32(section, name, (int32_t)std::lround(value), &err);
+    else s->SetFloat(section, name, value, &err);
+    if (err != VRSettingsError_None)
+        fprintf(stderr, "q1-panel: setting %s/%s: error %d\n", section, name, (int)err);
+    return err == VRSettingsError_None;
 }
 
 extern "C" bool bar_submit(const uint8_t *pixels, uint32_t w, uint32_t h)
@@ -810,7 +860,7 @@ static void poll_stream_overlay(IVROverlay *ov, std::chrono::steady_clock::time_
         fprintf(stderr, "q1-panel: VR scene ended\n");
         if (standalone && quickState == 0 && quickPanel) {
             quickState = 2;
-            place_overlay(quickPanel, 1.8f, 0.06f);
+            place_panel();
             ov->ShowOverlay(quickPanel);
             fprintf(stderr, "q1-panel: VR ended, quickPanel shown\n");
         }
@@ -850,7 +900,7 @@ static void poll_stream_overlay(IVROverlay *ov, std::chrono::steady_clock::time_
         if (standalone && VRApplications()->GetCurrentSceneProcessId() == 0 && quickState == 0 &&
             quickPanel) {
             quickState = 2;
-            place_overlay(quickPanel, 1.8f, 0.06f);
+            place_panel();
             ov->ShowOverlay(quickPanel);
         }
     }
@@ -883,7 +933,7 @@ extern "C" void quick_reset()
     // forget the dragged bar's placement. In a Steam Link VR session the panel is the dashboard, so this is how the
     // user gets it back in view without closing and reopening it.
     if (quickPanel && quickState == 2) {
-        place_overlay(quickPanel, streamWasActive ? 1.65f : 1.8f, streamWasActive ? 0.10f : 0.06f);
+        place_panel();
         ov->ShowOverlay(quickPanel);
     }
     if (cinemaEnabled && cinemaPid > 0) {
@@ -986,7 +1036,7 @@ extern "C" bool visible()
             if (quickPanel) ov->HideOverlay(quickPanel);
         } else if (pid == 0 && prevScenePid != 0 && quickState == 0 && !streamWasActive) {
             quickState = 2;
-            place_overlay(quickPanel, 1.8f, 0.06f);
+            place_panel();
             if (quickPanel) ov->ShowOverlay(quickPanel);
             fprintf(stderr, "q1-panel: scene exited, quickPanel shown\n");
         }
@@ -1062,7 +1112,7 @@ extern "C" void quick_show()
     if (VROverlay()->IsDashboardVisible()) return;
     quickState = 2;
     if (quickPanel) {
-        place_overlay(quickPanel, 1.6f, 0.06f);
+        place_panel();
         VROverlay()->ShowOverlay(quickPanel);
     }
 }
@@ -1159,6 +1209,10 @@ extern "C" int next_event(float *x, float *y)
                 return ev.eventType == VREvent_MouseMove ? 1 : 2;
             return ev.eventType == VREvent_MouseMove ? 7 : 8;
         }
+        // the trigger let go, or the laser off the panel: a slider held is let go
+        if (ev.eventType == VREvent_FocusLeave || (ev.eventType == VREvent_MouseButtonUp &&
+            ev.data.mouse.button == VRMouseButton_Left))
+            return 9;
         if (ev.eventType == VREvent_ScrollDiscrete || ev.eventType == VREvent_ScrollSmooth) {
             *x = ev.data.scroll.xdelta;
             *y = ev.data.scroll.ydelta;
@@ -1212,6 +1266,10 @@ extern "C" int next_event(float *x, float *y)
             *y = ev.data.mouse.y;
             return ev.eventType == VREvent_MouseMove ? 1 : 2;
         }
+        // the trigger let go, or the laser off the panel: a slider held is let go
+        if (ev.eventType == VREvent_FocusLeave || (ev.eventType == VREvent_MouseButtonUp &&
+            ev.data.mouse.button == VRMouseButton_Left))
+            return 9;
         // Thumbstick / trackpad: page the lists like the SteamOS dashboard does.
         if (ev.eventType == VREvent_ScrollDiscrete || ev.eventType == VREvent_ScrollSmooth) {
             *x = ev.data.scroll.xdelta;

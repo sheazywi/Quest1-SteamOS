@@ -318,6 +318,37 @@ its covers, 71.8 fps in vrcompositor, a snapshot of it in the panels looks like 
 and a stand-in for vrlink's mailbox: 6 of 6 STEAM taps reach the PC, the Menu long press opens our panel, a tap closes
 it. Not checked: worn, with the laser on each page; a real PC stream.
 
+## 2026-12-14 — The screens that sent the user into Steam, in our panel
+
+cairo stays: the panel with the library loaded uses 21 MB where the gpui prototype of 12 Dec used 72 MB (PSS), and it
+draws only when something changes, with no GPU work of its own.
+
+- **Settings** (`options.rs`, `ui/settings.rs`): pages of switches, sliders and menus in the look of SteamVR's own,
+  only with what does something on this headset. Bench of 14 Dec: the aurora's keys act live; no effect from
+  `hmdDisplayColorGain*`, contrast, sharpening, `overlayRenderQuality_2`, stage/skydome/floor, grid and play-area
+  colours, `envBrightnessNominal`; the boundary and pointer keys could not be seen (no good tracking on the bench).
+- **Wi-Fi and Bluetooth** (`tasks.rs`): a password keyboard, join, forget, scan and pair. The password goes to
+  NetworkManager through `nmcli connection edit`'s standard input, never in a command line or a log; a network that
+  does not connect is deleted.
+- **Library**: Steam's collections, Install here (the size is asked of Steam first; a licence to accept is left to the
+  PC) and Uninstall (`q1-ui install-check|install|uninstall`, over `SteamClient.Installs`).
+- **Downloads**: progress, speed, pause, resume, start now, remove (`q1-ui download`).
+- **Notifications**: Steam's own, read from the account through the page's connection (`q1-ui notifications`), with a
+  dot on the bell. The message classes are found by their names in Steam's bundle: check after a Steam update.
+- **Quick settings**: the clock in the dock opens volume, brightness, Wi-Fi, Bluetooth, room view, input, sleep.
+- **Steam Link VR**: Settings > Controls > "STEAM in PC VR" chooses the PC's dashboard (the default) or this panel;
+  My PC has a "PC's dashboard" button. The left Menu long press opens the panel either way.
+
+Checked on the headset: q1-ui's catalog (291 games, 5 collections), downloads, notifications and install-check; the
+slow settings read and written back (`cargo test on_the_headset -- --ignored`, built for arm64); nmcli's password
+path on a network that does not exist; with the stream simulator, both settings of the STEAM button and the Menu long
+press. **Not checked: worn**, with the laser on each page; joining a real network; pairing a device; an install, an
+uninstall and a download's buttons; a real PC session.
+
+Steam's own VR windows are still made at its start. Closing all 8 (`g_PopupManager`) saved 75 MB of the web helpers'
+708 MB (PSS and swap); q1-ui still worked, since it talks to the hidden SharedJSContext page, which is most of the
+rest. Not done: Steam's dashboard and chat would be gone until Steam restarts.
+
 `src/preview.rs` draws every page to PNG and times it; built for arm64 it does so on the headset:
 `Q1_PREVIEW_DIR=/tmp/pages cargo test --release --lib preview -- --ignored --nocapture`. The pictures show the local
 Steam library: don't commit them.

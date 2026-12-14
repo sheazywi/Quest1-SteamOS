@@ -57,6 +57,8 @@ pub enum Own {
     ScreenDist,
     ScreenCurve,
     Clock24,
+    /// the STEAM button in a Steam Link VR session: the PC's dashboard, or this panel
+    SteamHere,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Unit {
@@ -248,6 +250,8 @@ pub static OPTIONS: &[Opt] = &[
         Switch, Vr(OURS, "handAutoSwitch", Bool), 1.),
     opt(Tab::Input, "", "Ignore STEAM while moving", "A fast swing does not press it by accident",
         Switch, Vr(OURS, "ignoreSystemWhileMoving", Bool), 1.),
+    opt(Tab::Input, "", "STEAM in PC VR", "What the button opens while your PC draws the game",
+        Pick(&[("PC's dashboard", 0.), ("This panel", 1.)]), Store::Own(Own::SteamHere), 0.),
     opt(Tab::Input, "Pointer", "Ray", "How thick the ray is",
         Slide(0.2, 3., 0.1, 1., Percent), Vr("dashboard", "laserRayWidthScale", Float), 0.8),
     opt(Tab::Input, "", "Ray length", "How far from your hand the ray is drawn",
@@ -349,6 +353,11 @@ impl Store {
     pub fn slow(self) -> bool {
         matches!(self, Level(_) | Mute(_) | Hud | Zone | Led(_) | Remote(_) | Hands)
     }
+}
+pub const VOLUME: Store = Level("@DEFAULT_AUDIO_SINK@");
+pub const BRIGHTNESS: Store = Vr("steamvr", "analogGain", Float);
+pub fn index(store: Store) -> Option<usize> {
+    OPTIONS.iter().position(|o| o.store == store)
 }
 pub fn of(tab: Tab) -> impl Iterator<Item = usize> {
     OPTIONS.iter().enumerate().filter(move |(_, o)| o.tab == tab).map(|v| v.0)
@@ -505,7 +514,7 @@ pub fn about() -> Vec<(&'static str, String)> {
     let disk = output(&["df", "-kP", "/home"]).and_then(|t| {
         let mut f = t.lines().nth(1)?.split_whitespace().skip(1).map(|v| v.parse::<f64>().unwrap_or(0.) / 1048576.);
         let (size, _, free) = (f.next()?, f.next()?, f.next()?);
-        Some(format!("{free:.0} GB free of {size:.0} GB"))
+        (size > 0.).then(|| format!("{free:.0} GB free"))
     });
     let up = fs::read_to_string("/proc/uptime")
         .ok()
@@ -574,6 +583,7 @@ fn the_table_is_sound() {
         };
         assert!(fits || o.default.is_nan(), "{}'s default", o.name);
     }
+    assert!([VOLUME, BRIGHTNESS, Room, Hands].into_iter().all(|s| index(s).is_some()));
     // a dark panel would leave the user in the dark
     assert!(OPTIONS[0].kind.at(0.) > 0.01);
 }
@@ -593,4 +603,20 @@ fn files_are_edited_not_replaced() {
 fn the_panels_own_settings_are_checked() {
     let got = own_parse("PanelDist\t2.5\nPanelWidth\t90\nCinema\t0\nOther\t1\nPanelCurve\tNaN\n");
     assert_eq!(got, [(Own::PanelDist, 2.5), (Own::Cinema, 0.)]);
+}
+/// Run on the headset as steamos (docs/desktop.md): each thing the thread reads is written back as it is.
+#[test]
+#[ignore]
+fn on_the_headset_what_is_read_is_written_back() {
+    for tab in [Tab::Sound, Tab::Stream, Tab::System] {
+        for (i, v) in read_slow(tab) {
+            let o = &OPTIONS[i];
+            println!("{} / {}: {v:?}", o.group, o.name);
+            // one Remote Play write is enough: it goes through the same message
+            if let Some(v) = v.filter(|_| !matches!(o.store, Remote(k) if k != "quality")) {
+                assert!(write_slow(o.store, v), "{} not written", o.name);
+            }
+        }
+    }
+    println!("{:?}", about());
 }

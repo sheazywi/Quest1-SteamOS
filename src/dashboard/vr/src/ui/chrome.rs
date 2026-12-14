@@ -166,6 +166,9 @@ impl Panel {
         if self.live() {
             p.circle(576, DOCK_Y + 15, 5, GREEN);
         }
+        if self.notices.iter().any(|n| n.active) {
+            p.circle(720, DOCK_Y + 16, 5, BLUE);
+        }
         // Batteries: left controller, right controller, headset
         let r = Rect(776, DOCK_Y + 6, 98, 44);
         if self.zone(r, Go(View::Power)) {
@@ -186,10 +189,12 @@ impl Panel {
             }
         }
         let r = Rect(878, DOCK_Y + 6, 86, 44);
-        let on = self.zone(r, Go(View::Performance));
+        let on = self.zone(r, Glance);
+        if on || self.glance {
+            p.round(r, if on { FOCUS } else { 0x33404f }, 10);
+        }
         if on {
-            p.round(r, FOCUS, 10);
-            name = Some((r, "Performance"));
+            name = Some((r, "Quick settings"));
         }
         let clock = if self.clock.is_empty() { "—:—" } else { &self.clock };
         p.put(r, 16, if on { INK } else { LIGHT }, true, Align::Center, clock);
@@ -266,6 +271,62 @@ impl Panel {
             p.title(Rect(r.0 + 58, r.1, 200, r.3), 17, ink, name);
         }
         self.push_target(Rect(0, 0, W as i32, H as i32), MenuDismiss);
+    }
+    /// The quick settings, over the page: what is changed often, one tap away from anywhere.
+    pub(super) fn glance_popup(&mut self, p: &Pen) {
+        use crate::options::{BRIGHTNESS, Store, VOLUME, index};
+        self.targets.clear();
+        self.hint = None;
+        p.shade(Rect(0, 0, W as i32, SURFACE), 0x05080c, 0.5, 18);
+        let r = Rect(608, 92, 400, 430);
+        p.round(r, 0x18202a, 16);
+        p.title(Rect(r.0 + 20, r.1 + 12, 240, 36), 18, LIGHT, "Quick settings");
+        self.knob(p, Rect(r.right() - 52, r.1 + 12, 36, 36), Icon::Close, CloseGlance);
+        for (n, (icon, store)) in [(Icon::Sound, VOLUME), (Icon::Sun, BRIGHTNESS)].into_iter().enumerate() {
+            let y = r.1 + 60 + n as i32 * 54;
+            p.round(Rect(r.0 + 16, y, r.2 - 32, 46), PANEL, 10);
+            p.icon(r.0 + 40, y + 23, icon, SUB, PANEL);
+            let Some(i) = index(store) else { continue };
+            match self.value(i) {
+                Some(v) => self.slider(p, i, Rect(r.0 + 68, y + 5, r.2 - 100, 36), v),
+                None => {
+                    p.put(Rect(r.0 + 68, y, r.2 - 100, 46), 14, DIM, true, Align::Center, "…");
+                }
+            }
+        }
+        let (room, hands) = (self.stats.room, self.stats.hands == "hands");
+        let wifi = if self.stats.wifi == "up" { "Connected" } else { "Off" };
+        let set = |store, v: bool| index(store).map(|i| Set(i, v as u8 as f32));
+        let sleep = if self.confirm == Some(Action::Sleep) { "Press again" } else { "Now" };
+        let input = if hands { "Hands" } else { "Controllers" };
+        let tiles = [
+            (Icon::Wifi, "Wi-Fi", wifi, Some(Go(View::Wifi)), self.stats.wifi == "up"),
+            (Icon::Bluetooth, "Bluetooth", "Devices", Some(Go(View::Blue)), false),
+            (Icon::Headset, "Room view", if room { "On" } else { "Off" }, set(Store::Room, !room), room),
+            (Icon::Pointer, "Input", input, set(Store::Hands, !hands), hands),
+            (Icon::Screen, "This panel", "Bring it here", Some(ResetPanel), false),
+            (Icon::Power, "Sleep", sleep, Some(Run(Action::Sleep)), false),
+        ];
+        for (n, (icon, name, text, cmd, lit)) in tiles.into_iter().enumerate() {
+            let n = n as i32;
+            let c = Rect(r.0 + 16 + n % 2 * 188, r.1 + 172 + n / 2 * 64, 180, 56);
+            let on = cmd.is_some_and(|cmd| self.zone(c, cmd));
+            let (back, ink, sub) = match (on, lit) {
+                (true, _) => (FOCUS, INK, 0x46525f),
+                (_, true) => (BLUE, LIGHT, 0xd6ecff),
+                _ => (RAISED, LIGHT, SUB),
+            };
+            p.round(c, back, 10);
+            p.icon(c.0 + 26, c.1 + 28, icon, ink, back);
+            p.title(Rect(c.0 + 50, c.1 + 8, 126, 20), 14, ink, name);
+            p.label(Rect(c.0 + 50, c.1 + 29, 126, 18), 12, sub, text);
+        }
+        let y = r.bottom() - 62;
+        self.button(p, Rect(r.0 + 16, y, 180, 46), Look::Plain, Some(Icon::Settings), "All settings", Go(View::Controls));
+        self.button(p, Rect(r.0 + 204, y, 180, 46), Look::Plain, Some(Icon::Chart), "Performance", Go(View::Performance));
+        // nothing beside it is pressed, a press there closes it
+        self.push_target(r, Glance);
+        self.push_target(Rect(0, 0, W as i32, H as i32), CloseGlance);
     }
     pub(super) fn warning_page(&mut self, p: &Pen) {
         p.round(Rect(0, 0, W as i32, SURFACE), BG, 18);

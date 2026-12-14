@@ -166,7 +166,7 @@ pub fn root() -> std::path::PathBuf {
         .unwrap_or_default()
         .join(".local/share/Steam")
 }
-fn remote() -> Option<HashMap<u32, Game>> {
+fn remote() -> Option<(HashMap<u32, Game>, Sets)> {
     let data = std::process::Command::new("timeout")
         .env_remove("LD_PRELOAD")
         .env_remove("LD_LIBRARY_PATH")
@@ -177,8 +177,10 @@ fn remote() -> Option<HashMap<u32, Game>> {
         return None;
     }
     type Row = (u32, String, u64, u64, u64, bool, bool, bool);
-    let rows: Vec<Row> = serde_json::from_slice(&data.stdout).ok()?;
-    Some(
+    let mut all: serde_json::Value = serde_json::from_slice(&data.stdout).ok()?;
+    let rows: Vec<Row> = serde_json::from_value(all["games"].take()).ok()?;
+    let sets = serde_json::from_value(all["collections"].take()).unwrap_or_default();
+    Some((
         rows.into_iter()
             .map(|(id, title, last, minutes, recent, pc, vr, vr_only)| {
                 (
@@ -197,13 +199,16 @@ fn remote() -> Option<HashMap<u32, Game>> {
                 )
             })
             .collect(),
-    )
+        sets,
+    ))
 }
-pub fn load(installed: &[(u32, String)]) -> Vec<Game> {
+/// The user's collections of games: name, games.
+pub type Sets = Vec<(String, Vec<u32>)>;
+pub fn load(installed: &[(u32, String)]) -> (Vec<Game>, Sets) {
     let root = root();
     let live = remote();
     let fallback = live.is_none();
-    let mut games = live.unwrap_or_default();
+    let (mut games, sets) = live.unwrap_or_default();
     let mut files = fs::read_dir(root.join("userdata"))
         .into_iter()
         .flatten()
@@ -234,7 +239,7 @@ pub fn load(installed: &[(u32, String)]) -> Vec<Game> {
         .filter(|g| !g.title.is_empty())
         .collect();
     list.sort_by_key(|g| (std::cmp::Reverse(g.last), g.id));
-    list
+    (list, sets)
 }
 pub fn screenshots() -> Vec<(u32, String, std::path::PathBuf)> {
     let mut out = vec![];

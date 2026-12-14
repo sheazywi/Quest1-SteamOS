@@ -46,7 +46,11 @@ impl Panel {
         p.round(r, PANEL, 12);
         let vr = self.vr_stream_active || (!self.stream_active && self.stats.link);
         let (state, title, text) = if vr {
-            ("CONNECTED", "Steam Link VR".into(), "Your PC draws everything. Tap STEAM for its dashboard.")
+            ("CONNECTED", "Steam Link VR".into(), if self.steam_here {
+                "Your PC draws everything. Tap STEAM for this panel."
+            } else {
+                "Your PC draws everything. Tap STEAM for its dashboard."
+            })
         } else if self.stream_active {
             let text = if self.mouse {
                 "Point and click on the screen. Tap STEAM to show or hide this panel."
@@ -65,6 +69,7 @@ impl Panel {
         let y = r.1 + 28;
         let (a, b) = (Rect(RIGHT - 424, y, 196, 52), Rect(RIGHT - 216, y, 196, 52));
         if vr {
+            self.button(p, a, Look::Primary, Some(Icon::Steam), "PC's dashboard", PcDashboard);
             self.button(p, b, Look::Danger, Some(Icon::Close), "Disconnect", Run(Action::StopVrStream));
         } else if self.stream_active {
             self.button(p, a, Look::Primary, Some(Icon::Screen), "Show screen", TheaterFocus);

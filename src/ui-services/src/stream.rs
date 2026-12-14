@@ -25,11 +25,17 @@ const pickHost = () => {
 };
 "#;
 const LIST: &str = r#"
-return appStore.allApps.filter(a => a.app_type === 1 && a.appid > 0 && a.display_name)
+const games = appStore.allApps.filter(a => a.app_type === 1 && a.appid > 0 && a.display_name)
     .sort((a,b) => b.rt_last_time_played - a.rt_last_time_played)
     .slice(0,4096).map(a => [a.appid, a.display_name.slice(0,128), a.rt_last_time_played || 0,
     a.minutes_playtime_forever || 0, a.minutes_playtime_last_two_weeks || 0,
     !!pick(a), !!(a.vr_supported || a.vr_only), !!a.vr_only]);
+const known = new Set(games.map(g => g[0]));
+const collections = collectionStore.userCollections.slice(0, 64)
+    .map(c => [String(c.displayName ?? c.m_strName ?? '').slice(0, 60),
+        [...(c.allApps ?? [])].map(a => a.appid).filter(id => known.has(id))])
+    .filter(c => c[0] && c[1].length);
+return {games, collections};
 "#;
 
 pub fn call(body: &str) -> Result<Value> {
@@ -54,17 +60,28 @@ pub fn page(kind: &str) -> Result<()> {
         }).sort((a,b)=>Number(a[1]==='Offline')-Number(b[1]==='Offline'));"#
         }
         "downloads" => {
-            r#"return [...downloadsStore.QueuedTransfers,...downloadsStore.UnqueuedTransfers].slice(0,256).map(d=>{
-          const a=appStore.GetAppOverviewByAppID(d.appid);
-          const state=a?.per_client_data?.[0];
-          return [String(a?.display_name||'Transfer').slice(0,100),state?.status_percentage==null?'Queued':Math.round(state.status_percentage)+'%'];
-        });"#
+            r#"const now = downloadsStore.LocalDownloadOverview ?? {};
+        const row = (d, state) => {
+          const a = appStore.GetAppOverviewByAppID(d.appid);
+          const at = Math.max(...(d.update_type_info ?? []).filter(t => t.has_update).map(t => t.overall_percent_complete ?? 0), 0);
+          const live = d.appid === now.update_appid && d.active;
+          return [d.appid, String(a?.display_name || 'Steam update').slice(0, 100),
+            Math.round(live ? now.overall_percent_complete ?? at : at), d.paused ? 'paused' : live ? 'active' : state];
+        };
+        const rows = [...downloadsStore.QueuedTransfers.map(d => row(d, 'queued')),
+          ...downloadsStore.UnqueuedTransfers.map(d => row(d, 'stopped')),
+          ...downloadsStore.ScheduledTransfers.map(d => row(d, 'later')),
+          ...downloadsStore.RecentlyCompleted.map(d => row(d, 'done'))];
+        const seen = new Set();
+        return {paused: !!now.paused, speed: now.update_network_bytes_per_second || 0,
+          left: now.overall_estimated_time_remaining_sec ?? -1,
+          rows: rows.filter(r => !seen.has(r[0]) && seen.add(r[0])).slice(0, 64)};"#
         }
         "catalog" => LIST,
         _ => return Err("unknown page".into()),
     };
     let value = call(query)?;
-    if !value.is_array() {
+    if !value.is_array() && !value.is_object() {
         return Err("library unavailable".into());
     }
     io::stdout()

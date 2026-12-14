@@ -8,6 +8,7 @@ mod news;
 mod options;
 #[cfg(test)]
 mod preview;
+mod tasks;
 mod ui;
 use device::Action;
 use std::{
@@ -15,7 +16,8 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use ui::{Command, Panel, View};
+use tasks::{Ask, Outcome, Secret, Task};
+use ui::{Command, Panel, Row, View};
 const W: u32 = 1024;
 const H: u32 = 608;
 type Result<T> = std::result::Result<T, ash::vk::Result>;
@@ -40,6 +42,8 @@ unsafe extern "C" {
     fn theater_pad(on: bool);
     fn theater_config(width: f32, dist: f32, curv: f32);
     fn theater_focus();
+    fn pc_dashboard_toggle() -> bool;
+    fn steam_here(on: bool);
     fn panel_config(width: f32, dist: f32, height: f32, curve: f32, place: bool);
     fn tzset();
     fn time(t: *mut i64) -> i64;
@@ -124,6 +128,14 @@ fn dock(ui: &mut Panel) -> bool {
     ui.ctrl_bat = batteries;
     ui.clock = clock;
     changed
+}
+/// The volume keys, done at once on their own.
+fn quiet_press(command: Command) -> bool {
+    let Command::Run(a) = command else { return false };
+    if quiet(a) {
+        let _ = thread::Builder::new().stack_size(256 * 1024).spawn(move || device::perform(a));
+    }
+    quiet(a)
 }
 /// Actions that need no answer and can be repeated quickly.
 fn quiet(action: Action) -> bool {
@@ -257,9 +269,33 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
             ui.menu = false;
             ui.status = "";
         }
+        Command::JoinNow => ui.status = "",
+        Command::ShowSecret => {
+            if let Some(join) = &mut ui.join {
+                join.shown = !join.shown;
+            }
+        }
+        Command::No => ui.ask = None,
+        Command::Glance => {
+            ui.close_popups();
+            ui.glance = true;
+            ui.hover = None
+        }
+        Command::CloseGlance => {
+            ui.glance = false;
+            ui.hover = None
+        }
+        Command::LibrarySets(open) => {
+            ui.library_sets = open;
+            ui.hover = None
+        }
+        Command::LibrarySet(n) => {
+            ui.library_set = n;
+            ui.library_sets = false;
+            ui.reset_scroll()
+        }
         Command::Go(v) => {
-            ui.menu = false;
-            ui.sheet = None;
+            ui.close_popups();
             ui.picking = false;
             if ui.view != v {
                 if ui.history.len() >= 16 {
@@ -272,9 +308,11 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
             }
         }
         Command::Back => {
-            ui.menu = false;
-            ui.sheet = None;
-            if ui.quick {
+            // out of a password, a question or a menu first
+            let held = ui.join.is_some() || ui.ask.is_some() || ui.glance || ui.library_sets;
+            ui.close_popups();
+            if held {
+            } else if ui.quick {
                 // Back on the quick panel leaves it for the Rust dashboard.
                 ui.quick_back = true;
             } else {
@@ -314,13 +352,24 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
         }
         Command::Defaults => ui.resetting = true,
         Command::Turn(right) => ui.nudge_scroll(right),
+        Command::Key(ui::SHIFT) => ui.shift = !ui.shift,
+        Command::Key(ui::SYMBOLS) => ui.symbols = !ui.symbols,
+        // the keyboard types a password while one is asked, the search otherwise
         Command::Key(c) => {
-            if c == '<' {
-                ui.query.pop();
-            } else if ui.query.len() < 32 {
-                ui.query.push(c)
+            let (text, most) = match &mut ui.join {
+                Some(join) => (&mut join.secret.0, 64),
+                None => (&mut ui.query, 32),
+            };
+            if c == ui::DELETE {
+                text.pop();
+            } else if text.len() < most {
+                text.push(c)
             }
-            ui.reset_scroll()
+            if ui.join.is_none() {
+                ui.reset_scroll()
+            } else {
+                ui.shift = false
+            }
         }
         Command::Run(a @ (Action::Sleep | Action::Restart | Action::Shutdown))
             if confirm != Some(a) =>
@@ -397,6 +446,74 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
     }
     None
 }
+/// What a press starts that takes a while, or the question to ask first. What only changes the panel is `activate`'s.
+fn begin(ui: &mut Panel, command: Command) -> Option<Task> {
+    use Command::*;
+    // the volume is not one of them: it answers at once, outside
+    if let Command::Run(a) = command {
+        return activate(ui, command).filter(|_| !quiet(a)).map(Task::Act);
+    }
+    activate(ui, command);
+    let ask = |ui: &mut Panel, title: String, text: &str, yes, task| {
+        ui.ask = Some(Ask { title, text: text.into(), yes, danger: true, task });
+        ui.hover = None;
+        None
+    };
+    match command {
+        RowAction(i) => {
+            let row = ui.rows.get(i).filter(|r| !r.key.is_empty())?.clone();
+            let known = !row.saved.is_empty();
+            if ui.view == View::Blue {
+                return Some(Task::Blue { mac: row.key, known, on: !row.active });
+            }
+            if ui.view != View::Wifi {
+                return None;
+            }
+            if known || row.detail.starts_with("Open") {
+                return (!row.active).then_some(Task::Wifi { ssid: row.key, saved: row.saved });
+            }
+            if row.detail.contains("802.1X") {
+                ui.status = "This network asks for a user name: set it up on your PC first";
+                return None;
+            }
+            // WPA3 alone needs its own way of using the password
+            let sae = row.detail.contains("WPA3") && !row.detail.contains("WPA2");
+            ui.join = Some(ui::Join { ssid: row.key, secret: Secret::default(), sae, shown: false });
+            ui.hover = None;
+            None
+        }
+        Forget(i) => {
+            let row = ui.rows.get(i).filter(|r| !r.saved.is_empty())?.clone();
+            let title = format!("Forget {}?", row.title);
+            let (text, task) = match ui.view {
+                View::Blue => ("The headset will have to pair with it again.", Task::ForgetBlue(row.key)),
+                _ if row.active => ("You are connected to it: the headset leaves this network.", Task::ForgetWifi(row.saved)),
+                _ => ("Its password will be asked again.", Task::ForgetWifi(row.saved)),
+            };
+            ask(ui, title, text, "Forget", task)
+        }
+        JoinNow => {
+            let join = ui.join.as_ref().filter(|j| tasks::fits(&j.secret.0))?;
+            let task = Task::Join { ssid: join.ssid.clone(), secret: join.secret.clone(), sae: join.sae };
+            ui.close_popups();
+            Some(task)
+        }
+        Install(id) => Some(Task::Check(id, ui.catalog.iter().find(|g| g.id == id)?.title.clone())),
+        Uninstall(id) => {
+            let title = format!("Uninstall {}?", ui.catalog.iter().find(|g| g.id == id)?.title);
+            ask(ui, title, "Its files leave the headset. Your saves in the cloud stay.", "Uninstall", Task::Uninstall(id))
+        }
+        Transfer("remove", id) => {
+            let title = ui.rows.iter().find(|r| r.app == id).map(|r| r.title.clone()).unwrap_or_default();
+            let text = "What was downloaded so far is kept by Steam until the game is uninstalled.";
+            ask(ui, format!("Remove {title} from the downloads?"), text, "Remove", Task::Transfer("remove", id))
+        }
+        Transfer(what, id) => Some(Task::Transfer(what, id)),
+        ReadAll => Some(Task::ReadAll),
+        Yes => ui.ask.take().map(|a| a.task),
+        _ => None,
+    }
+}
 /// A setting to write, or a page to read: done one after the other on the settings' own thread.
 enum Job {
     Write(options::Store, f32),
@@ -468,6 +585,7 @@ fn apply(ui: &mut Panel, jobs: Option<&mpsc::Sender<Job>>) {
                     Own::Clock24 => {
                         dock(ui);
                     }
+                    Own::SteamHere => unsafe { steam_here(v > 0.5) },
                 }
                 true
             }
@@ -496,6 +614,7 @@ fn run() -> Result<()> {
     let [w, d, h, c] = ui.placed.0;
     unsafe {
         panel_config(w, d, h, c, false);
+        steam_here(ui.steam_here);
         theater_cinema(ui.cinema_on());
         theater_config(ui.theater_w(), ui.theater_d(), ui.theater_c())
     };
@@ -530,8 +649,9 @@ fn run() -> Result<()> {
     let mut stats = last;
     let mut dock_time = last;
     let mut games = last;
-    let mut worker: Option<thread::JoinHandle<(std::result::Result<(), u8>, bool)>> = None;
-    let mut streaming = false;
+    let mut worker: Option<thread::JoinHandle<Outcome>> = None;
+    let mut notices_task: Option<thread::JoinHandle<Option<Vec<Row>>>> = None;
+    let mut notices_time = None;
     let mut dirty = false;
     let mut store_time = None;
     let mut said = ("", last);
@@ -543,6 +663,7 @@ fn run() -> Result<()> {
     let mut requested = None;
     let mut page_time = last;
     let mut shown = false;
+    let mut glance_read = false;
     let mut settled = last - Duration::from_secs(2);
     loop {
         let frame = Instant::now();
@@ -558,6 +679,9 @@ fn run() -> Result<()> {
         if steam != ui.steam {
             ui.steam = steam;
             dirty = true;
+        }
+        if unsafe { !visible() } {
+            ui.glance = false;
         }
         if streaming_now != ui.stream_active {
             ui.stream_active = streaming_now;
@@ -610,14 +734,17 @@ fn run() -> Result<()> {
             }
         }
         if worker.as_ref().is_some_and(|w| w.is_finished()) {
-            let (done, refresh_page) = worker.take().unwrap().join().unwrap_or((Err(0), false));
-            ui.status = match (streaming, done) {
-                (true, Ok(())) => "Your PC's picture is on its way…",
-                (true, Err(code)) => refusal(code),
-                (false, Ok(())) => "",
-                _ => "That did not work",
-            };
-            if refresh_page {
+            let failed = || Outcome { said: "That did not work", ..Default::default() };
+            let done = worker.take().unwrap().join().unwrap_or_else(|_| failed());
+            ui.status = done.said;
+            if done.ask.is_some() {
+                ui.close_popups();
+                ui.ask = done.ask;
+            }
+            if done.library {
+                games = Instant::now() - Duration::from_secs(600);
+            }
+            if done.refresh {
                 page_time = Instant::now() - Duration::from_secs(60);
             }
             dirty = true;
@@ -698,15 +825,23 @@ fn run() -> Result<()> {
                 }
                 // Connecting takes up to 35 s: meanwhile the pages still open, only a second request has to wait.
                 if worker.is_some()
-                    && (matches!(cmd, Command::RowAction(_) | Command::ScreenConnect(_))
-                        || matches!(cmd, Command::Run(a) if !quiet(a)))
+                    && (matches!(
+                        cmd,
+                        Command::RowAction(_)
+                            | Command::ScreenConnect(_)
+                            | Command::Yes
+                            | Command::JoinNow
+                            | Command::Install(_)
+                            | Command::Transfer(..)
+                            | Command::ReadAll
+                    ) || matches!(cmd, Command::Run(a) if !quiet(a)))
                 {
                     ui.status = "Still working on the last one…";
                     dirty = true;
                     break;
                 }
                 if cmd == Command::Close {
-                    ui.menu = false;
+                    ui.close_popups();
                     unsafe {
                         dashboard_action(false);
                     }
@@ -724,63 +859,32 @@ fn run() -> Result<()> {
                     break;
                 }
                 if cmd == Command::RefreshPage {
-                    ui.wifi_rescan = ui.view == View::Wifi;
+                    ui.wifi_rescan = matches!(ui.view, View::Wifi | View::Blue);
                     ui.status = "Refreshing…";
                     page_time = Instant::now() - Duration::from_secs(60);
                     dirty = true;
                     break;
                 }
-                if let Command::RowAction(idx) = cmd {
-                    if let Some(row) = ui.rows.get(idx).cloned()
-                        && !row.key.is_empty()
-                    {
-                        let view = ui.view;
-                        streaming = false;
-                        ui.status = if view == View::Wifi {
-                            "Connecting to Wi-Fi…"
-                        } else if row.active {
-                            "Disconnecting…"
-                        } else {
-                            "Connecting…"
-                        };
-                        worker = thread::Builder::new()
-                            .stack_size(512 * 1024)
-                            .spawn(move || {
-                                let ok = match view {
-                                    View::Wifi => device::connect_wifi(&row.key),
-                                    View::Blue => device::toggle_bluetooth(&row.key, !row.active),
-                                    _ => false,
-                                };
-                                (if ok { Ok(()) } else { Err(0) }, true)
-                            })
-                            .ok();
-                        if worker.is_none() {
-                            ui.status = "That did not work";
-                        }
-                        dirty = true;
-                    }
-                    break;
-                }
-                if let Some(action) = activate(&mut ui, cmd).filter(|a| {
+                if quiet_press(cmd) {
                     // the volume answers every tap
-                    if quiet(*a) {
-                        let a = *a;
-                        let _ = thread::Builder::new().stack_size(256 * 1024).spawn(move || device::perform(a));
-                    }
-                    !quiet(*a)
-                }) {
-                    streaming = matches!(action, Action::Stream(_) | Action::StreamVr(_) | Action::Desktop);
+                } else if let Some(task) = begin(&mut ui, cmd) {
                     unsafe { theater_pad(!ui.mouse) };
-                    worker = thread::Builder::new()
-                        .stack_size(512 * 1024)
-                        .spawn(move || (device::attempt(action), false))
-                        .ok();
+                    ui.status = match task.saying() {
+                        "" => ui.status,
+                        text => text,
+                    };
+                    worker = thread::Builder::new().stack_size(512 * 1024).spawn(move || task.run()).ok();
                     if worker.is_none() {
                         ui.status = "That did not work"
                     }
                 }
                 match cmd {
                     Command::TheaterRecenter => unsafe { theater_recenter() },
+                    Command::PcDashboard => {
+                        if !unsafe { pc_dashboard_toggle() } {
+                            ui.status = "Your PC's dashboard did not answer";
+                        }
+                    }
                     Command::ResetPanel => unsafe { quick_reset() },
                     Command::Cinema(_) => unsafe { theater_cinema(ui.cinema_on()) },
                     Command::Pad(on) => unsafe { theater_pad(on) },
@@ -819,6 +923,16 @@ fn run() -> Result<()> {
         if !active {
             ui.drag = None;
         }
+        if ui.glance != glance_read {
+            glance_read = ui.glance;
+            if ui.glance {
+                for tab in [options::Tab::Display, options::Tab::Sound] {
+                    options::read_vr(tab, &mut ui.values);
+                    ui.reading = jobs.is_some_and(|j| j.send(Job::Read(tab)).is_ok());
+                }
+                stats = Instant::now() - Duration::from_secs(10);
+            }
+        }
         if !ui.changed.is_empty() {
             apply(&mut ui, jobs);
             settled = Instant::now();
@@ -847,7 +961,7 @@ fn run() -> Result<()> {
                 dirty |= dock(&mut ui);
                 dock_time = Instant::now();
             }
-            let watched = matches!(ui.view, View::Options(_) | View::Performance | View::Power);
+            let watched = ui.glance || matches!(ui.view, View::Options(_) | View::Performance | View::Power);
             if stats.elapsed() >= Duration::from_secs(if watched { 2 } else { 10 }) {
                 let s = device::sample(&mut previous, &mut counter);
                 dirty |= if watched {
@@ -861,12 +975,15 @@ fn run() -> Result<()> {
             if requested != Some(ui.view) {
                 // what is known already shows at once, and is read again behind it
                 ui.rows = match ui.view {
-                    View::Friends | View::Notifications => ui.home_friends.clone(),
+                    View::Friends => ui.home_friends.clone(),
                     View::Store => ui.home_recommended.clone(),
                     _ => vec![],
                 };
                 if ui.view == View::Shots {
                     ui.shots = library::screenshots();
+                }
+                if ui.view == View::Notifications {
+                    ui.rows = ui.notices.clone();
                 }
                 if let Some(tab) = ui.view.tab() {
                     options::read_vr(tab, &mut ui.values);
@@ -878,7 +995,7 @@ fn run() -> Result<()> {
             }
             if ui.view.remote_rows()
                 && page_task.is_none()
-                && page_time.elapsed() >= Duration::from_secs(30)
+                && page_time.elapsed() >= Duration::from_secs(if ui.view == View::Downloads { 3 } else { 30 })
                 && (ui.view != View::Store
                     || ui.status == "Refreshing…"
                     || store_time.is_none_or(|t: Instant| t.elapsed() >= Duration::from_secs(900)))
@@ -919,8 +1036,10 @@ fn run() -> Result<()> {
             && !idle
         {
             if let Some(list) = &rows {
-                if matches!(view, View::Friends | View::Notifications) {
+                if view == View::Friends {
                     ui.home_friends = list.clone();
+                } else if view == View::Notifications {
+                    ui.notices = list.clone();
                 } else if view == View::Store {
                     ui.home_recommended = list.clone();
                     store_time = Some(Instant::now());
@@ -938,13 +1057,15 @@ fn run() -> Result<()> {
             dirty = true;
         }
         if loading.as_ref().is_some_and(|w| w.is_finished())
-            && let Ok((catalog, posts, avatar, friends, shots)) = loading.take().unwrap().join()
+            && let Ok(((catalog, collections), posts, avatar, friends, shots)) = loading.take().unwrap().join()
         {
             if ui.status == "Loading library…" {
                 ui.status = ""
             }
             dirty = true;
             ui.catalog = catalog;
+            ui.collections = collections;
+            ui.library_set = ui.library_set.min(ui.collections.len());
             ui.posts = posts;
             ui.avatar = avatar;
             ui.shots = shots;
@@ -953,6 +1074,21 @@ fn run() -> Result<()> {
             }
             ui.covers.retry_missing();
             games = Instant::now()
+        }
+        // the bell: Steam's notifications are asked for when the panel is open, every five minutes
+        if active && notices_task.is_none() && notices_time.is_none_or(|t: Instant| t.elapsed() >= Duration::from_secs(300)) {
+            let read = || View::Notifications.fetch(false);
+            notices_task = thread::Builder::new().stack_size(1024 * 1024).spawn(read).ok();
+            notices_time = Some(Instant::now());
+        }
+        if notices_task.as_ref().is_some_and(|t| t.is_finished())
+            && let Ok(Some(list)) = notices_task.take().unwrap().join()
+        {
+            if ui.view == View::Notifications {
+                ui.rows = list.clone();
+            }
+            ui.notices = list;
+            dirty = true;
         }
         // A message stays four seconds, or as long as what it is about.
         if said.0 != ui.status {

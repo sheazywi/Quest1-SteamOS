@@ -72,7 +72,6 @@ FRAME = {
         "maxInlineTabs": 3,
         "scaleSliderMin": 0.5,
         "scaleSliderMax": 2.5,
-        "laserRayWidthScale": 0.8,
         "allowPassthroughPortalManager": False,
         # the Frame does not render Steam's VR UI at the headset's refresh rate (CPU)
         "steamMatchesHMDFramerate": False,
@@ -132,6 +131,7 @@ PORT = {
         "showMirrorView": False,
         "enableHomeApp": False,
     },
+    "dashboard": {"laserRayWidthScale": 0.8},   # the panel's Settings > Controls changes it
     "power": {"pauseCompositorOnStandby": False},
     "audio": {"enableSpatializeGlobal": False, "enableSpatializeSurround": False},
     "camera": {"enableCamera": True},       # passthrough (q1-ptprovider)

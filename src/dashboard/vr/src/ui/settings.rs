@@ -37,6 +37,7 @@ impl Panel {
             Own::ScreenDist => self.theater_d(),
             Own::ScreenCurve => self.theater_c(),
             Own::Clock24 => self.clock24 as u8 as f32,
+            Own::SteamHere => self.steam_here as u8 as f32,
         }
     }
     pub fn set_own(&mut self, own: Own, v: f32) {
@@ -47,6 +48,7 @@ impl Panel {
             Own::PanelCurve => self.placed.0[3] = v,
             Own::Cinema => self.cinema_off = v < 0.5,
             Own::Clock24 => self.clock24 = v > 0.5,
+            Own::SteamHere => self.steam_here = v > 0.5,
             Own::ScreenWidth | Own::ScreenDist | Own::ScreenCurve => {
                 let (w, d, c) = (self.theater_w(), self.theater_d(), self.theater_c());
                 (self.theater_width, self.theater_dist, self.theater_curve) = match own {
@@ -203,8 +205,7 @@ impl Panel {
         };
         match o.kind {
             Kind::Switch => {
-                let now = usize::from(v > 0.5);
-                self.pills(p, right, y, &[("Off", Set(i, 0.)), ("On", Set(i, 1.))], now);
+                self.switch(p, Rect(right - 160, y + 10, 160, 40), Set(i, 0.), Set(i, 1.), v > 0.5);
             }
             Kind::Slide(..) => self.slider(p, i, Rect(right - SLIDER, y + 12, SLIDER, 36), v),
             Kind::Pick(list) => {
@@ -245,7 +246,7 @@ impl Panel {
         self.choices(p, right - w, y + 12, 36, list, now);
     }
     /// The value is in the knob. Pressed anywhere on the track, the knob follows the laser until it is let go.
-    fn slider(&mut self, p: &Pen, i: usize, r: Rect, v: f32) {
+    pub(super) fn slider(&mut self, p: &Pen, i: usize, r: Rect, v: f32) {
         let held = self.drag.is_some_and(|d| d.0 == i);
         let on = self.zone(r, Slide(i)) || held;
         let (kind, y) = (OPTIONS[i].kind, r.1 + r.3 / 2);
@@ -265,60 +266,90 @@ impl Panel {
     fn sheet_popup(&mut self, p: &Pen, i: usize) {
         let o = &OPTIONS[i];
         let Kind::Pick(list) = o.kind else { return };
-        self.targets.clear();
-        p.shade(Rect(68, 0, W as i32 - 68, SURFACE), 0x05080c, 0.6, 18);
-        let columns = if list.len() > 12 { 3 } else { 2 };
-        let lines = (list.len() as i32 + columns - 1) / columns;
-        let h = 76 + lines * 46;
-        let r = Rect(X - 30, (SURFACE - h) / 2, WIDE, h);
-        p.round(r, 0x202a36, 14);
-        p.title(Rect(r.0 + 22, r.1 + 14, 400, 36), 18, LIGHT, o.name);
-        self.knob(p, Rect(r.right() - 52, r.1 + 14, 36, 36), Icon::Close, CloseSheet);
         let now = self.value(i).map(|v| o.kind.chosen(v));
-        let w = (r.2 - 32 - (columns - 1) * 8) / columns;
-        for (n, (name, v)) in list.iter().enumerate() {
-            let at = n as i32;
-            let c = Rect(r.0 + 16 + at / lines * (w + 8), r.1 + 60 + at % lines * 46, w, 40);
-            let (on, here) = (self.zone(c, Set(i, *v)), now == Some(n));
-            let (back, ink) = match (on, here) {
-                (true, _) => (FOCUS, INK),
-                (_, true) => (BLUE, LIGHT),
-                _ => (RAISED, LIGHT),
-            };
-            p.round(c, back, 8);
-            let shift = if self.swatch(p, o.store, n, c.0 + 12, c.1 + 12) { 46 } else { 0 };
-            p.title(Rect(c.0 + 16 + shift, c.1, w - 24 - shift, c.3), 14, ink, name);
-        }
-        self.push_target(Rect(0, 0, W as i32, SURFACE), CloseSheet);
+        let list: Vec<_> = list.iter().map(|(name, v)| (name.to_string(), Set(i, *v))).collect();
+        self.picker(p, o.name, &list, now, CloseSheet, |this, n, x, y| this.swatch(p, o.store, n, x, y));
     }
     fn networks(&mut self, p: &Pen) {
+        if let Some(join) = self.join.clone() {
+            return self.password(p, &join);
+        }
         let wifi = self.view == View::Wifi;
         let icon = if wifi { Icon::Wifi } else { Icon::Bluetooth };
-        self.actions(p, &[(Icon::Refresh, if wifi { "Scan again" } else { "Refresh" }, RefreshPage)]);
+        self.actions(p, &[(Icon::Refresh, if wifi { "Scan again" } else { "Look for devices" }, RefreshPage)]);
         let area = Rect(X, TOP, WIDE, SURFACE - TOP);
         if self.rows.is_empty() {
-            let text = if wifi { "No Wi-Fi network found" } else { "No paired device" };
+            let text = if wifi { "No Wi-Fi network found" } else { "No device yet: look for one ready to pair" };
             return self.empty(p, area, icon, text);
         }
         let rows = self.rows.clone();
         self.list(p, area, 64, rows.len(), |this, i, y| {
             let row = &rows[i];
-            let r = Rect(X, y, WIDE, 56);
+            let known = !row.saved.is_empty();
+            let r = Rect(X, y, if known { WIDE - 108 } else { WIDE }, 56);
             let on = this.zone(r, RowAction(i));
             let (back, ink, sub) = if on { (FOCUS, INK, 0x46525f) } else { (PANEL, LIGHT, SUB) };
             p.round(r, back, 10);
             let mark = if row.active { GREEN } else { sub };
             p.icon(r.0 + 32, r.1 + 28, icon, mark, back);
-            p.title(Rect(r.0 + 62, r.1, 350, r.3), 16, ink, &row.title);
+            p.title(Rect(r.0 + 62, r.1, r.2 - 360, r.3), 16, ink, &row.title);
             let text = match (on, row.active, wifi) {
                 (true, true, false) => "Disconnect".into(),
                 (true, true, true) => "Connected".into(),
+                (true, false, false) if !known => "Pair".into(),
                 (true, ..) => "Connect".into(),
                 (_, true, true) => format!("Connected  ·  {}", row.detail),
+                (_, _, true) if known => format!("Known  ·  {}", row.detail),
                 _ => row.detail.clone(),
             };
             p.put(Rect(r.right() - 290, r.1, 270, r.3), 14, if on { ink } else { mark }, on, Align::Right, &text);
+            if known {
+                this.button(p, Rect(X + WIDE - 100, y + 8, 100, 40), Look::Plain, None, "Forget", Forget(i));
+            }
         });
+    }
+    fn password(&mut self, p: &Pen, join: &Join) {
+        self.set_scroll_max(0.0);
+        p.title(Rect(X, TOP, WIDE, 30), 17, LIGHT, &format!("Password of {}", join.ssid));
+        let field = Rect(X, 100, WIDE - 120, 46);
+        p.round(field, RAISED, 8);
+        let text = if join.shown { join.secret.0.clone() } else { "•".repeat(join.secret.0.chars().count()) };
+        // the end of a long one stays in sight
+        let room = field.2 - 44;
+        let mut from = 0;
+        while p.width(18, false, &text[from..]) > room {
+            from += text[from..].chars().next().map_or(1, char::len_utf8);
+        }
+        let w = p.width(18, false, &text[from..]);
+        p.label(Rect(field.0 + 18, field.1, room + 20, field.3), 18, LIGHT, &text[from..]);
+        p.block(Rect(field.0 + 20 + w, field.1 + 12, 2, 22), BLUE);
+        let eye = if join.shown { "Hide" } else { "Show" };
+        self.button(p, Rect(RIGHT - 110, 100, 110, 46), Look::Plain, None, eye, ShowSecret);
+
+        let rows = match (self.symbols, self.shift) {
+            (true, _) => ["1234567890", "$%^()+=[]{", "}\\|;:'\",<\u{8}", ">~`_#."],
+            (_, true) => ["1234567890", "QWERTYUIOP", "ASDFGHJKL\u{8}", "\u{e}ZXCVBNM._"],
+            _ => ["1234567890", "qwertyuiop", "asdfghjkl\u{8}", "\u{e}zxcvbnm._"],
+        };
+        for (line, chars) in rows.into_iter().enumerate() {
+            for (col, ch) in chars.chars().enumerate() {
+                self.key(p, Rect(X + col as i32 * 71, 162 + line as i32 * 58, 64, 50), ch);
+            }
+        }
+        let y = 394;
+        self.key(p, Rect(X, y, 64, 50), SYMBOLS);
+        for (i, ch) in "-@!?&*/".chars().enumerate() {
+            self.key(p, Rect(X + 71 + i as i32 * 71, y, 64, 50), ch);
+        }
+        self.key(p, Rect(X + 568, y, 135, 50), ' ');
+        self.button(p, Rect(X, 462, 200, 50), Look::Plain, None, "Cancel", Back);
+        let r = Rect(X + 214, 462, 489, 50);
+        if crate::tasks::fits(&join.secret.0) {
+            self.button(p, r, Look::Primary, Some(Icon::Wifi), "Connect", JoinNow);
+        } else {
+            p.round(r, PANEL, 8);
+            p.put(r, 14, DIM, false, Align::Center, "At least 8 characters");
+        }
     }
     fn performance(&mut self, p: &Pen) {
         self.set_scroll_max(0.0);
