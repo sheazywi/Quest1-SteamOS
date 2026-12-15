@@ -1234,3 +1234,14 @@ rewrites it at every SteamVR start) and `steamvr` motionSmoothing, supersampleSc
 renderTargetMultiplier and renderSystemLayerInDistortPass (AGENTS.md section 2). Checked: Rust tests 58/58 (the tree
 merge has its own) and the preview pictures; the tests stub IVRSettings, so reading the real tree is checked only on
 the headset.
+
+## The rail after the screenshots of Steam Link VR (2026-12-15)
+
+`screenshots/` (Steam Link VR's own dashboard on a Quest, kept for reference, personal data in them: never commit
+new ones) shows the menu as eight entries in one box (Home, Library, Store, Friends & Chat, Media, Downloads,
+Steam Settings, VR Settings) with Power in a box of its own under it; expanded, the same list with names. The rail
+now has that: VR Settings (the headset glyph) replaces the avatar cell, Power is apart (bridge.cpp `RAIL_PART` is
+taller). The profile is no longer in the rail. Still different from those screenshots: the taskbar there is four small
+buttons (keyboard, share, display, three dots) under the page, ours is the wide dock; the VR Settings page there is
+SteamVR's own (General, Play Area, Dashboard, Controllers, Video, Audio, Startup / Shutdown, Developer, Steam Link,
+with Advanced Settings Hide / Show), ours lists the settings tree. Checked: tests 58/58 and the previews.

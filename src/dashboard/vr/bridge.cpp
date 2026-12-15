@@ -85,7 +85,7 @@ static void place_panel();
 // where SteamOS puts it: the page in front, the side menu carried round its left edge and closer, the dock under it,
 // closer still and tipped up to the eyes; a thin bar below takes hold of the whole. quickPanel is the page.
 struct Part { float x, y, w, h; }; // pixels of the texture, y from its top
-static const Part PAGE_PART = {76, 0, 948, 542}, RAIL_PART = {4, 82, 66, 444}, DOCK_PART = {112, 552, 860, 50};
+static const Part PAGE_PART = {76, 0, 948, 542}, RAIL_PART = {4, 82, 66, 506}, DOCK_PART = {112, 552, 860, 50};
 static VROverlayHandle_t railPanel, dockPanel, grabBar;
 static HmdMatrix34_t anchorM = {{{1, 0, 0, 0}, {0, 1, 0, 1.4f}, {0, 0, 1, -1.8f}}};
 static bool partsDirty = true, partsLayout = true, partsShown, grabLit, grabShownLit;

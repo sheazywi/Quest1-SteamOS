@@ -7,7 +7,8 @@ const RAIL: u32 = 0x171d25;
 const DOCK: u32 = 0x0e141b;
 const TOPBAR: u32 = 0x04070a;
 
-const RAIL_ITEMS: [(&str, View, Icon); 7] = [
+/// The screenshots of Steam Link VR's dashboard (2026-12-15): eight entries in one box, Power apart under it.
+const RAIL_ITEMS: [(&str, View, Icon); 9] = [
     ("Home", View::Home, Icon::Home),
     ("Library", View::Library, Icon::Library),
     ("Store", View::Store, Icon::Store),
@@ -15,7 +16,10 @@ const RAIL_ITEMS: [(&str, View, Icon); 7] = [
     ("Media", View::Shots, Icon::Media),
     ("Downloads", View::Downloads, Icon::Downloads),
     ("Steam Settings", View::Controls, Icon::Settings),
+    ("VR Settings", View::VrSettings, Icon::Headset),
+    ("Power", View::Power, Icon::Power),
 ];
+const RAIL_MAIN: usize = RAIL_ITEMS.len() - 1;
 
 impl View {
     #[allow(dead_code)]
@@ -57,9 +61,8 @@ impl Panel {
             View::News | View::Article(_) => View::Home,
             View::StoreItem(_) => View::Store,
             View::Shot(_) => View::Shots,
-            View::Options(_) | View::Wifi | View::Blue | View::Performance | View::SteamSettings(_) | View::VrSettings | View::VrSection(_) => {
-                View::Controls
-            }
+            View::Options(_) | View::Wifi | View::Blue | View::Performance | View::SteamSettings(_) => View::Controls,
+            View::VrSection(_) => View::VrSettings,
             View::Pc => View::Link,
             view => view,
         }
@@ -68,12 +71,12 @@ impl Panel {
         // Steam's own rail, measured: a 54 px wide menu at (22, 88), 54 px per entry on #0e141b at 85 % with 6 px
         // corners; the entry a page is on is a white 54x54 block (6 px corners) with a #3d4450 glyph in a 22 px box
         // (the DOM's scale(1.1)), the others #8b929a at 20 px; the player's avatar takes the last cell.
-        let cells = RAIL_ITEMS.len() as i32 + 1;
+        let cells = RAIL_MAIN as i32;
         let box_r = Rect(RAIL_X, RAIL_Y, RAIL_W, cells * RAIL_W);
         p.round(box_r, 0x0e141b, CORNER);
 
         let now = self.section();
-        for (i, (name, view, icon)) in RAIL_ITEMS.into_iter().enumerate() {
+        for (i, (name, view, icon)) in RAIL_ITEMS.into_iter().take(RAIL_MAIN).enumerate() {
             let cell = Rect(RAIL_X, RAIL_Y + i as i32 * RAIL_W, RAIL_W, RAIL_W);
             let on = self.zone(cell, Go(view));
             let here = now == view;
@@ -90,28 +93,19 @@ impl Panel {
                 self.hint = Some((Rect(MAIN_X + 8, cell.1, 0, cell.3), name));
             }
         }
-        // The avatar takes the last cell, as Steam does; it opens your profile.
-        let cell = Rect(RAIL_X, RAIL_Y + RAIL_ITEMS.len() as i32 * RAIL_W, RAIL_W, RAIL_W);
-        let on = self.zone(cell, Go(View::Profile));
-        if now == View::Profile {
+        // Power has a box of its own under the menu, as in the screenshots.
+        let cell = Rect(RAIL_X, RAIL_Y + RAIL_MAIN as i32 * RAIL_W + 8, RAIL_W, RAIL_W);
+        p.round(cell, 0x0e141b, CORNER);
+        let on = self.zone(cell, Go(View::Power));
+        if now == View::Power {
             p.round(cell, 0xffffff, 6);
+        } else if on {
+            p.round(cell, 0x2d323d, 6);
         }
-        if let Some(path) = self.avatar.clone() {
-            let me = Rect(cell.0 + 14, cell.1 + 14, 26, 26);
-            let art = self.covers.file(&path, me.2, me.3);
-            self.picture(p, me, &art);
-            if on {
-                self.ring(p, me);
-                self.hint = Some((Rect(MAIN_X + 8, cell.1, 0, cell.3), "Your profile"));
-            }
-        } else {
-            // No picture yet: Steam's default avatar is a 26 px #222 square with a light question mark.
-            let box_r = Rect(cell.0 + 14, cell.1 + 14, 26, 26);
-            p.round(box_r, 0x222222, 2);
-            if on {
-                p.outline(box_r, FOCUS, 2, 1);
-            }
-            p.put(Rect(box_r.0, box_r.1, box_r.2, box_r.3), 19, 0xdedede, false, Align::Center, "?");
+        let ink = if now == View::Power { 0x3d4450 } else if on { LIGHT } else { DIM };
+        p.icon_sized(cell.0 + 27, cell.1 + 27, 20, Icon::Power, ink, 0);
+        if on {
+            self.hint = Some((Rect(MAIN_X + 8, cell.1, 0, cell.3), "Power"));
         }
     }
     pub(super) fn header(&mut self, p: &Pen) {

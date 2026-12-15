@@ -904,9 +904,8 @@ mod tests {
             ..Default::default()
         }];
         let px = paint(&mut ui);
-        // The rail's last cell is the avatar (green); the list and the profile pane carry the same avatar art.
-        let me = place_of(&px, [0, 255, 0]).expect("the avatar in the rail");
-        assert!(me.0 < 80 && me.1 > 440, "rail avatar at {me:?}");
+        // The rail has no avatar since 2026-12-15 (the screenshots of Steam Link VR have none); the list and the
+        // profile pane carry the avatar art.
         let list = place_of(&px, [0, 0, 255]).expect("an avatar in the content");
         assert!(list.0 > 80, "content avatar at {list:?}");
         let _ = std::fs::remove_file(green);
@@ -941,7 +940,9 @@ mod tests {
             paint(&mut ui);
             for (r, cmd) in &ui.targets {
                 let inside = r.0 >= 0 && r.1 >= 0 && r.right() <= W as i32 && r.bottom() <= H as i32;
-                assert!(inside && (r.bottom() <= SURFACE || r.1 >= DOCK_Y), "{view:?} {cmd:?} {r:?}");
+                // the rail is a window of its own, left of the page, and may run lower than it
+                let rail = r.right() <= MAIN_X;
+                assert!(inside && (rail || r.bottom() <= SURFACE || r.1 >= DOCK_Y), "{view:?} {cmd:?} {r:?}");
             }
         }
     }
