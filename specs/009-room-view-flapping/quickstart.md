@@ -34,8 +34,12 @@ unit under `/run`, removed afterwards).
 
 ## Undo
 
-Remove the `zz-measure.conf` drop-in and any SteamVR drop-in, restart Monado then SteamVR through the lock, delete
-`/tmp/q1-cutinject` and `/tmp/q1-fake-yaw`, put back the shipped shim and the shipped Monado (`/opt/monado`, from the
-copy kept before the test build) if test builds were installed, check that the head pose follows the head again before
-any worn check, and delete the logs once read (they stay on the headset; copy out only the counted lines, never
-vrlink's command line).
+In this order:
+
+1. Delete `/tmp/q1-cutinject` and `/tmp/q1-fake-yaw`.
+2. Put back the shipped shim and the shipped Monado (`/opt/monado`) from the copies kept before the test builds, if
+   test builds were installed (atomic: `X.new` then `mv`).
+3. Remove the `zz-measure.conf` drop-in and any SteamVR drop-in under `/run`, then `systemctl daemon-reload`.
+4. Restart Monado, then SteamVR, through the lock, so that the shipped builds run without the drop-ins.
+5. Check that the head pose follows the head again before any worn check.
+6. Delete the logs once read: they stay on the headset; copy out only the counted lines, never vrlink's command line.
