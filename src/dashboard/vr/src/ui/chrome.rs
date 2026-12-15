@@ -19,7 +19,8 @@ const RAIL_ITEMS: [(&str, View, Icon); 9] = [
     ("VR Settings", View::VrSettings, Icon::Headset),
     ("Power", View::Power, Icon::Power),
 ];
-const RAIL_MAIN: usize = RAIL_ITEMS.len() - 1;
+/// the avatar and the eight pages (Power is only in the menu)
+const RAIL_MAIN: usize = RAIL_ITEMS.len();
 
 impl View {
     #[allow(dead_code)]
@@ -68,16 +69,38 @@ impl Panel {
         }
     }
     pub(super) fn rail(&mut self, p: &Pen) {
-        // Steam's own rail, measured: a 54 px wide menu at (22, 88), 54 px per entry on #0e141b at 85 % with 6 px
-        // corners; the entry a page is on is a white 54x54 block (6 px corners) with a #3d4450 glyph in a 22 px box
-        // (the DOM's scale(1.1)), the others #8b929a at 20 px; the player's avatar takes the last cell.
+        // Steam's own rail (measured, and the 2026-12-15 picture of SteamVR's dashboard): the player's avatar on top,
+        // then Home, Library, Store, Friends, Media, Downloads, Settings and VR Settings, 54 px each in one box.
         let cells = RAIL_MAIN as i32;
         let box_r = Rect(RAIL_X, RAIL_Y, RAIL_W, cells * RAIL_W);
         p.round(box_r, 0x0e141b, CORNER);
 
         let now = self.section();
-        for (i, (name, view, icon)) in RAIL_ITEMS.into_iter().take(RAIL_MAIN).enumerate() {
-            let cell = Rect(RAIL_X, RAIL_Y + i as i32 * RAIL_W, RAIL_W, RAIL_W);
+        // The avatar takes the first cell; it opens your profile.
+        let cell = Rect(RAIL_X, RAIL_Y, RAIL_W, RAIL_W);
+        let on = self.zone(cell, Go(View::Profile));
+        if now == View::Profile {
+            p.round(cell, 0xffffff, 6);
+        }
+        if let Some(path) = self.avatar.clone() {
+            let me = Rect(cell.0 + 14, cell.1 + 14, 26, 26);
+            let art = self.covers.file(&path, me.2, me.3);
+            self.picture(p, me, &art);
+            if on {
+                self.ring(p, me);
+                self.hint = Some((Rect(MAIN_X + 8, cell.1, 0, cell.3), "Your profile"));
+            }
+        } else {
+            // No picture yet: Steam's default avatar is a 26 px #222 square with a light question mark.
+            let box_r = Rect(cell.0 + 14, cell.1 + 14, 26, 26);
+            p.round(box_r, 0x222222, 2);
+            if on {
+                p.outline(box_r, FOCUS, 2, 1);
+            }
+            p.put(Rect(box_r.0, box_r.1, box_r.2, box_r.3), 19, 0xdedede, false, Align::Center, "?");
+        }
+        for (i, (name, view, icon)) in RAIL_ITEMS.into_iter().take(RAIL_MAIN - 1).enumerate() {
+            let cell = Rect(RAIL_X, RAIL_Y + (i as i32 + 1) * RAIL_W, RAIL_W, RAIL_W);
             let on = self.zone(cell, Go(view));
             let here = now == view;
             if here {
@@ -92,20 +115,6 @@ impl Panel {
             if on {
                 self.hint = Some((Rect(MAIN_X + 8, cell.1, 0, cell.3), name));
             }
-        }
-        // Power has a box of its own under the menu, as in the screenshots.
-        let cell = Rect(RAIL_X, RAIL_Y + RAIL_MAIN as i32 * RAIL_W + 8, RAIL_W, RAIL_W);
-        p.round(cell, 0x0e141b, CORNER);
-        let on = self.zone(cell, Go(View::Power));
-        if now == View::Power {
-            p.round(cell, 0xffffff, 6);
-        } else if on {
-            p.round(cell, 0x2d323d, 6);
-        }
-        let ink = if now == View::Power { 0x3d4450 } else if on { LIGHT } else { DIM };
-        p.icon_sized(cell.0 + 27, cell.1 + 27, 20, Icon::Power, ink, 0);
-        if on {
-            self.hint = Some((Rect(MAIN_X + 8, cell.1, 0, cell.3), "Power"));
         }
     }
     pub(super) fn header(&mut self, p: &Pen) {
@@ -208,34 +217,95 @@ impl Panel {
         self.page_buttons.extend_from_slice(list);
     }
     /// The dock; `alone` is the bar shown over a running game, where names have no room above their icon.
-    pub(super) fn dock(&mut self, p: &Pen, _alone: bool) {
-        // The taskbar of Steam Link VR (2026-12-15 screenshots): four small dark buttons side by side under the page,
-        // centred: keyboard, share, the screen, and three dots. The wide bar of the first version is gone.
-        let streaming = self.stream_active && !self.vr_stream_active;
+    pub(super) fn dock(&mut self, p: &Pen, alone: bool) {
+        let bar = Rect(DOCK_X, DOCK_Y, BAR_W as i32, BAR_H as i32);
+        p.round(bar, DOCK, CORNER);
+        let (now, view) = (self.section(), self.view);
+        let wifi = if self.stats.wifi == "up" { LIGHT } else { DIM };
         let mut name = None;
-        for (i, (icon, label, cmd)) in [
-            (Icon::Keyboard, "Search", Go(View::Search)),
-            (Icon::Share, "VR & My PC", Go(View::Link)),
-            (Icon::Cast, if streaming { "Back to the PC's screen" } else { "My PC" }, if streaming { TheaterFocus } else { Go(View::Pc) }),
-            (Icon::Dots, "Quick settings", Glance),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let r = Rect(DOCK_X + (BAR_W as i32 - 188) / 2 + i as i32 * 48, DOCK_Y + 8, 44, 34);
+        for (x, w, icon, label, cmd, here, ink) in [
+            (122, 42, Icon::Menu, "Menu", Menu, self.menu, LIGHT),
+            (176, 36, Icon::Minus, "Quieter", Run(Action::Volume(false)), false, SUB),
+            (212, 36, Icon::Sound, "Mute", Run(Action::Mute), false, LIGHT),
+            (248, 36, Icon::Plus, "Louder", Run(Action::Volume(true)), false, SUB),
+            (467, 52, Icon::Home, "Home", Go(View::Home), now == View::Home, LIGHT),
+            (525, 52, Icon::Headset, "VR & My PC", Go(View::Link), now == View::Link, LIGHT),
+            (583, 52, Icon::Steam, "Steam", Steam, false, LIGHT),
+            (694, 38, Icon::Bell, "Notifications", Go(View::Notifications), view == View::Notifications, LIGHT),
+            (734, 38, Icon::Wifi, "Wi-Fi", Go(View::Wifi), view == View::Wifi, wifi),
+        ] {
+            if cmd == Steam && !self.steam {
+                continue;
+            }
+            let r = Rect(x, DOCK_Y + 5, w, 40);
             let on = self.zone(r, cmd);
-            let here = cmd == Glance && self.glance;
-            let back = if on { FOCUS } else if here { 0x3d4450 } else { 0x2b3037 };
-            p.round(r, back, 5);
-            p.icon(r.0 + 22, r.1 + 17, icon, if on { INK } else { 0xdcdedf }, back);
+            let back = match (on, here) {
+                (true, _) => FOCUS,
+                (_, true) => RAISED,
+                _ => DOCK,
+            };
+            if on || here {
+                p.round(r, back, 4);
+            }
+            p.icon(r.0 + w / 2, r.1 + 20, icon, if on { INK } else { ink }, back);
             if on {
                 name = Some((r, label));
             }
         }
-        if !self.status.is_empty() {
-            p.put(Rect(DOCK_X, DOCK_Y + 8, 220, 34), 12, SUB, false, Align::Right, self.status);
+        if self.live() {
+            p.circle(568, DOCK_Y + 13, 4, GREEN);
         }
-        self.hint = name;
+        if self.notices.iter().any(|n| n.active) {
+            p.circle(722, DOCK_Y + 13, 4, BLUE);
+        }
+        // Batteries: left controller, right controller, headset
+        let r = Rect(776, DOCK_Y + 5, 98, 40);
+        if self.zone(r, Go(View::Power)) {
+            p.round(r, RAISED, 4);
+            name = Some((r, "Batteries and power"));
+        }
+        let own = self.stats.battery.trim_end_matches('%').parse::<u8>().ok();
+        for (i, (letter, level)) in
+            [("L", self.ctrl_bat[0]), ("R", self.ctrl_bat[1]), ("H", own)].into_iter().enumerate()
+        {
+            let x = 785 + i as i32 * 29;
+            let ink = if level.is_some() { LIGHT } else { DIM };
+            p.put(Rect(x, DOCK_Y + 9, 22, 14), 11, ink, true, Align::Center, letter);
+            p.round(Rect(x, DOCK_Y + 28, 22, 9), RAISED, 2);
+            if let Some(v) = level {
+                let fill = (v.min(100) as i32 * 18 / 100).max(3);
+                p.round(Rect(x + 2, DOCK_Y + 30, fill, 5), if v <= 20 { RED } else { GREEN }, 1);
+            }
+        }
+        let r = Rect(878, DOCK_Y + 5, 86, 40);
+        let on = self.zone(r, Glance);
+        if on || self.glance {
+            p.round(r, if on { FOCUS } else { RAISED }, 4);
+        }
+        if on {
+            name = Some((r, "Quick settings"));
+        }
+        let clock = if self.clock.is_empty() { "—:—" } else { &self.clock };
+        p.put(r, 15, if on { INK } else { LIGHT }, true, Align::Center, clock);
+
+        // Between the sound and the centre: what is streaming; in the bar alone, the messages and names too
+        let r = Rect(296, DOCK_Y + 7, 158, 36);
+        let text = if self.status.is_empty() { name.map_or("", |n| n.1) } else { self.status };
+        if alone && !text.is_empty() {
+            p.label(r, 12, SUB, text);
+        } else if self.stream_active && !self.vr_stream_active {
+            let on = self.zone(r, TheaterFocus);
+            let (back, ink) = if on { (FOCUS, INK) } else { (0x1d3524, LIGHT) };
+            p.round(r, back, 4);
+            p.circle(r.0 + 14, r.1 + 18, 4, GREEN);
+            p.title(Rect(r.0 + 26, r.1, r.2 - 34, r.3), 12, ink, &self.stream_name());
+            if on {
+                name = Some((r, "Back to the PC's screen"));
+            }
+        }
+        if !alone && name.is_some() {
+            self.hint = name;
+        }
     }
     /// The name of the icon pointed at, beside it; or what the last action did, at the bottom of the page.
     pub(super) fn messages(&mut self, p: &Pen) {

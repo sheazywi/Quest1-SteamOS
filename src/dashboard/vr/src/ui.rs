@@ -593,8 +593,9 @@ mod tests {
             Go(View::Controls),
             Go(View::Power),
             Go(View::Search),
-            Go(View::Pc),
-            Glance,
+            Go(View::Wifi),
+            Go(View::Notifications),
+            Steam,
             Close,
         ] {
             assert!(has(&ui, cmd), "{cmd:?}");
@@ -704,7 +705,7 @@ mod tests {
         assert!(ui.paint_bar(&mut px));
         assert_eq!(ui.targets.len(), main);
         assert!(px.chunks_exact(4).any(|px| px[3] != 0));
-        assert_eq!(ui.hit_bar(406., 27.).map(|v| v.1), Some(Go(View::Link)));
+        assert_eq!(ui.hit_bar(383., 27.).map(|v| v.1), Some(Go(View::Home)));
         // Only the dock is drawn: no rail entries on the bar surface.
         assert!(!ui.bar_targets.iter().any(|t| t.1 == Go(View::Library)));
     }
@@ -712,7 +713,7 @@ mod tests {
     fn bar_only_shows_just_the_dock() {
         let mut ui = Panel { bar_only: true, ..Default::default() };
         let px = paint(&mut ui);
-        assert!(has(&ui, Go(View::Link)));
+        assert!(has(&ui, Go(View::Home)));
         assert!(!has(&ui, Go(View::Library)));
         assert!(px[..DOCK_Y as usize * W as usize * 4].iter().all(|&b| b == 0));
         activate(&mut ui, Go(View::Library));
@@ -734,7 +735,7 @@ mod tests {
             }
             assert_eq!(alpha(DOCK_X, DOCK_Y), 0, "{view:?}");
             assert_eq!(alpha(W as i32 - 3, 300), 255, "{view:?}");
-            assert_eq!(alpha(DOCK_X + (BAR_W as i32 - 188) / 2 + 22, DOCK_Y + 25), 255, "{view:?}");
+            assert_eq!(alpha(DOCK_X + 8, DOCK_Y + 25), 255, "{view:?}");
             assert_eq!(alpha(RAIL_X + 3, RAIL_Y + 200), 255, "{view:?}");
         }
     }
