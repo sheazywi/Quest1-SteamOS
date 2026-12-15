@@ -1,5 +1,21 @@
 # Desktop mode
 
+## 2026-12-14 — Downloads, Media and the chat
+
+Downloads is laid out as the web dashboard's (1024x608): the download under way in the top 240 px, a 1 px line
+(white at 10 %), then "Up Next" (20 px, the count in `#8b929a`, a 2 px rule, "Auto-updates enabled" at the right)
+and, as on the headset, "Scheduled" and "Completed" under their own headings. "Auto-updates enabled" is Steam's
+wording; the panel does not read the setting.
+
+Media: with no screenshots, Steam's grey card and its two sentences (the web page's also offers game recordings,
+left out); with some, three columns edge to edge as on the headset, without a header.
+
+The Friends page drew a chat history it did not have: two fixed dates, an invitation and "is playing". It now says
+that messages are read in Steam's chat.
+
+Store is a web page in Steam (and "not available" on the headset over Steam Link), and neither it nor the web
+dashboard's Friends page renders in the browser, so those two, News and Notifications keep their layout.
+
 ## 2026-12-14 — Search
 
 The top bar's field turns white with what is typed and a black disc to clear it. Under it, Steam's strip (All,

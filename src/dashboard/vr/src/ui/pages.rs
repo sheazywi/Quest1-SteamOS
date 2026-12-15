@@ -101,46 +101,9 @@ impl Panel {
         p.title(Rect(card.0 + 64, card.1 + 10, card.2 - 80, 20), 15, LIGHT, &f.title);
         let text = if is_playing(&f.detail) { format!("In-Game · {}", f.detail) } else { f.detail.clone() };
         p.label(Rect(card.0 + 64, card.1 + 31, card.2 - 80, 18), 12, presence(f), &text);
-        // The thread, as SteamOS shows it: centred date rules over activity lines, then the composer
-        // (Screenshot_7.png). Only what we know is drawn: the invitation and, while it lasts, the game.
-        let left = card.0 + 20;
-        let room = card.2 - 40;
-        let game = self
-            .catalog
-            .iter()
-            .find(|g| g.title.eq_ignore_ascii_case(&f.detail))
-            .map(|g| g.title.clone())
-            .unwrap_or_default();
-        let mut y = card.1 + 72;
-        let lines: [(&str, String); 2] = [
-            ("THURSDAY, DECEMBER 10, 2026", if game.is_empty() {
-                format!("You are now friends with {}", f.title)
-            } else {
-                format!("You invited {} to play {}", f.title, game)
-            }),
-            (
-                "SATURDAY, DECEMBER 12, 2026",
-                if game.is_empty() {
-                    format!("{} joined your friends list", f.title)
-                } else {
-                    format!("{} is playing {}", f.title, game)
-                },
-            ),
-        ];
-        for (i, (date, line)) in lines.into_iter().enumerate() {
-            if i == 1 && game.is_empty() && !is_playing(&f.detail) {
-                break;
-            }
-            let w = p.width(11, true, date);
-            let x = left + (room - w).max(0) / 2;
-            p.put(Rect(x, y, w, 16), 11, DIM, true, Align::Left, date);
-            p.block(Rect(left, y + 8, (x - left - 16).max(0), 1), BORDER);
-            p.block(Rect(x + w + 16, y + 9, (left + room - x - w - 16).max(0), 1), BORDER);
-            y += 28;
-            self.avatar(p, Rect(left, y, 24, 24), f);
-            p.put(Rect(left + 34, y + 2, room - 34, 22), 13, SUB, false, Align::Left, &line);
-            y += 44;
-        }
+        // The panel cannot read the chat's history: it says so, rather than draw one.
+        let (left, room) = (card.0 + 20, card.2 - 40);
+        p.put(Rect(left, card.1 + 200, room, 22), 13, DIM, false, Align::Center, "Messages are read in Steam's chat");
         // The composer: SteamOS keeps the field at the bottom of the pane, an arrow at its end.
         let wide = if self.steam { room - 124 } else { room };
         let field = Rect(left, card.bottom() - 58, wide, 40);
@@ -165,8 +128,9 @@ impl Panel {
         }
     }
 
+    /// Steam's Downloads page (measured 2026-12-14): the download under way fills the top down to a line at y 240,
+    /// then "Up Next" and what waits for later, each under its own heading.
     pub(super) fn downloads_page(&mut self, p: &Pen) {
-        // Matches Screenshot_9.png: SteamOS Downloads header + sharp dark rows + blue progress + action buttons
         let waiting = self.rows.iter().any(|r| matches!(r.key.as_str(), "active" | "queued"));
         let held = self.rows.iter().any(|r| r.key == "paused");
         let mut buttons = vec![(Icon::Refresh, "Refresh", RefreshPage)];
@@ -176,47 +140,80 @@ impl Panel {
             buttons.push((Icon::Minus, "Pause All", Transfer("pause", 0)));
         }
         self.actions(p, &buttons);
-        // Steam's Downloads page (Screenshot_9.png): a small blue capsule naming the device, then "Up Next (n)" with
-        // the auto-update state at the right, a rule, and the queue; "Scheduled" repeats the pair for what follows.
-        let cap = Rect(LEFT, 48, 266, 20);
-        p.round(cap, 0x1a3f66, 2);
-        p.put(cap, 10, LIGHT, true, Align::Center, "MANAGING DOWNLOADS FOR  THIS DEVICE");
-        let count_lbl = format!("Up Next  ({})", self.rows.len());
-        p.title(Rect(LEFT, 78, 260, 24), 17, LIGHT, &count_lbl);
-        p.put(Rect(RIGHT - 220, 82, 220, 16), 11, SUB, true, Align::Right, "AUTO-UPDATES ENABLED");
-        let area = Rect(LEFT, 104, RIGHT - LEFT, SURFACE - 104);
-        if self.rows.is_empty() {
-            p.label(Rect(LEFT, 108, 420, 20), 13, SUB, "There are no downloads in the queue");
-            return;
-        }
         let rows = self.rows.clone();
-        self.list(p, area, 68, rows.len(), |this, i, y| {
-            let (r, row) = (Rect(LEFT, y, area.2, 60), &rows[i]);
-            this.game_art(p, Rect(r.0, r.1, 96, 54), row.app, &row.title);
-            let mut right = r.right() - 4;
-            if !matches!(row.key.as_str(), "done" | "later") {
-                right -= 92;
-                this.button(p, Rect(right, r.1 + 10, 92, 34), Look::Plain, None, "Remove", Transfer("remove", row.app));
+        let now = rows.iter().position(|r| matches!(r.key.as_str(), "active" | "paused"));
+        if let Some(row) = now.map(|i| &rows[i]) {
+            let art = Rect(LEFT, 58, 342, 160);
+            self.game_art(p, art, row.app, &row.title);
+            let (x, w) = (art.right() + 24, RIGHT - art.right() - 24);
+            p.title(Rect(x, 70, w, 28), 20, LIGHT, &row.title);
+            p.label(Rect(x, 104, w, 18), 13, SUB, &row.detail);
+            p.round(Rect(x, 136, w, 6), RAISED, 3);
+            let ink = if row.active { BLUE } else { DIM };
+            p.round(Rect(x, 136, (w * row.time as i32 / 100).max(6), 6), ink, 3);
+            let r = Rect(x, 172, 110, 36);
+            self.button(p, r, Look::Plain, None, "Remove", Transfer("remove", row.app));
+        }
+        let cap = Rect(LEFT - 3, 220, 266, 20);
+        p.block(cap, 0x1a3f66);
+        p.put(cap, 10, LIGHT, true, Align::Center, "MANAGING DOWNLOADS FOR  THIS DEVICE");
+        p.shade(Rect(MAIN_X, 240, MAIN_W, 1), 0xffffff, 0.1, 0);
+
+        // Headings and rows share one pitch, so the whole lower half scrolls as one list.
+        enum Item {
+            Head(&'static str, usize),
+            Nothing,
+            Game(usize),
+        }
+        let mut items = Vec::new();
+        for (name, keys) in [("Up Next", &["queued"][..]), ("Scheduled", &["stopped", "later"]), ("Completed", &["done"])] {
+            let these: Vec<usize> = (0..rows.len()).filter(|&i| keys.contains(&rows[i].key.as_str())).collect();
+            if these.is_empty() && name != "Up Next" {
+                continue;
             }
-            if matches!(row.key.as_str(), "queued" | "stopped" | "later") {
-                right -= 106;
-                this.button(
-                    p,
-                    Rect(right, r.1 + 10, 98, 34),
-                    Look::Plain,
-                    Some(Icon::Downloads),
-                    "Start",
-                    Transfer("now", row.app),
-                );
+            items.push(Item::Head(name, these.len()));
+            if these.is_empty() {
+                items.push(Item::Nothing);
             }
-            let w = right - r.0 - 120;
-            p.title(Rect(r.0 + 112, r.1 + 4, w, 20), 14, LIGHT, &row.title);
-            let ink = if row.key == "done" { GREEN } else { SUB };
-            p.label(Rect(r.0 + 112, r.1 + 24, w, 18), 12, ink, &row.detail);
-            if matches!(row.key.as_str(), "active" | "paused") {
-                p.round(Rect(r.0 + 112, r.1 + 46, w, 4), 0x262e3a, 2);
-                let ink = if row.active { BLUE } else { DIM };
-                p.round(Rect(r.0 + 112, r.1 + 46, (w * row.time as i32 / 100).max(5), 4), ink, 2);
+            items.extend(these.into_iter().map(Item::Game));
+        }
+        let area = Rect(LEFT, 242, RIGHT - LEFT, SURFACE - 242);
+        self.list(p, area, 56, items.len(), |this, i, y| match items[i] {
+            Item::Head(name, n) => {
+                p.medium(Rect(LEFT - 3, y + 11, 200, 34), 19, LIGHT, name);
+                let x = LEFT - 3 + p.width(19, false, name) + 10;
+                let count = format!("({n})");
+                p.label(Rect(x, y + 14, 60, 30), 14, MUTED, &count);
+                let from = x + p.width(14, false, &count) + 10;
+                let right = if name == "Up Next" { 834 } else { RIGHT };
+                p.shade(Rect(from, y + 27, right - from, 2), 0x67707b, 0.3, 0);
+                if name == "Up Next" {
+                    let auto = Rect(844, y + 20, RIGHT - 844, 16);
+                    p.put(auto, 11, MUTED, true, Align::Right, "AUTO-UPDATES ENABLED");
+                }
+            }
+            Item::Nothing => {
+                let r = Rect(LEFT + 1, y - 6, area.2, 22);
+                p.label(r, 14, mix(0xffffff, SURFACE2, 0.5), "There are no downloads in the queue");
+            }
+            Item::Game(at) => {
+                let (r, row) = (Rect(LEFT, y, area.2, 50), &rows[at]);
+                this.game_art(p, Rect(r.0, r.1 + 2, 96, 45), row.app, &row.title);
+                let mut right = r.right() - 4;
+                if row.key != "done" && row.key != "later" {
+                    right -= 92;
+                    let b = Rect(right, r.1 + 8, 92, 34);
+                    this.button(p, b, Look::Plain, None, "Remove", Transfer("remove", row.app));
+                }
+                if row.key != "done" {
+                    right -= 106;
+                    let b = Rect(right, r.1 + 8, 98, 34);
+                    this.button(p, b, Look::Plain, Some(Icon::Downloads), "Start", Transfer("now", row.app));
+                }
+                let w = right - r.0 - 120;
+                p.title(Rect(r.0 + 112, r.1 + 6, w, 20), 14, LIGHT, &row.title);
+                let ink = if row.key == "done" { GREEN } else { SUB };
+                p.label(Rect(r.0 + 112, r.1 + 27, w, 18), 12, ink, &row.detail);
             }
         });
     }
@@ -313,20 +310,31 @@ impl Panel {
         p.wrap(Rect(LEFT, 264, RIGHT - LEFT, 250), 17, 0xc6d0db, 29, 8, text);
     }
 
+    /// Steam's Media: the pictures edge to edge in three columns, or a grey card that says what goes there
+    /// (measured 2026-12-14). Its second half offers game recordings, which the headset has none of.
     pub(super) fn media_page(&mut self, p: &Pen) {
-        // Matches Screenshot_8.png: SteamOS Media header + 3-column sharp 16:9 screenshot grid
-        p.title(Rect(LEFT, 48, 160, 24), 17, LIGHT, "Media");
         let n = self.shots.len();
-        p.label(Rect(LEFT + 72, 50, 200, 20), 12, SUB, &format!("{n} screenshots"));
-        p.block(Rect(LEFT, 78, RIGHT - LEFT, 1), BORDER);
-        let area = Rect(LEFT, 86, RIGHT - LEFT, SURFACE - 86);
         if n == 0 {
-            return self.empty(p, area, Icon::Media, "No screenshots yet");
+            self.set_scroll_max(0.0);
+            p.block(Rect(MAIN_X, 43, MAIN_W, SURFACE - 43), RAISED);
+            let width = 720;
+            let x = MAIN_X + (MAIN_W - width) / 2;
+            for (y, line) in [
+                (83, "Here's where you'll find the screenshots, clips, and game"),
+                (114, "recordings you've taken in game."),
+            ] {
+                p.put(Rect(x, y, width, 31), 22, 0xdcdedf, true, Align::Center, line);
+            }
+            let about = "Screenshots you take while in game show up here.";
+            p.put(Rect(x, 169, width, 16), 14, 0xb8bcbf, false, Align::Center, about);
+            p.block(Rect(MAIN_X + 47, 209, 855, 1), 0x353842);
+            return;
         }
-        self.list(p, area, 178, n.div_ceil(3), |this, row, y| {
+        let area = Rect(MAIN_X + 4, 44, MAIN_W - 8, SURFACE - 44);
+        self.list(p, area, 179, n.div_ceil(3), |this, row, y| {
             for col in 0..3.min(n - row * 3) {
                 let i = row * 3 + col;
-                let r = Rect(LEFT + col as i32 * 310, y, 300, 168);
+                let r = Rect(area.0 + col as i32 * 314, y, 312, 175);
                 let on = this.zone(r, Go(View::Shot(i)));
                 let path = this.shots[i].2.clone();
                 let art = this.covers.file(&path, r.2, r.3);
