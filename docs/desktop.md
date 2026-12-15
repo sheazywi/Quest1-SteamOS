@@ -1,5 +1,25 @@
 # Desktop mode
 
+## 2026-12-14 — Settings in Steam's frame
+
+Measured on the web dashboard's settings at 1024x608: a 240 px list on `#2b2d33`, 42 px an entry at 16 px
+(`#b8bcbf`), lines between the groups, the current one a blue fade with a 2 px edge; the page on `#1a1c21`, its
+22 px title at y 64, cards from x 343 to 997 in `#23262e`, 64 high and 6 apart; menus 250x40 and buttons in
+`#3d4450`; 38x20 switches.
+
+The list is Steam's 22 pages in its order, then the headset's own (Room, Panel & Screen, Bluetooth, Performance,
+Power). It scrolls on its own under the laser. Six of Steam's pages have the panel's settings (System, Internet,
+Display, Audio, Controller, Remote Play); the other sixteen say that they are in Steam's own dashboard, with a
+button there when it can open. Reading them needs Steam's client API, which is still to do. The pages keep the
+panel's own settings and wording, not Steam's controls, and the list's icons are the panel's own.
+
+| what | web page | preview |
+| --- | --- | --- |
+| page title ink | 343,69,419,88 ("System") | 343,71,422,90 |
+| first entry ink | 140,50,299,71 | 139,50,299,71 |
+| "Display" entry ink | 140,197,191,211 | 140,197,194,213 |
+| first divider | 101,174,290,174 | 101,174,290,174 |
+
 ## 2026-12-14 — Downloads, Media and the chat
 
 Downloads is laid out as the web dashboard's (1024x608): the download under way in the top 240 px, a 1 px line

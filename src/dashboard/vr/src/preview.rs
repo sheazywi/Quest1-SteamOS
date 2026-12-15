@@ -119,6 +119,7 @@ fn pages(ui: &Panel) -> Vec<(&'static str, View, Setup)> {
         ("set-stream", View::Options(options::Tab::Stream), none),
         ("set-system", View::Options(options::Tab::System), none),
         ("set-menu", View::Controls, |ui| ui.sheet = Some(2)),
+        ("set-steam", View::SteamSettings(9), none),
         ("store", View::Store, |ui| ui.rows = ui.home_recommended.clone()),
         ("friends", View::Friends, rows),
         ("downloads", View::Downloads, |ui| {

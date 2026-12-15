@@ -10,6 +10,7 @@ pub const TOPBAR: u32 = 0x04070a; // the bar's scrim over it
 pub const PANEL: u32 = 0x171d25; // greyn-4, raised surface
 pub const CARD: u32 = 0x1d1f23; // greyn-5, a row on the page
 pub const RAISED: u32 = 0x23262e; // greyn-6, a control on a row
+pub const CONTROL: u32 = 0x3d4450; // a menu or a button on a settings card
 pub const PILL_ON: u32 = 0x303439; // the pill of the tab a page is on
 pub const BORDER: u32 = 0x23262e; // greyn-6
 pub const FOCUS: u32 = 0xf1f2f3; // text-light-title, and the fill of a focused control

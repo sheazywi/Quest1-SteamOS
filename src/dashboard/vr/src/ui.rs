@@ -67,6 +67,8 @@ pub enum View {
     Performance,
     Power,
     Link,
+    /// One of Steam's settings pages the panel has nothing for, by its place in the list.
+    SteamSettings(u8),
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Rect(i32, i32, i32, i32); // x, y, width, height
@@ -220,6 +222,9 @@ pub struct Panel {
     pub library_vr: usize,
     pub library_alpha: bool,
     pub home_tab: usize,
+    /// The settings' list of pages goes up and down on its own; the page it was last drawn for.
+    pub side: Shelf,
+    pub side_view: Option<View>,
     /// Home's rows: the recent games, the tab's own row, the library picks.
     pub shelves: [Shelf; 3],
     pub home_friends: Vec<Row>,
@@ -335,6 +340,10 @@ impl Panel {
             return;
         }
         let delta = if y != 0.0 { -y } else { x };
+        if self.settings() && self.hover.is_some_and(|r| r.0 < settings::SIDE_END) {
+            self.side.target = (self.side.target + delta * PX_PER_UNIT).clamp(0.0, self.side.max);
+            return;
+        }
         if delta == 0.0 {
             return;
         }
@@ -357,6 +366,7 @@ impl Panel {
             true
         }
         let mut moving = ease(&mut self.scroll, self.scroll_target);
+        moving |= ease(&mut self.side.pos, self.side.target);
         for shelf in &mut self.shelves {
             moving |= ease(&mut shelf.pos, shelf.target);
         }
@@ -461,7 +471,8 @@ impl Panel {
             | View::Wifi
             | View::Blue
             | View::Performance
-            | View::Power => self.settings_page(p),
+            | View::Power
+            | View::SteamSettings(_) => self.settings_page(p),
         }
         self.header(p);
         self.dock(p, false);
@@ -717,6 +728,22 @@ mod tests {
         activate(&mut ui, ClearQuery);
         paint(&mut ui);
         assert!(ui.query.is_empty() && !has(&ui, ClearQuery));
+    }
+    #[test]
+    fn steams_settings_pages_are_all_reachable_and_the_list_scrolls_alone() {
+        let mut ui = Panel { view: View::Controls, steam: true, ..Default::default() };
+        paint(&mut ui);
+        let entry = *ui.targets.iter().find(|t| t.1 == Go(View::SteamSettings(2))).expect("Storage");
+        assert!(!has(&ui, Go(View::Performance)), "further down the list");
+        ui.hover = Some(entry.0);
+        ui.scroll_by(0.0, -100.0);
+        assert!(ui.side.target > 0.0 && ui.scroll_target == 0.0);
+        while ui.tick_scroll() {}
+        paint(&mut ui);
+        assert!(has(&ui, Go(View::Performance)));
+        activate(&mut ui, Go(View::SteamSettings(21)));
+        paint(&mut ui);
+        assert!(has(&ui, Steam) && has(&ui, Go(View::SteamSettings(21))), "its own entry in sight");
     }
     #[test]
     fn library_filters_and_steps_through_its_tabs() {

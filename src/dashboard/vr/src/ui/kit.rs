@@ -58,7 +58,7 @@ impl Panel {
         let on = self.zone(r, cmd);
         let back = match look {
             _ if on => FOCUS,
-            Look::Plain => RAISED,
+            Look::Plain => CONTROL, // Steam's button, on a card or on the page
             Look::Primary => BLUE,
             Look::Play => PLAY,
             Look::Danger => RED,
@@ -89,7 +89,7 @@ impl Panel {
         } else if now {
             BLUE
         } else {
-            RAISED
+            CONTROL
         };
         p.round(r, track, r.3 / 2);
         let knob_r = (r.3 - 4) / 2;

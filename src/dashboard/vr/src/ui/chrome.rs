@@ -28,7 +28,8 @@ impl View {
             | View::Wifi
             | View::Blue
             | View::Performance
-            | View::Power => "Settings",
+            | View::Power
+            | View::SteamSettings(_) => "Settings",
             View::Store => "Store",
             View::Friends => "Friends",
             View::Downloads => "Downloads",
@@ -52,7 +53,7 @@ impl Panel {
             View::Game(_) | View::Search => View::Library,
             View::News | View::Article(_) => View::Home,
             View::Shot(_) => View::Shots,
-            View::Options(_) | View::Wifi | View::Blue | View::Performance => View::Controls,
+            View::Options(_) | View::Wifi | View::Blue | View::Performance | View::SteamSettings(_) => View::Controls,
             View::Pc => View::Link,
             view => view,
         }

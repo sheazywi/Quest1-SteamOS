@@ -5,13 +5,62 @@ use crate::device::Action;
 use crate::options::{self, AURORAS, COLORS, Kind, OPTIONS, Own, Store, Tab};
 use kit::Look;
 
-const X: i32 = 286;
+// Measured on Steam's settings at 1024x608 (2026-12-14): a 240 px list of pages, 42 px each, then the page on
+// #1a1c21 with its cards from x 343 to 997, 64 high and 6 apart, #23262e; a heading in 36 px 12 under the card above.
+pub(super) const SIDE_END: i32 = MAIN_X + 240;
+const X: i32 = SIDE_END + 27;
 const WIDE: i32 = RIGHT - X;
-const TOP: i32 = 48;
-const ROW: i32 = 54;
-const PITCH: i32 = 58;
-const GROUP: i32 = 30;
+const TOP: i32 = 64;
+const HEAD: i32 = 38; // the page's 22 px title and the gap under it
+const ROW: i32 = 64;
+const PITCH: i32 = 70;
+const GROUP: i32 = 48;
+const LIST_LINE: i32 = 42;
+const DIVIDER: i32 = 17;
+const PAGE: u32 = 0x1a1c21;
+const LIST: u32 = 0x2b2d33;
 const SLIDER: i32 = 280;
+/// Steam's 22 pages in its order, then the headset's own; None where a line is drawn between groups.
+/// Where the view is SteamSettings the panel has nothing of its own for that page.
+fn pages() -> Vec<Option<(&'static str, View, Icon)>> {
+    use View::{Blue, Controls, Options, Performance, Power, SteamSettings as S, Wifi};
+    vec![
+        Some(("System", Options(Tab::System), Icon::Settings)),
+        Some(("Internet", Wifi, Icon::Wifi)),
+        Some(("Storage", S(2), Icon::Downloads)),
+        None,
+        Some(("Display", Controls, Icon::Screen)),
+        Some(("Audio", Options(Tab::Sound), Icon::Sound)),
+        Some(("Voice", S(5), Icon::Sound)),
+        Some(("Controller", Options(Tab::Input), Icon::Pointer)),
+        Some(("Keyboard", S(7), Icon::Menu)),
+        Some(("Accessibility", S(8), Icon::Help)),
+        None,
+        Some(("Notifications", S(9), Icon::Bell)),
+        Some(("Friends & Chat", S(10), Icon::Friends)),
+        Some(("Downloads", S(11), Icon::Downloads)),
+        Some(("Cloud", S(12), Icon::Refresh)),
+        Some(("In Game", S(13), Icon::Play)),
+        Some(("Family", S(14), Icon::Friends)),
+        Some(("Remote Play", Options(Tab::Stream), Icon::Play)),
+        Some(("In-Game Voice", S(16), Icon::Sound)),
+        Some(("Game Recording", S(17), Icon::Media)),
+        None,
+        Some(("Home", S(18), Icon::Home)),
+        Some(("Library", S(19), Icon::Library)),
+        Some(("Store", S(20), Icon::Store)),
+        Some(("Interface", S(21), Icon::Screen)),
+        None,
+        Some(("Room", Options(Tab::Room), Icon::Headset)),
+        Some(("Panel & Screen", Options(Tab::Theater), Icon::Screen)),
+        Some(("Bluetooth", Blue, Icon::Bluetooth)),
+        Some(("Performance", Performance, Icon::Chart)),
+        Some(("Power", Power, Icon::Power)),
+    ]
+}
+fn page_name(view: View) -> &'static str {
+    pages().into_iter().flatten().find(|p| p.1 == view).map_or("Settings", |p| p.0)
+}
 /// The widest row of choices shown side by side; more of them open as a menu.
 const SIDE: i32 = 320;
 
@@ -98,54 +147,70 @@ impl Panel {
         self.set_value(i, OPTIONS[i].kind.at(at));
     }
 
+    /// Whether the page shown is one of the settings.
+    pub(super) fn settings(&self) -> bool {
+        self.view.tab().is_some()
+            || matches!(self.view, View::Wifi | View::Blue | View::Performance | View::Power | View::SteamSettings(_))
+    }
     fn sections(&mut self, p: &Pen) {
-        // Matches Screenshot_10.png: flush #181f28 sidebar, Steam blue horizontal gradient on active item,
-        // subtle group dividers, and crisp vertical edge.
-        p.block(Rect(MAIN_X + 1, TOPBAR_H + 1, 206, SURFACE - TOPBAR_H - 2), 0x181f28);
-        p.block(Rect(MAIN_X + 207, TOPBAR_H + 1, 1, SURFACE - TOPBAR_H - 2), 0x222a35);
-        let mut y = TOPBAR_H + 8;
-        for (i, (name, view, icon)) in [
-            ("Display", View::Controls, Icon::Sun),
-            ("Room", View::Options(Tab::Room), Icon::Headset),
-            ("Controls", View::Options(Tab::Input), Icon::Pointer),
-            ("Sound", View::Options(Tab::Sound), Icon::Sound),
-            ("Panel & Screen", View::Options(Tab::Theater), Icon::Screen),
-            ("Remote Play", View::Options(Tab::Stream), Icon::Play),
-            ("Internet", View::Wifi, Icon::Wifi),
-            ("Bluetooth", View::Blue, Icon::Bluetooth),
-            ("Performance", View::Performance, Icon::Chart),
-            ("System", View::Options(Tab::System), Icon::Settings),
-            ("Power", View::Power, Icon::Power),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            if matches!(i, 3 | 6 | 8) {
-                y += 6;
-                p.block(Rect(MAIN_X + 12, y - 3, 184, 1), 0x26303d);
+        let list = Rect(MAIN_X, TOPBAR_H, SIDE_END - MAIN_X, SURFACE - TOPBAR_H);
+        p.block(list, LIST);
+        let pages = pages();
+        let mut y = 0;
+        let places: Vec<(i32, Option<(&str, View, Icon)>)> = pages
+            .into_iter()
+            .map(|page| {
+                let at = y;
+                y += if page.is_some() { LIST_LINE } else { DIVIDER };
+                (at, page)
+            })
+            .collect();
+        self.side.max = (y - list.3).max(0) as f32;
+        // A page opened from elsewhere is brought into sight in the list.
+        if self.side_view != Some(self.view) {
+            self.side_view = Some(self.view);
+            if let Some(&(at, _)) = places.iter().find(|v| v.1.is_some_and(|p| p.1 == self.view)) {
+                let lowest = (at + LIST_LINE - list.3) as f32;
+                let target = self.side.target.max(lowest).min(at as f32).clamp(0.0, self.side.max);
+                (self.side.target, self.side.pos) = (target, target);
             }
-            let r = Rect(MAIN_X + 1, y, 206, 38);
-            let on = self.zone(r, Go(view));
-            let here = self.view == view;
-            let (back, ink) = match (on, here) {
-                (true, _) => (FOCUS, INK),
-                (_, true) => (0x1e6eb8, LIGHT),
-                _ => (0x181f28, 0xc2c9d1),
-            };
-            if on {
-                p.block(r, FOCUS);
-            } else if here {
-                // Exact SteamOS active Settings sidebar item: Steam blue fading right into slate
-                p.hgrad(r, 0x2277c4, 0x233447, 0);
-            }
-            p.icon(r.0 + 24, r.1 + 19, icon, ink, back);
-            p.put(Rect(r.0 + 46, r.1, 152, r.3), 13, ink, here || on, Align::Left, name);
-            y += 38;
         }
+        self.side.target = self.side.target.clamp(0.0, self.side.max);
+        self.side.pos = self.side.pos.clamp(0.0, self.side.max);
+        let scroll = self.side.pos.round() as i32;
+        self.with_clip(p, list, |this| {
+            for (at, page) in places {
+                let y = list.1 + at - scroll;
+                if y + LIST_LINE <= list.1 || y >= list.bottom() {
+                    continue;
+                }
+                let Some((name, view, icon)) = page else {
+                    p.shade(Rect(MAIN_X + 25, y + 8, 190, 1), 0xffffff, 0.1, 0);
+                    continue;
+                };
+                let r = Rect(MAIN_X, y, list.2, LIST_LINE);
+                let on = this.zone(r, Go(view));
+                let here = this.view == view;
+                if here {
+                    p.hgrad(r, 0x23628f, LIST, 0);
+                    p.block(Rect(r.0, r.1, 2, r.3), BLUE);
+                } else if on {
+                    p.shade(r, 0xffffff, 0.1, 0);
+                }
+                let ink = if here || on { 0xffffff } else { 0xb8bcbf };
+                p.icon(r.0 + 36, r.1 + 21, icon, ink, LIST);
+                p.label(Rect(r.0 + 63, r.1, r.2 - 66, r.3), 16, ink, name);
+            }
+        });
     }
     pub(super) fn settings_page(&mut self, p: &Pen) {
+        p.block(Rect(SIDE_END, TOPBAR_H, W as i32 - SIDE_END, SURFACE - TOPBAR_H), PAGE);
         self.sections(p);
+        if self.view.tab().is_none() && self.join.is_none() {
+            p.title(Rect(X, TOP, WIDE, 28), 22, 0xffffff, page_name(self.view));
+        }
         match self.view {
+            View::SteamSettings(_) => self.steams_own(p),
             View::Wifi | View::Blue => self.networks(p),
             View::Performance => self.performance(p),
             View::Power => self.power(p),
@@ -163,7 +228,7 @@ impl Panel {
         self.actions(p, &[(Icon::Refresh, text, Defaults)]);
         let about = if tab == Tab::System { self.about.clone() } else { vec![] };
         let steam = tab == Tab::Display && self.steam;
-        let top = 34 + if about.is_empty() { 0 } else { 86 };
+        let top = HEAD + if about.is_empty() { 0 } else { 86 };
         let mut height = top + 10 + if steam { GROUP + PITCH } else { 0 };
         let places: Vec<(usize, i32)> = options::of(tab)
             .map(|i| {
@@ -176,21 +241,13 @@ impl Panel {
             .collect();
         let area = Rect(X, TOP, WIDE, SURFACE - TOP);
         let scroll = self.set_scroll_max((height - area.3).max(0) as f32);
-        let page_title = match tab {
-            Tab::Display => "Display",
-            Tab::Room => "Room",
-            Tab::Input => "Controls",
-            Tab::Sound => "Sound",
-            Tab::Theater => "Panel & Screen",
-            Tab::Stream => "Remote Play",
-            Tab::System => "System",
-        };
+        let page_title = page_name(self.view);
         self.with_clip(p, Rect(X - 4, TOP - 4, WIDE + 8, area.3 + 4), |this| {
             let y0 = TOP - scroll;
-            p.title(Rect(X, y0, WIDE, 28), 18, LIGHT, page_title);
+            p.title(Rect(X, y0, WIDE, 28), 22, 0xffffff, page_title);
             for (i, (name, text)) in about.iter().enumerate() {
                 let w = (WIDE - 18) / 4;
-                let r = Rect(X + i as i32 * (w + 6), y0 + 34, w, 74);
+                let r = Rect(X + i as i32 * (w + 6), y0 + HEAD, w, 74);
                 p.round(r, CARD, 2);
                 p.label(Rect(r.0 + 12, r.1 + 10, w - 20, 18), 12, SUB, name);
                 p.title(Rect(r.0 + 12, r.1 + 34, w - 20, 24), 13, LIGHT, if text.is_empty() { "—" } else { text });
@@ -199,30 +256,30 @@ impl Panel {
                 let y = y0 + at;
                 if y < SURFACE && y + ROW > TOP - GROUP {
                     if !OPTIONS[i].group.is_empty() {
-                        p.title(Rect(X, y - GROUP + 4, WIDE, GROUP - 6), 13, 0xd8dfe6, OPTIONS[i].group);
+                        p.medium(Rect(X, y - 36, WIDE, 36), 15, 0xdcdedf, OPTIONS[i].group);
                     }
                     this.option(p, i, y);
                 }
             }
             if steam {
                 let y = y0 + height - 10 - PITCH;
-                p.title(Rect(X, y - GROUP + 4, WIDE, GROUP - 6), 13, 0xd8dfe6, "Steam");
+                p.medium(Rect(X, y - 36, WIDE, 36), 15, 0xdcdedf, "Steam");
                 this.setting(p, y, "Steam's dashboard", "Steam's own pages. They use more memory");
                 this.button(p, Rect(RIGHT - 156, y + 10, 142, 34), Look::Plain, Some(Icon::Steam), "Open", Steam);
             }
         });
         p.scrollbar(Rect(RIGHT + 5, TOP, 4, area.3 - 12), self.scroll, self.scroll_max);
     }
-    /// A setting's card: SteamOS flat dark #1c222b bar on the #0e141b page (Screenshot_10.png).
+    /// A setting's card: the name and, under it, what it does.
     fn setting(&self, p: &Pen, y: i32, name: &str, what: &str) {
-        p.round(Rect(X, y, WIDE, ROW), CARD, 2);
-        p.title(Rect(X + 16, y + 8, 360, 20), 13, LIGHT, name);
-        p.label(Rect(X + 16, y + 29, 360, 16), 11, SUB, what);
+        p.round(Rect(X, y, WIDE, ROW), RAISED, 2);
+        p.label(Rect(X + 12, y + 12, 340, 20), 15, 0xffffff, name);
+        p.label(Rect(X + 12, y + 36, 340, 16), 11, 0xb8bcbf, what);
     }
     fn option(&mut self, p: &Pen, i: usize, y: i32) {
         let o = &OPTIONS[i];
         self.setting(p, y, o.name, o.what);
-        let right = RIGHT - 16;
+        let right = RIGHT - 12;
         let Some(v) = self.value(i) else {
             let text = if self.reading { "…" } else { "Not available" };
             p.put(Rect(right - 200, y, 200, ROW), 13, DIM, true, Align::Right, text);
@@ -236,7 +293,7 @@ impl Panel {
                 } else {
                     // SteamOS pill toggle (Screenshot_10.png)
                     let next = if v > 0.5 { 0. } else { 1. };
-                    self.toggle(p, Rect(right - 44, y + 16, 44, 22), Set(i, next), v > 0.5);
+                    self.toggle(p, Rect(right - 38, y + 22, 38, 20), Set(i, next), v > 0.5);
                 }
             }
             Kind::Slide(..) => self.slider(p, i, Rect(right - SLIDER, y + 9, SLIDER, 36), v),
@@ -247,14 +304,24 @@ impl Panel {
                     let list: Vec<_> = list.iter().map(|c| (c.0, Set(i, c.1))).collect();
                     return self.pills(p, right, y, &list, now);
                 }
-                let r = Rect(right - 216, y + 10, 216, 34);
+                let r = Rect(right - 250, y + 12, 250, 40);
                 let on = self.zone(r, Sheet(i));
-                let (back, ink) = if on { (FOCUS, INK) } else { (RAISED, LIGHT) };
-                p.round(r, back, 3);
-                let shift = if self.swatch(p, o.store, now, r.0 + 12, r.1 + 9) { 44 } else { 0 };
-                p.title(Rect(r.0 + 14 + shift, r.1, 160 - shift, r.3), 13, ink, list[now].0);
-                p.icon(r.right() - 18, r.1 + 17, Icon::Down, ink, back);
+                let (back, ink) = if on { (FOCUS, INK) } else { (CONTROL, LIGHT) };
+                p.round(r, back, 2);
+                let shift = if self.swatch(p, o.store, now, r.0 + 12, r.1 + 12) { 44 } else { 0 };
+                p.label(Rect(r.0 + 16 + shift, r.1, 196 - shift, r.3), 15, ink, list[now].0);
+                p.icon(r.right() - 22, r.1 + 20, Icon::Down, ink, back);
             }
+        }
+    }
+    /// A page of Steam's the panel has nothing of its own for: it says so, with the way there.
+    fn steams_own(&mut self, p: &Pen) {
+        self.set_scroll_max(0.0);
+        let y = TOP + HEAD;
+        self.setting(p, y, "These settings are in Steam's own dashboard", "The panel cannot read or change them");
+        if self.steam {
+            let r = Rect(RIGHT - 154, y + 12, 142, 40);
+            self.button(p, r, Look::Plain, Some(Icon::Steam), "Open", Steam);
         }
     }
     /// The colours of a choice of colours; false for any other.
@@ -309,7 +376,7 @@ impl Panel {
         let wifi = self.view == View::Wifi;
         let icon = if wifi { Icon::Wifi } else { Icon::Bluetooth };
         self.actions(p, &[(Icon::Refresh, if wifi { "Scan again" } else { "Look for devices" }, RefreshPage)]);
-        let area = Rect(X, TOP, WIDE, SURFACE - TOP);
+        let area = Rect(X, TOP + HEAD, WIDE, SURFACE - TOP - HEAD);
         if self.rows.is_empty() {
             let text = if wifi { "No Wi-Fi network found" } else { "No device yet: look for one ready to pair" };
             return self.empty(p, area, icon, text);
@@ -368,17 +435,17 @@ impl Panel {
         };
         for (line, chars) in rows.into_iter().enumerate() {
             for (col, ch) in chars.chars().enumerate() {
-                self.key(p, Rect(X + col as i32 * 71, 162 + line as i32 * 58, 64, 50), ch);
+                self.key(p, Rect(X + col as i32 * 66, 162 + line as i32 * 58, 60, 50), ch);
             }
         }
         let y = 394;
-        self.key(p, Rect(X, y, 64, 50), SYMBOLS);
+        self.key(p, Rect(X, y, 60, 50), SYMBOLS);
         for (i, ch) in "-@!?&*/".chars().enumerate() {
-            self.key(p, Rect(X + 71 + i as i32 * 71, y, 64, 50), ch);
+            self.key(p, Rect(X + 66 + i as i32 * 66, y, 60, 50), ch);
         }
-        self.key(p, Rect(X + 568, y, 135, 50), ' ');
+        self.key(p, Rect(X + 528, y, 126, 50), ' ');
         self.button(p, Rect(X, 462, 200, 50), Look::Plain, None, "Cancel", Back);
-        let r = Rect(X + 214, 462, 489, 50);
+        let r = Rect(X + 214, 462, 440, 50);
         if crate::tasks::fits(&join.secret.0) {
             self.button(p, r, Look::Primary, Some(Icon::Wifi), "Connect", JoinNow);
         } else {
@@ -404,14 +471,14 @@ impl Panel {
         ];
         for (i, (name, value, bar)) in cards.iter().enumerate() {
             let i = i as i32;
-            let r = Rect(X + i % 2 * 354, TOP + i / 2 * 88, 344, 78);
+            let r = Rect(X + i % 2 * 332, TOP + HEAD + i / 2 * 84, 322, 76);
             p.round(r, PANEL, 2);
             p.outline(r, BORDER, 2, 1);
-            p.label(Rect(r.0 + 18, r.1 + 12, 312, 20), 13, SUB, name);
+            p.label(Rect(r.0 + 18, r.1 + 10, 290, 20), 13, SUB, name);
             let value = if value.is_empty() { "—" } else { value };
-            p.title(Rect(r.0 + 18, r.1 + 34, 312, 28), 19, LIGHT, value);
+            p.title(Rect(r.0 + 18, r.1 + 34, 290, 28), 19, LIGHT, value);
             if *bar && let Ok(v) = value.trim_end_matches('%').parse::<i32>() {
-                let (x, w) = (r.0 + 110, 220);
+                let (x, w) = (r.0 + 110, 198);
                 p.round(Rect(x, r.1 + 45, w, 8), 0x2f3b48, 4);
                 let high = if *name == "Battery" { v <= 20 } else { v >= 90 };
                 p.round(Rect(x, r.1 + 45, (w * v.clamp(0, 100) / 100).max(8), 8), if high { RED } else { BLUE }, 4);
@@ -421,8 +488,7 @@ impl Panel {
     fn power(&mut self, p: &Pen) {
         self.set_scroll_max(0.0);
         let own = self.stats.battery.trim_end_matches('%').parse::<i32>().ok();
-        p.round(Rect(X, TOP, WIDE, 128), PANEL, 2);
-        p.outline(Rect(X, TOP, WIDE, 128), BORDER, 2, 1);
+        p.round(Rect(X, TOP + HEAD, WIDE, 128), RAISED, 2);
         for (i, (name, level)) in [
             ("Headset", own),
             ("Left controller", self.ctrl_bat[0].map(i32::from)),
@@ -431,16 +497,16 @@ impl Panel {
         .into_iter()
         .enumerate()
         {
-            let x = X + 20 + i as i32 * 228;
-            p.label(Rect(x, 78, 200, 20), 14, SUB, name);
+            let x = X + 16 + i as i32 * 214;
+            p.label(Rect(x, 114, 190, 20), 14, SUB, name);
             let text = level.map_or("Off".into(), |v| format!("{v}%"));
-            p.title(Rect(x, 102, 200, 34), 24, if level.is_some() { LIGHT } else { DIM }, &text);
-            p.round(Rect(x, 146, 204, 8), 0x2f3b48, 4);
+            p.title(Rect(x, 138, 190, 34), 24, if level.is_some() { LIGHT } else { DIM }, &text);
+            p.round(Rect(x, 182, 190, 8), 0x2f3b48, 4);
             if let Some(v) = level {
-                p.round(Rect(x, 146, (204 * v.clamp(0, 100) / 100).max(8), 8), if v <= 20 { RED } else { GREEN }, 4);
+                p.round(Rect(x, 182, (190 * v.clamp(0, 100) / 100).max(8), 8), if v <= 20 { RED } else { GREEN }, 4);
             }
         }
-        p.label(Rect(X + 20, 162, 400, 22), 13, SUB, &self.stats.charging.clone());
+        p.label(Rect(X + 16, 198, 400, 22), 13, SUB, &self.stats.charging.clone());
         for (i, (action, name, again, what)) in [
             (Action::Sleep, "Sleep", "Press again to sleep", "Until you press the power button"),
             (Action::Restart, "Restart", "Press again to restart", "Turns the headset off and on again"),
@@ -449,12 +515,12 @@ impl Panel {
         .into_iter()
         .enumerate()
         {
-            let y = 206 + i as i32 * PITCH;
+            let y = 244 + i as i32 * PITCH;
             self.setting(p, y, name, what);
             let sure = self.confirm == Some(action);
             let (look, text) = if sure { (Look::Danger, again) } else { (Look::Plain, name) };
             let w = if sure { 230 } else { 150 };
-            self.button(p, Rect(RIGHT - 16 - w, y + 11, w, 38), look, None, text, Run(action));
+            self.button(p, Rect(RIGHT - 12 - w, y + 12, w, 40), look, None, text, Run(action));
         }
     }
 }
