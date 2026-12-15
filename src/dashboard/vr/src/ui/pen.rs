@@ -490,6 +490,10 @@ impl Pen {
     /// The same icon in a box `size` px square (Steam's top bar draws Back in 24 px, its search glyph in 18).
     pub fn icon_sized(&self, x: i32, y: i32, size: i32, icon: Icon, n: u32, _cut: u32) {
         self.color(n);
+        // The icons come from an open pack (tools/gen_icons.py); Material's glyphs fill 18 of their 24 units.
+        if let Some(ops) = material(icon) {
+            return self.glyph(x, y, size * 6 / 5, (24., 24.), ops, false, 0.);
+        }
         let (fx, fy) = (x as f64, y as f64);
         let path = |pts: &[(i32, i32)]| self.line(x, y, pts);
         let tau = std::f64::consts::TAU;
@@ -688,6 +692,55 @@ enum Op {
 // The rail's, top bar's and carousel's glyphs: the coordinates of Steam's own SVGs (viewBox 36x36, Media 18x14),
 // redrawn as filled cairo paths. They are geometry, not Steam code.
 use Op::*;
+include!("material_icons.rs");
+/// The pack's glyph for an icon; None for Steam's logo, which is drawn by hand.
+fn material(icon: Icon) -> Option<&'static [Op]> {
+    Some(match icon {
+        Icon::Home => M_HOME,
+        Icon::Library => M_LIBRARY,
+        Icon::Store => M_STORE,
+        Icon::Friends => M_FRIENDS,
+        Icon::Media => M_MEDIA,
+        Icon::Downloads => M_DOWNLOADS,
+        Icon::Settings => M_SETTINGS,
+        Icon::Screen => M_SCREEN,
+        Icon::Power => M_POWER,
+        Icon::Menu => M_MENU,
+        Icon::Sound => M_SOUND,
+        Icon::Bell => M_BELL,
+        Icon::Wifi => M_WIFI,
+        Icon::Search => M_SEARCH,
+        Icon::Close => M_CLOSE,
+        Icon::Back => M_BACK,
+        Icon::Prev => M_PREV,
+        Icon::Next => M_NEXT,
+        Icon::Plus => M_PLUS,
+        Icon::Minus => M_MINUS,
+        Icon::Refresh => M_REFRESH,
+        Icon::Sort => M_SORT,
+        Icon::Play => M_PLAY,
+        Icon::Headset => M_HEADSET,
+        Icon::Bluetooth => M_BLUETOOTH,
+        Icon::Chart => M_CHART,
+        Icon::News => M_NEWS,
+        Icon::Down => M_DOWN,
+        Icon::Sun => M_SUN,
+        Icon::Pointer => M_POINTER,
+        Icon::Help => M_HELP,
+        Icon::Globe => M_GLOBE,
+        Icon::Card => M_CARD,
+        Icon::Hidden => M_HIDDEN,
+        Icon::Pencil => M_PENCIL,
+        Icon::Leave => M_LEAVE,
+        Icon::Pad => M_PAD,
+        Icon::Cart => M_CART,
+        Icon::Keyboard => M_KEYBOARD,
+        Icon::Share => M_SHARE,
+        Icon::Cast => M_CAST,
+        Icon::Dots => M_DOTS,
+        Icon::Steam => return None,
+    })
+}
 
 // Home: viewBox 36x36, evenodd=True
 const HOME: &[Op] = &[

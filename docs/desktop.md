@@ -1261,3 +1261,12 @@ a plus. The keys come from SteamVR's schema and defaults on the headset (`settin
 `default.vrsettings`); advanced lines show with Show; the dashboard section and the render settings are held
 (vrsettings.rs). Developer is the whole settings tree (the 2026-12-15 page above), Steam Link the `vrlink` section.
 Checked: tests 58/58 and the previews. Not checked: the values read live on the headset.
+
+## Icons from an open pack (2026-12-15)
+
+Asked for: real icons, not hand-drawn ones. `src/dashboard/vr/tools/gen_icons.py` fetches 42 icons from Google's
+Material Icons (Apache 2.0) and Pictogrammers' MDI (the headset, Apache 2.0) and writes
+`src/ui/material_icons.rs` as cairo path operations; `pen.rs` `material()` maps each `Icon` to one and draws it
+1.2 times the box (Material's glyphs fill 18 of 24 units). The licence is in `src/ui/icons/`. Steam's logo stays hand
+drawn (no open pack has it). The older hand-drawn arms and Steam-geometry consts in `pen.rs` are now unreachable
+fallbacks and can go. Checked: tests 58/58, previews of the library and VR Settings.
