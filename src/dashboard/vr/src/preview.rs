@@ -121,7 +121,12 @@ fn pages(ui: &Panel) -> Vec<(&'static str, View, Setup)> {
         ("set-menu", View::Controls, |ui| ui.sheet = Some(2)),
         ("set-steam", View::SteamSettings(9), none),
         ("set-steam-voice", View::SteamSettings(5), none),
-        ("store", View::Store, |ui| ui.rows = ui.home_recommended.clone()),
+        ("store", View::Store, |ui| {
+            ui.rows = ui.home_recommended.clone();
+            for (i, r) in ui.rows.iter_mut().enumerate() {
+                r.saved = ["Special", "New release"][i / 6].into();
+            }
+        }),
         ("friends", View::Friends, rows),
         ("downloads", View::Downloads, |ui| {
             ui.rows = ui.catalog.iter().take(4).enumerate().map(|(i, g)| Row {

@@ -115,6 +115,25 @@ impl Panel {
         // the search field takes the rest of the bar, its glyph at 18 px and the question in italics, #8b929a.
         p.block(Rect(MAIN_X, 0, MAIN_W, TOPBAR_H), TOPBAR);
 
+        if self.view == View::Store {
+            // Steam's browser bar (measured 2026-12-14): four 32 px glyphs from x=88, 40 px apart; no search field.
+            p.block(Rect(MAIN_X, 0, MAIN_W, TOPBAR_H), 0x000000);
+            let steam = self.steam;
+            for (i, (icon, cmd)) in
+                [(Icon::Back, Some(Back)), (Icon::Next, None), (Icon::Refresh, Some(RefreshPage)), (Icon::Globe, steam.then_some(Steam))]
+                    .into_iter()
+                    .enumerate()
+            {
+                let r = Rect(88 + i as i32 * 40, 4, 32, 32);
+                let on = cmd.is_some_and(|cmd| self.zone(r, cmd));
+                if on {
+                    p.round(r, 0x171d25, 2);
+                }
+                let ink = if on { LIGHT } else if cmd.is_some() { 0x67707b } else { 0x3d4450 };
+                p.icon_sized(r.0 + 16, r.1 + 16, 22, icon, ink, if on { 0x171d25 } else { 0x000000 });
+            }
+            return self.close_button(p);
+        }
         let back_r = Rect(MAIN_X, 0, 108, TOPBAR_H);
         let back_on = self.zone(back_r, Back);
         if back_on {
@@ -168,9 +187,12 @@ impl Panel {
         for (r, icon, text, cmd) in buttons {
             self.button(p, r, Look::Plain, Some(icon), text, cmd);
         }
-        // Steam's clear button sits 26 px from the field's right end (a 18 px glyph at x=904 in the 948 px frame)
-        // and only appears when there is text. Ours closes the panel; it rests hidden like Steam's and shows,
-        // on the focused pill, when pointed at.
+        self.close_button(p);
+    }
+    /// Steam's clear button sits 26 px from the field's right end (a 18 px glyph at x=904 in the 948 px frame)
+    /// and only appears when there is text. Ours closes the panel; it rests hidden like Steam's and shows,
+    /// on the focused pill, when pointed at.
+    fn close_button(&mut self, p: &Pen) {
         let close_r = Rect(RIGHT - 24, 6, 28, 28);
         let close_on = self.zone(close_r, Close);
         if close_on {

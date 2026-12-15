@@ -300,6 +300,8 @@ impl View {
                             detail: if discount > 0 { format!("-{discount}%  ·  {price}") } else { price },
                             key: file,
                             active: discount > 0,
+                            saved: label.into(),
+                            app: id as u32,
                             ..Default::default()
                         })
                     }

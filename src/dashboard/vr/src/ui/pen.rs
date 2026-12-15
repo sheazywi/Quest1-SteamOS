@@ -545,6 +545,12 @@ impl Pen {
                 path(&[(-3, -3), (0, -5), (3, -3), (1, 0), (0, 0), (0, 3)]);
                 self.circle(x, y + 6, 1, n);
             }
+            Icon::Globe => {
+                self.arc(fx, fy, 9., 0., tau);
+                path(&[(-9, 0), (9, 0)]);
+                path(&[(0, -9), (-3, -6), (-4, 0), (-3, 6), (0, 9)]);
+                path(&[(0, -9), (3, -6), (4, 0), (3, 6), (0, 9)]);
+            }
             Icon::Plus => {
                 path(&[(-6, 0), (6, 0)]);
                 path(&[(0, -6), (0, 6)]);
@@ -591,7 +597,7 @@ impl Pen {
 pub enum Icon {
     Home, Library, Store, Friends, Media, Downloads, Settings, Screen, Power, Menu, Sound, Steam, Bell, Wifi, Search,
     Close, Back, Prev, Next, Plus, Minus, Refresh, Sort, Play, Headset, Bluetooth, Chart, News,
-    Down, Sun, Pointer, Help,
+    Down, Sun, Pointer, Help, Globe,
 }
 
 #[derive(Clone, Copy)]

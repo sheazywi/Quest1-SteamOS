@@ -16,44 +16,63 @@ const COL: i32 = (RIGHT - LEFT + 12) / 4;
 const AREA: Rect = Rect(LEFT, 48, RIGHT - LEFT, SURFACE - 48);
 
 impl Panel {
+    /// The store front: today's offer large, then its lists in fours. Steam's store is a web browser, which this panel
+    /// cannot draw: buying and a game's store page are Steam's.
     pub(super) fn store_page(&mut self, p: &Pen) {
-        self.actions(p, &[(Icon::Steam, "Open Steam", Steam), (Icon::Refresh, "Refresh", RefreshPage)]);
+        p.block(Rect(MAIN_X, TOPBAR_H, MAIN_W, H as i32 - TOPBAR_H), 0x000000);
         let rows = self.rows.clone();
         let Some(top) = rows.first() else {
             return self.empty(p, AREA, Icon::Store, "The store is not answering");
         };
-        // The first one large, the others in fours under it; all of it scrolls.
-        let cards = &rows[1..];
         const HERO: i32 = 190;
-        const PITCH: i32 = 168;
-        let lines = cards.len().div_ceil(4) as i32;
-        let scroll = self.set_scroll_max((HERO + lines * PITCH - AREA.3).max(0) as f32);
+        const HEAD: i32 = 38;
+        const PITCH: i32 = 166;
+        let lists: Vec<(&str, Vec<&Row>)> =
+            [("Special", "Special Offers"), ("New release", "New Releases"), ("Top seller", "Top Sellers")]
+                .into_iter()
+                .map(|(key, name)| (name, rows[1..].iter().filter(|r| r.saved == key).collect::<Vec<_>>()))
+                .filter(|v| !v.1.is_empty())
+                .collect();
+        let height = HERO + lists.iter().map(|v| HEAD + v.1.len().div_ceil(4) as i32 * PITCH).sum::<i32>();
+        let scroll = self.set_scroll_max((height - AREA.3).max(0) as f32);
         let clip = Rect(AREA.0 - 4, AREA.1 - 4, AREA.2 + 8, AREA.3 + 4);
+        // a game you own opens its page; another, its page in Steam
+        let owned: std::collections::HashSet<u32> = self.catalog.iter().map(|g| g.id).collect();
+        let to = |row: &Row| if owned.contains(&row.app) { Go(View::Game(row.app)) } else { Steam };
         self.with_clip(p, clip, |this| {
-            let y = AREA.1 - scroll;
+            let mut y = AREA.1 - scroll;
             if y + HERO > AREA.1 {
                 let r = Rect(LEFT, y, AREA.2, HERO - 18);
-                let on = this.steam && this.zone(r, Steam);
-                p.round(r, PANEL, 2);
-                p.outline(r, BORDER, 2, 1);
+                let cmd = to(top);
+                let on = (cmd != Steam || this.steam) && this.zone(r, cmd);
+                p.block(r, 0x1b2838);
                 let picture = Rect(r.0, r.1, 368, r.3);
                 if !matches!(this.photo(p, picture, &top.key), Art::Ready(_)) {
                     p.icon(picture.0 + 184, picture.1 + 86, Icon::Store, DIM, CARD);
                 }
                 let x = picture.right() + 28;
-                p.title(Rect(x, y + 22, 490, 20), 13, BLUE, "FEATURED TODAY");
-                p.title(Rect(x, y + 46, 490, 40), 26, LIGHT, &top.title);
-                this.sale_tag(p, x, y + 98, 490, 17, top);
+                let w = r.right() - x - 16;
+                p.title(Rect(x, y + 22, w, 20), 13, BLUE, "FEATURED TODAY");
+                p.title(Rect(x, y + 46, w, 40), 26, LIGHT, &top.title);
+                this.sale_tag(p, x, y + 98, w, 17, top);
                 if on {
                     this.ring(p, r);
                 }
             }
-            for (i, row) in cards.iter().enumerate() {
-                let i = i as i32;
-                let r = Rect(LEFT + i % 4 * 233, y + HERO + i / 4 * PITCH, 221, 103);
-                if r.1 < clip.bottom() && r.1 + PITCH > clip.1 {
-                    this.store_card(p, r, row, Steam);
+            y += HERO;
+            for (name, list) in &lists {
+                if y + HEAD > clip.1 && y < clip.bottom() {
+                    p.title(Rect(LEFT, y, AREA.2, 24), 18, LIGHT, name);
                 }
+                y += HEAD;
+                for (i, row) in list.iter().enumerate() {
+                    let i = i as i32;
+                    let r = Rect(LEFT + i % 4 * COL, y + i / 4 * PITCH, COL - 12, 100);
+                    if r.1 < clip.bottom() && r.1 + PITCH > clip.1 {
+                        this.store_card(p, r, row, to(row));
+                    }
+                }
+                y += list.len().div_ceil(4) as i32 * PITCH;
             }
         });
         p.scrollbar(Rect(RIGHT + 5, AREA.1, 4, AREA.3 - 12), self.scroll, self.scroll_max);
