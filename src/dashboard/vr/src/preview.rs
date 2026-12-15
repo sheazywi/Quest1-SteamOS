@@ -278,6 +278,11 @@ fn pages(ui: &Panel) -> Vec<(&'static str, View, Setup)> {
             ui.vr_page = 7;
             ui.vr_sample(true)
         }),
+        ("vr-developer-keep", View::VrSettings, |ui| {
+            ui.vr_page = 7;
+            ui.dev_vr = true;
+            ui.vr_sample(true)
+        }),
         ("vr-section", View::VrSection(0), |ui| ui.vr_sample(true)),
         ("vr-driver", View::VrSection(3), |ui| {
             ui.vr_internals = true;

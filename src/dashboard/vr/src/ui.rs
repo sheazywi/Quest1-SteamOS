@@ -190,6 +190,8 @@ pub enum Command {
     Defaults,
     /// VR Settings: Valve internals on or off; a key of the open section, and its new value
     VrInternals,
+    /// VR Settings > Developer: keep VR running (Monado shows frames unworn, SteamVR does not go to standby)
+    DevVr,
     VrSet(u16, f32),
     /// the VR Settings page shown, Advanced Settings Hide / Show, a line of the page and its value
     VrPage(u8),
@@ -251,6 +253,8 @@ pub struct Panel {
     pub vr: Vec<crate::vrsettings::Section>,
     pub vr_loaded: bool,
     pub vr_internals: bool,
+    /// the developer switch "Keep VR running": the flag file the device's quest1-dev-vr watches exists
+    pub dev_vr: bool,
     pub vr_live: Vec<Option<f32>>,
     pub vr_live_of: Option<usize>,
     pub vr_page: usize,

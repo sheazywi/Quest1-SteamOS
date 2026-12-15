@@ -310,17 +310,20 @@ impl Panel {
     fn vr_sections(&mut self, p: &Pen) {
         let shown = self.vr_shown();
         let area = Rect(X, TOP, WIDE, SURFACE - TOP);
-        let height = HEAD + 36 + PITCH + 36 + 36 + shown.len() as i32 * PITCH + 10;
+        let height = HEAD + 36 + PITCH + 36 + PITCH + 36 + 36 + shown.len() as i32 * PITCH + 10;
         let scroll = self.set_scroll_max((height - area.3).max(0) as f32);
         let y0 = TOP - scroll;
-        let internals = self.vr_internals;
+        let (internals, dev) = (self.vr_internals, self.dev_vr);
         self.with_clip(p, Rect(X - 4, TOP - 4, WIDE + 8, area.3 + 4), |this| {
             p.title(Rect(X, y0, WIDE, 28), 22, 0xffffff, "VR Settings");
             let y = y0 + HEAD + 36;
             p.medium(Rect(X, y - 36, WIDE, 36), 15, 0xdcdedf, "Advanced");
             this.setting(p, y, "Valve internals", "The drivers' settings and the ones Valve keeps for itself");
             this.toggle(p, Rect(RIGHT - 12 - 38, y + 22, 38, 20), Command::VrInternals, internals);
-            let mut at = y + PITCH + 36;
+            let d = y + PITCH;
+            this.setting(p, d, "Keep VR running", "SteamVR stays open unworn (2 h, then off)");
+            this.toggle(p, Rect(RIGHT - 12 - 38, d + 22, 38, 20), Command::DevVr, dev);
+            let mut at = d + PITCH + 36;
             p.medium(Rect(X, at - 36, WIDE, 36), 15, 0xdcdedf, "SteamVR's settings, section by section");
             let mut valve = false;
             for &i in &shown {

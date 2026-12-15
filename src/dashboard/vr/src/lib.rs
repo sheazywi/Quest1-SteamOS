@@ -120,6 +120,24 @@ fn pins_load() -> Vec<(u32, String)> {
     }
     list
 }
+/// Developer switch (2026-12-15): `/run/quest1-devvr/on` is watched by the device's quest1-dev-vr
+/// (device/holo-dev-vr.sh), which restarts Monado with QUEST1_IGNORE_PROX=1 and SteamVR with no standby
+/// pause. The folder is on /run (tmpfs): the switch is off after every boot, so it can never strand a
+/// headset that someone wears again.
+const DEV_VR_DIR: &str = "/run/quest1-devvr";
+fn dev_vr_on() -> bool {
+    std::path::Path::new(DEV_VR_DIR).join("on").exists()
+}
+/// Sets the flag; returns the state that is true afterwards (the folder is made by the device script).
+fn dev_vr_set(on: bool) -> bool {
+    let flag = std::path::Path::new(DEV_VR_DIR).join("on");
+    if on {
+        let _ = std::fs::write(&flag, b"1");
+    } else {
+        let _ = std::fs::remove_file(&flag);
+    }
+    flag.exists()
+}
 fn pins_save(list: &[(u32, String)]) {
     let path = pins_path();
     if let Some(dir) = path.parent() {
@@ -391,8 +409,17 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
             ui.vr_internals = !ui.vr_internals;
             ui.reset_scroll()
         }
+        Command::DevVr => {
+            ui.dev_vr = dev_vr_set(!dev_vr_on());
+            ui.status = if ui.dev_vr {
+                "VR stays on: Monado and SteamVR restart, the panels stay lit (turns itself off in 2 hours)"
+            } else {
+                "VR is back to normal: it sleeps when the headset is taken off"
+            }
+        }
         Command::VrSet(key, v) => ui.vr_apply(key as usize, v),
         Command::VrPage(n) => {
+            ui.dev_vr = dev_vr_on();
             ui.vr_page = n as usize;
             ui.view = View::VrSettings;
             ui.reset_scroll()

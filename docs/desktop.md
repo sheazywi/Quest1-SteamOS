@@ -1403,3 +1403,17 @@ stream options and adds, under them, the web copy's Enable Remote Play and its L
 friends' names" shows its sample chip. Left out on purpose: Game Recording's red low-disk warning, which depends on the
 disk's state. Not seen on the lenses.
 
+## Developer switch "Keep VR running" (2026-12-15)
+
+VR Settings > Developer has a switch that keeps VR open with nobody wearing the headset, for development and tests
+(until now: a hand-made `QUEST1_IGNORE_PROX` drop-in, restarts and cleaning up afterwards). How it works:
+
+- The panel (user `steamos`) creates or removes `/run/quest1-devvr/on`. `/run` is tmpfs, so the switch is **off after
+  every boot** and can never strand a headset that someone wears again.
+- `device/holo-dev-vr.sh` installs `quest1-dev-vr.path`, which notices the flag and runs `quest1-dev-vr sync` as root:
+  it writes a volatile Monado drop-in (`/run/systemd/system/monado.service.d/zz-dev-vr.conf`,
+  `QUEST1_IGNORE_PROX=1`; Monado reads it at start only), then restarts Monado and SteamVR through the shared lock
+  (`q1restart.sh main`). The frame settings already set `power/pauseCompositorOnStandby=false`.
+- The panels stay lit unworn (OLED burn-in), so `quest1-dev-vr-off.timer` turns the switch off 2 hours after it was set.
+  Brightness is left to the user: set it to the minimum before leaving the headset on.
+
