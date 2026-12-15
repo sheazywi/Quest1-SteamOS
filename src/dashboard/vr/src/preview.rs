@@ -57,6 +57,7 @@ fn sample() -> Panel {
     let playing = ui.catalog[1].title.clone();
     ui.home_friends = vec![
         row("Alex", &playing, true),
+        row("Kim", &ui.catalog[2].title.clone(), true),
         row("Sam", "Online", true),
         row("Robin", "Away", true),
         row("Charlie", "Offline", false),
@@ -90,6 +91,20 @@ fn pages(ui: &Panel) -> Vec<(&'static str, View, Setup)> {
         ("home", View::Home, none),
         ("home-friends", View::Home, |ui| ui.home_tab = 1),
         ("home-recommended", View::Home, |ui| ui.home_tab = 2),
+        ("home-quiet", View::Home, |ui| ui.home_friends.clear()),
+        ("home-docked", View::Home, |ui| (ui.scroll, ui.scroll_target) = (337., 337.)),
+        ("home-friends-docked", View::Home, |ui| {
+            ui.home_tab = 1;
+            (ui.scroll, ui.scroll_target) = (337., 337.)
+        }),
+        ("home-recommended-docked", View::Home, |ui| {
+            ui.home_tab = 2;
+            (ui.scroll, ui.scroll_target) = (337., 337.)
+        }),
+        ("home-recommended-end", View::Home, |ui| {
+            ui.home_tab = 2;
+            (ui.scroll, ui.scroll_target) = (9999., 9999.)
+        }),
         ("library", View::Library, none),
         ("pc", View::Pc, none),
         ("search", View::Search, none),

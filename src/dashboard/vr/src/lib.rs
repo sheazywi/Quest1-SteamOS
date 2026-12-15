@@ -191,6 +191,7 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
         }
         Command::HomeTab(tab) => {
             ui.home_tab = tab % 3;
+            ui.shelves[1] = Default::default();
             ui.hover = None
         }
         Command::SelectFriend(idx) => {
@@ -352,7 +353,6 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
             ui.status = "This page is back to its defaults"
         }
         Command::Defaults => ui.resetting = true,
-        Command::Turn(right) => ui.nudge_scroll(right),
         Command::Key(ui::SHIFT) => ui.shift = !ui.shift,
         Command::Key(ui::SYMBOLS) => ui.symbols = !ui.symbols,
         // the keyboard types a password while one is asked, the search otherwise

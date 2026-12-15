@@ -54,6 +54,7 @@ unsafe extern "C" {
     fn cairo_stroke(c: C);
     fn cairo_set_line_width(c: C, w: f64);
     fn cairo_set_line_cap(c: C, cap: i32);
+    fn cairo_set_dash(c: C, dashes: *const f64, n: i32, offset: f64);
     fn cairo_set_line_join(c: C, join: i32);
     fn cairo_new_path(c: C);
     fn cairo_close_path(c: C);
@@ -193,6 +194,19 @@ impl Pen {
             cairo_stroke(self.c)
         }
     }
+    /// Steam's dashed frame around an empty section: 2 px, dashes of 6, inside `r`.
+    pub fn dashed(&self, Rect(x, y, w, h): Rect, n: u32, a: f64) {
+        let (red, green, blue) = rgb(n);
+        unsafe {
+            cairo_set_source_rgba(self.c, red, green, blue, a);
+            cairo_new_path(self.c);
+            cairo_rectangle(self.c, x as f64 + 1., y as f64 + 1., w as f64 - 2., h as f64 - 2.);
+            cairo_set_line_width(self.c, 2.);
+            cairo_set_dash(self.c, [6., 4.].as_ptr(), 2, 0.);
+            cairo_stroke(self.c);
+            cairo_set_dash(self.c, std::ptr::null(), 0, 0.);
+        }
+    }
     pub fn circle(&self, x: i32, y: i32, r: i32, n: u32) {
         self.color(n);
         unsafe {
@@ -239,27 +253,28 @@ impl Pen {
     }
     /// Steam's label tracking (0.5 px on the tab labels, more on the small caps): each glyph is placed by hand,
     /// because cairo's toy API has no letter spacing.
-    pub fn spaced(&self, r: Rect, size: i32, n: u32, tracking: i32, align: Align, s: &str) -> i32 {
+    pub fn spaced(&self, r: Rect, size: i32, n: u32, tracking: f64, align: Align, s: &str) -> i32 {
         if s.is_empty() || r.2 <= 0 {
             return 0;
         }
         self.face(size, true);
-        let total = self.width(size, true, s) + tracking * (s.chars().count() as i32 - 1).max(0);
-        let mut x = match align {
+        let gaps = (s.chars().count() as f64 - 1.).max(0.);
+        let total = self.width(size, true, s) + (tracking * gaps).round() as i32;
+        let mut x = f64::from(match align {
             Align::Left => r.0,
             Align::Center => r.0 + (r.2 - total) / 2,
             Align::Right => r.0 + r.2 - total,
-        };
+        });
         self.color(n);
         let y = r.1 + r.3 / 2 + (size as f64 * 0.36) as i32;
         for ch in s.chars() {
             let Ok(one) = CString::new(ch.to_string()) else { continue };
             unsafe {
-                cairo_move_to(self.c, x as f64, y as f64);
+                cairo_move_to(self.c, x, y as f64);
                 cairo_show_text(self.c, one.as_ptr());
                 let mut e = Extents::default();
                 cairo_text_extents(self.c, one.as_ptr(), &mut e);
-                x += e.x_advance.ceil() as i32 + tracking;
+                x += e.x_advance + tracking;
             }
         }
         total
@@ -532,7 +547,8 @@ impl Pen {
             Icon::Play => unsafe {
                 cairo_new_path(self.c);
                 for (i, (a, b)) in [(-4, -7), (7, 0), (-4, 7)].into_iter().enumerate() {
-                    let (a, b) = (fx + a as f64, fy + b as f64);
+                    let k = f64::from(size) / 20.;
+                    let (a, b) = (fx + f64::from(a) * k, fy + f64::from(b) * k);
                     if i == 0 { cairo_move_to(self.c, a, b) } else { cairo_line_to(self.c, a, b) }
                 }
                 cairo_close_path(self.c);

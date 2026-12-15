@@ -114,7 +114,6 @@ pub const SYMBOLS: char = '\u{f}';
 pub enum Command {
     Go(View),
     Key(char),
-    Turn(bool),
     Back,
     Run(Action),
     Cancel,
@@ -179,6 +178,15 @@ impl Default for Placed {
         Self([2.25, 1.8, -0.06, 0.24])
     }
 }
+/// A row of Home that turns sideways on its own, while the page under it scrolls up and down.
+#[derive(Default, Clone, Copy)]
+pub struct Shelf {
+    pub pos: f32,
+    pub target: f32,
+    pub max: f32,
+    /// Where the last paint put it on the panel (top, bottom); equal when it was not drawn.
+    pub band: (i32, i32),
+}
 #[derive(Default)]
 pub struct Panel {
     pub warning: bool,
@@ -208,6 +216,8 @@ pub struct Panel {
     pub library_vr: usize,
     pub library_alpha: bool,
     pub home_tab: usize,
+    /// Home's rows: the recent games, the tab's own row, the library picks.
+    pub shelves: [Shelf; 3],
     pub home_friends: Vec<Row>,
     pub home_recommended: Vec<Row>,
     pub selected_friend: usize,
@@ -290,7 +300,16 @@ impl Panel {
         self.scroll_max = 0.0;
     }
     pub fn scroll_is_horizontal(&self) -> bool {
-        matches!(self.view, View::Home | View::Search)
+        self.view == View::Search
+    }
+    /// Home's row `i`, drawn from `top` to `bottom` and `max` px wider than the page: how far it is turned.
+    pub(super) fn shelf(&mut self, i: usize, band: (i32, i32), max: i32) -> i32 {
+        let shelf = &mut self.shelves[i];
+        shelf.band = band;
+        shelf.max = max.max(0) as f32;
+        shelf.target = shelf.target.clamp(0.0, shelf.max);
+        shelf.pos = shelf.pos.clamp(0.0, shelf.max);
+        shelf.pos.round() as i32
     }
     pub(super) fn set_scroll_max(&mut self, max_scroll: f32) -> i32 {
         self.scroll_max = max_scroll.max(0.0);
@@ -299,6 +318,19 @@ impl Panel {
         self.scroll.round() as i32
     }
     pub fn scroll_by(&mut self, x: f32, y: f32) {
+        const PX_PER_UNIT: f32 = 260.0;
+        // Home goes up and down as one page; sideways turns the row under the laser, else the first one in sight.
+        if self.view == View::Home && x.abs() > y.abs() {
+            let shown = |s: &Shelf| s.max > 0.0 && s.band.0 < s.band.1;
+            let under = self.hover.map(|r| r.1 + r.3 / 2);
+            let i = under
+                .and_then(|y| self.shelves.iter().position(|s| shown(s) && s.band.0 <= y && y < s.band.1))
+                .or_else(|| self.shelves.iter().position(shown));
+            if let Some(shelf) = i.map(|i| &mut self.shelves[i]) {
+                shelf.target = (shelf.target + x * PX_PER_UNIT).clamp(0.0, shelf.max);
+            }
+            return;
+        }
         let delta = if self.scroll_is_horizontal() {
             if x.abs() >= y.abs() { x } else { -y }
         } else if y != 0.0 {
@@ -309,7 +341,6 @@ impl Panel {
         if delta == 0.0 {
             return;
         }
-        const PX_PER_UNIT: f32 = 260.0;
         let next = (self.scroll_target + delta * PX_PER_UNIT).max(0.0);
         self.scroll_target = if self.scroll_max > 0.0 {
             next.min(self.scroll_max)
@@ -317,26 +348,22 @@ impl Panel {
             next
         };
     }
-    pub fn nudge_scroll(&mut self, forward: bool) {
-        let step = if self.scroll_is_horizontal() { 378.0 } else { 260.0 };
-        let next = (self.scroll_target + if forward { step } else { -step }).max(0.0);
-        self.scroll_target = if self.scroll_max > 0.0 {
-            next.min(self.scroll_max)
-        } else {
-            next
-        };
-    }
+    /// One frame of the page and the rows easing to where they were sent; true while any of them moves.
     pub fn tick_scroll(&mut self) -> bool {
-        let diff = self.scroll_target - self.scroll;
-        if diff.abs() < 0.5 {
-            if diff != 0.0 {
-                self.scroll = self.scroll_target;
-                return true;
+        fn ease(pos: &mut f32, target: f32) -> bool {
+            let diff = target - *pos;
+            if diff.abs() < 0.5 {
+                *pos = target;
+                return diff != 0.0;
             }
-            return false;
+            *pos += diff * 0.35;
+            true
         }
-        self.scroll += diff * 0.35;
-        true
+        let mut moving = ease(&mut self.scroll, self.scroll_target);
+        for shelf in &mut self.shelves {
+            moving |= ease(&mut shelf.pos, shelf.target);
+        }
+        moving
     }
     pub(super) fn push_target(&mut self, r: Rect, cmd: Command) {
         if let Some(clip) = self.clip_rect {
@@ -653,6 +680,43 @@ mod tests {
                 .expect("the tab's pill");
             let cmd = at(&ui, pill.0, pill.1).expect("something at the pill");
             assert_eq!(cmd, HomeTab(tab));
+        }
+    }
+    #[test]
+    fn home_goes_up_and_down_and_its_rows_sideways() {
+        let row = |t: &str, d: &str| Row { title: t.into(), detail: d.into(), active: true, ..Default::default() };
+        let mut ui = Panel { home_tab: 1, ..Default::default() };
+        ui.home_friends = (0..5).map(|i| row(&format!("F{i}"), &format!("Game {i}"))).collect();
+        for id in 1..20 {
+            ui.catalog.push(Game { id, pc: true, title: format!("Game {id}"), ..Default::default() });
+        }
+        let strip = |ui: &Panel| ui.targets.iter().find(|t| t.1 == HomeTab(1)).expect("the strip").0.1;
+        paint(&mut ui);
+        assert_eq!(strip(&ui), 389);
+        // Sideways turns the row, the page stays.
+        ui.scroll_by(1.0, 0.0);
+        assert!(ui.shelves[0].target > 0.0);
+        assert_eq!(ui.scroll_target, 0.0);
+        // Down takes the page until the strip stays under the top bar; the body goes on under it.
+        ui.scroll_by(0.0, -100.0);
+        while ui.tick_scroll() {}
+        paint(&mut ui);
+        assert_eq!(strip(&ui), TOPBAR_H + 12);
+        assert!(ui.shelves[1].max > 0.0, "the friends playing");
+        // Nothing of the page reaches under the dock or over the bar.
+        let page = |t: &&(Rect, Command)| matches!(t.1, Go(View::Friends)) && t.0.0 >= LEFT;
+        assert!(ui.targets.iter().filter(page).any(|t| t.0.1 > TOPBAR_H + 58));
+        assert!(!ui.targets.iter().any(|t| t.1 == Go(View::Game(1))), "the recent games are gone above");
+    }
+    #[test]
+    fn home_chevrons_step_through_the_tabs() {
+        let mut ui = Panel::default();
+        for (tab, back, on) in [(0, 0, 1), (1, 0, 2), (2, 1, 2)] {
+            ui.home_tab = tab;
+            paint(&mut ui);
+            let at = |x: i32| ui.targets.iter().find(|t| t.0.0 == x && t.0.2 == 32).map(|t| t.1);
+            assert_eq!(at(LEFT), Some(HomeTab(back)));
+            assert_eq!(at(965), Some(HomeTab(on)));
         }
     }
     #[test]

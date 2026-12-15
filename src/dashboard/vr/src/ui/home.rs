@@ -4,14 +4,42 @@ use crate::{art::Art, library::Game};
 use games::ways;
 use kit::{Look, is_playing, presence};
 
-// Measured on Steam's own dashboard at 1024x608: the row of recent games starts at y 108, is 253 high, its first
-// cover 442x253 (430x201 art), the others 146 wide (134x201 art); the tabs sit at y 399, their text 12 px bold.
-const CARDS: i32 = 108; // the Recent Games row
+// Measured on Steam's own dashboard at 1024x608 (2026-12-14). Home is one page that goes up and down: the recent
+// games, then a strip of tabs that stays under the top bar once it gets there, then the tab's body. The row of
+// recent games starts at y 108, is 253 high, its first cover 442x253 (430x201 art), the others 146 wide (134x201).
+const CARDS: i32 = 108;
 const CARD_H: i32 = 253;
 const FIRST: i32 = 442;
 const NEXT: i32 = 146;
-const TABS_Y: i32 = 391;
-const BELOW: i32 = 430; // what the active tab shows
+const STRIP_Y: i32 = 377; // the strip with the page at the top: 58 high, its 34 px tabs 12 px down
+const STRIP_H: i32 = 58;
+const BODY_Y: i32 = STRIP_H + 8; // the body's first line, from the strip's top
+const DOCKED: i32 = STRIP_Y - TOPBAR_H; // how far the page goes before the strip stays put
+const FOOT: i32 = DOCK_Y - 4; // the page is cut above our dock
+// Offsets in the body, from the DOM: a heading of 22 and 10 under it, sections 24 apart.
+const HEAD: i32 = 32;
+const GAP: i32 = 24;
+const CHIPS: i32 = HEAD + 42 + GAP; // Favorites
+const FRIEND_W: i32 = 378;
+const FRIEND_H: i32 = 152;
+const PLAYING: i32 = HEAD + FRIEND_H + GAP;
+const ACTIVITY: i32 = HEAD + 80 + 12;
+const CALENDAR: i32 = 304;
+const QUEUE: i32 = 150 + 20;
+const PICKS: i32 = 50 + 201;
+const WIDTH: i32 = 895; // the body's 894.9
+
+/// The friends in a game, game by game, in the order they come.
+fn by_game(friends: &[(usize, Row)]) -> Vec<(String, Vec<Row>)> {
+    let mut games: Vec<(String, Vec<Row>)> = Vec::new();
+    for (_, row) in friends.iter().filter(|(_, r)| is_playing(&r.detail)) {
+        match games.iter_mut().find(|g| g.0 == row.detail) {
+            Some(game) => game.1.push(row.clone()),
+            None => games.push((row.detail.clone(), vec![row.clone()])),
+        }
+    }
+    games
+}
 
 // Two posts of the same app can share a gid.
 pub(super) fn unique(posts: &[crate::news::Post]) -> Vec<crate::news::Post> {
@@ -71,17 +99,51 @@ impl Panel {
         }
     }
     pub(super) fn home_page(&mut self, p: &Pen) {
+        let friends = in_order(&self.home_friends);
+        let games = by_game(&friends);
+        let picks: Vec<Game> = self.catalog.iter().filter(|g| g.minutes == 0).take(12).cloned().collect();
+        // How far the tab's body reaches under the strip's top: the page stops when its end shows above the dock.
+        let tall = match self.home_tab {
+            1 if !friends.is_empty() => BODY_Y + CHIPS + if games.is_empty() { 0 } else { PLAYING } + ACTIVITY,
+            2 if !self.home_recommended.is_empty() => {
+                BODY_Y + CALENDAR + QUEUE + if picks.is_empty() { 0 } else { PICKS }
+            }
+            _ => BODY_Y + 179,
+        };
+        let scroll = self.set_scroll_max((DOCKED + (tall + 8 - (FOOT - TOPBAR_H)).max(0)) as f32);
+        for shelf in &mut self.shelves {
+            shelf.band = (0, 0);
+        }
+        let strip = (STRIP_Y - scroll).max(TOPBAR_H);
+        if strip > TOPBAR_H {
+            self.recent_games(p, scroll, strip);
+        }
+        self.home_strip(p, strip, !games.is_empty(), friends.iter().filter(|(_, r)| is_playing(&r.detail)).count());
+        // The body goes under the strip once it is docked.
+        let top = strip + STRIP_H;
+        if top < FOOT {
+            let y = STRIP_Y + BODY_Y - scroll;
+            self.with_clip(p, Rect(MAIN_X, top, MAIN_W, FOOT - top), |this| match this.home_tab {
+                1 => this.home_friends_tab(p, y, &friends, &games),
+                2 => this.home_store(p, y, &picks),
+                _ => this.home_news(p, y),
+            });
+        }
+    }
+    fn recent_games(&mut self, p: &Pen, scroll: i32, strip: i32) {
+        let up = |y: i32| y - scroll;
         let n = self.catalog.len() as i32;
-        let clip = Rect(LEFT - 4, CARDS - 4, W as i32 - LEFT + 4, CARD_H + 8);
         let width = if n == 0 { 0 } else { FIRST + (n - 1) * NEXT };
-        let scroll = self.set_scroll_max((width - (RIGHT - LEFT)).max(0) as f32);
+        let band = (up(CARDS - 4).max(TOPBAR_H), up(CARDS + CARD_H + 4).min(strip));
+        let turn = self.shelf(0, band, width - (RIGHT - LEFT));
         let spot = |i: i32| {
             if i == 0 {
-                Rect(LEFT - scroll, CARDS, FIRST, CARD_H)
+                Rect(LEFT - turn, up(CARDS), FIRST, CARD_H)
             } else {
-                Rect(LEFT + FIRST + (i - 1) * NEXT - scroll, CARDS, NEXT, CARD_H)
+                Rect(LEFT + FIRST + (i - 1) * NEXT - turn, up(CARDS), NEXT, CARD_H)
             }
         };
+        let clip = Rect(LEFT - 4, band.0, W as i32 - LEFT + 4, (band.1 - band.0).max(0));
         let seen: Vec<(i32, Rect)> =
             (0..n).map(|i| (i, spot(i))).filter(|(_, r)| r.intersect(clip).is_some()).collect();
         // The line under the row is about the game pointed at last, or the first in sight.
@@ -93,145 +155,116 @@ impl Panel {
             .find(|(i, _)| self.catalog[*i as usize].id == self.chosen)
             .or_else(|| seen.iter().find(|(_, r)| r.0 >= LEFT - 8))
             .copied();
-        if let Some((i, r)) = chosen {
-            let art = self.covers.game(self.catalog[i as usize].id, r.2, r.3);
-            self.glow(p, &art);
-        }
-        p.title(Rect(LEFT, 58, 420, 30), 22, 0xffffff, "Recent Games");
-        self.with_clip(p, clip, |this| {
-            for &(i, r) in &seen {
-                let g = this.catalog[i as usize].clone();
-                // The art 430x201 (small cards 134x201) carries Steam's blue underline at its bottom edge; the
-                // game's name and playtime sit under it, on the page.
-                let art = Rect(r.0, r.1, r.2 - 12, 201);
-                let on = this.zone(r, Go(View::Game(g.id)));
-                this.game_art(p, art, g.id, &g.title);
-                p.block(Rect(art.0, art.bottom() - 3, art.2, 3), BLUE);
-                if on {
-                    this.ring(p, art);
+        let above = Rect(MAIN_X, TOPBAR_H, MAIN_W, strip - TOPBAR_H);
+        self.with_clip(p, above, |this| {
+            if let Some((i, r)) = chosen {
+                let art = this.covers.game(this.catalog[i as usize].id, r.2, r.3);
+                this.glow(p, &art);
+            }
+            p.title(Rect(LEFT, up(61), 420, 30), 22, 0xb5b6b8, "Recent Games");
+            this.with_clip(p, clip, |this| {
+                for &(i, r) in &seen {
+                    let g = this.catalog[i as usize].clone();
+                    // The art 430x201 (small cards 134x201) carries Steam's blue underline at its bottom edge; the
+                    // game's name and playtime sit under it, on the page.
+                    let art = Rect(r.0, r.1, r.2 - 12, 201);
+                    let on = this.zone(r, Go(View::Game(g.id)));
+                    this.game_art(p, art, g.id, &g.title);
+                    p.block(Rect(art.0, art.bottom() - 3, art.2, 3), BLUE);
+                    if on {
+                        this.ring(p, art);
+                    }
                 }
+            });
+            if let Some((i, _)) = chosen {
+                let g = this.catalog[i as usize].clone();
+                p.title(Rect(LEFT, up(CARDS + 208), 700, 22), 16, 0xffffff, &g.title);
+                // SteamOS green ▶ play triangle + the playtime, white at 50 %, uppercase 12 px bold (measured).
+                let meta = if g.recent > 0 {
+                    format!("LAST TWO WEEKS: {} MIN", g.recent)
+                } else if g.minutes > 0 {
+                    format!("PLAYED {:.1} HRS  ·  {}", g.minutes as f64 / 60., place(&g).to_uppercase())
+                } else {
+                    place(&g).to_uppercase()
+                };
+                p.icon_sized(LEFT + 4, up(CARDS + 242), 14, Icon::Play, GREEN, SURFACE2);
+                let line = Rect(LEFT + 14, up(CARDS + 234), 620, 16);
+                p.spaced(line, 12, mix(0xffffff, SURFACE2, 0.45), 0.5, Align::Left, &meta);
+                let mut right = RIGHT;
+                for (look, icon, text, action) in ways(&g) {
+                    right -= 160;
+                    let r = Rect(right, up(CARDS + 203), 160, 34);
+                    this.button(p, r, look, Some(icon), text, Run(action));
+                    right -= 8;
+                }
+            } else {
+                let text = if this.status.is_empty() {
+                    "No games yet. Sign in to Steam to see your library."
+                } else {
+                    this.status
+                };
+                p.round(Rect(LEFT, up(CARDS), RIGHT - LEFT, CARD_H), PANEL, 3);
+                p.put(Rect(LEFT, up(CARDS + 36), RIGHT - LEFT, 36), 16, SUB, false, Align::Center, text);
+                let r = Rect(448, up(CARDS + 86), 188, 40);
+                this.button(p, r, Look::Plain, Some(Icon::Library), "Library", Go(View::Library));
             }
         });
-        if let Some((i, _)) = chosen {
-            let g = self.catalog[i as usize].clone();
-            p.title(Rect(LEFT, CARDS + 208, 700, 22), 16, 0xffffff, &g.title);
-            // SteamOS green ▶ play triangle + the playtime, white at 50 %, uppercase 12 px bold (measured).
-            let meta = if g.recent > 0 {
-                format!("LAST TWO WEEKS: {} MIN", g.recent)
-            } else if g.minutes > 0 {
-                format!("PLAYED {:.1} HRS  ·  {}", g.minutes as f64 / 60., place(&g).to_uppercase())
-            } else {
-                place(&g).to_uppercase()
-            };
-            p.put(Rect(LEFT, CARDS + 234, 10, 16), 9, GREEN, true, Align::Left, "▶");
-            p.spaced(Rect(LEFT + 14, CARDS + 234, 620, 16), 12, mix(0xffffff, SURFACE2, 0.45), 1, Align::Left, &meta);
-            let mut right = RIGHT;
-            for (look, icon, text, action) in ways(&g) {
-                right -= 160;
-                self.button(p, Rect(right, CARDS + 203, 160, 34), look, Some(icon), text, Run(action));
-                right -= 8;
+    }
+    /// The three tabs, centred, between the chevrons that step through them. Widths are Steam's: 16 px before the
+    /// word, 16 after it, or a 46x22 badge of the friends in a game.
+    fn home_strip(&mut self, p: &Pen, y: i32, badge: bool, playing: usize) {
+        let tabs = [("WHAT'S NEW", 114), ("FRIENDS", if badge { 134 } else { 88 }), ("RECOMMENDED", 134)];
+        let total: i32 = tabs.iter().map(|t| t.1).sum::<i32>() + 4;
+        let mut x = MAIN_X + (MAIN_W - total) / 2;
+        for (i, (name, w)) in tabs.into_iter().enumerate() {
+            let r = Rect(x, y + 12, w, 34);
+            x += w + 2;
+            let on = self.zone(r, HomeTab(i));
+            let chosen = self.home_tab == i;
+            if on || chosen {
+                p.round(r, if on { 0x494d53 } else { 0x31353a }, 17);
             }
-        } else {
-            let text = if self.status.is_empty() {
-                "No games yet. Sign in to Steam to see your library."
-            } else {
-                self.status
-            };
-            p.round(Rect(LEFT, CARDS, RIGHT - LEFT, CARD_H), PANEL, 3);
-            p.put(Rect(LEFT, CARDS + 36, RIGHT - LEFT, 36), 16, SUB, false, Align::Center, text);
-            let r = Rect(448, CARDS + 86, 188, 40);
-            self.button(p, r, Look::Plain, Some(Icon::Library), "Library", Go(View::Library));
+            let ink = if on || chosen { 0xffffff } else { 0xdcdedf };
+            p.spaced(Rect(r.0 + 16, r.1, r.2 - 16, r.3), 12, ink, 0.5, Align::Left, name);
+            if i == 1 && badge {
+                let b = Rect(r.0 + 80, r.1 + 6, 46, 22);
+                p.round(b, if chosen { GREEN } else { 0x236c39 }, 11);
+                p.icon_sized(b.0 + 17, b.1 + 11, 16, Icon::Friends, 0xffffff, GREEN);
+                p.put(Rect(b.0 + 27, b.1, 16, b.3), 12, 0xffffff, true, Align::Center, &playing.to_string());
+            }
         }
-
-        // Centered SteamOS tab bar with < and > chevrons on the edges (image.webp / image1.webp / image2.webp)
-        let prev_r = Rect(LEFT, TABS_Y, 28, 28);
-        if self.scroll_target > 1.0 {
-            let on = self.zone(prev_r, Turn(false));
-            p.icon(prev_r.0 + 14, prev_r.1 + 14, Icon::Prev, if on { LIGHT } else { SUB }, BG);
-        } else {
-            p.icon(prev_r.0 + 14, prev_r.1 + 14, Icon::Prev, 0x3b434f, BG);
-        }
-        let next_r = Rect(RIGHT - 28, TABS_Y, 28, 28);
-        if self.scroll_target + 1.0 < self.scroll_max {
-            let on = self.zone(next_r, Turn(true));
-            p.icon(next_r.0 + 14, next_r.1 + 14, Icon::Next, if on { LIGHT } else { SUB }, BG);
-        } else {
-            p.icon(next_r.0 + 14, next_r.1 + 14, Icon::Next, 0x3b434f, BG);
-        }
-
-        let playing = self.home_friends.iter().filter(|r| is_playing(&r.detail)).count();
-        // Measured: the tab labels are 12 px bold, UPPERCASE (CSS text-transform) and tracked 0.5 px; the one a page
-        // is on is a #303439 pill with white text, the others plain white text on the page.
-        let w0 = p.width(12, true, "WHAT'S NEW") + 30;
-        let badge_txt = if playing > 0 { playing.to_string() } else { String::new() };
-        let badge = if playing > 0 { p.width(11, true, &badge_txt) + 16 } else { 0 };
-        let w1 = p.width(12, true, "FRIENDS") + 24 + if badge > 0 { badge + 6 } else { 0 };
-        let w2 = p.width(12, true, "RECOMMENDED") + 24;
-        let total_w = w0 + 8 + w1 + 8 + w2;
-        let mut tx = MAIN_X + (MAIN_W - total_w) / 2;
-        let pill = 28;
-
-        // Tab 0: WHAT'S NEW
-        let r0 = Rect(tx, TABS_Y, w0, pill);
-        let on0 = self.zone(r0, HomeTab(0));
-        if on0 || self.home_tab == 0 {
-            p.round(r0, if on0 { 0x40464d } else { PILL_ON }, pill / 2);
-        }
-        p.spaced(
-            Rect(r0.0 + 15, r0.1, r0.2 - 22, r0.3),
-            12,
-            0xffffff,
-            1,
-            Align::Left,
-            "WHAT'S NEW",
-        );
-        tx += w0 + 8;
-
-        // Tab 1: FRIENDS [4]
-        let r1 = Rect(tx, TABS_Y, w1, pill);
-        let on1 = self.zone(r1, HomeTab(1));
-        if on1 || self.home_tab == 1 {
-            p.round(r1, if on1 { 0x40464d } else { PILL_ON }, pill / 2);
-        }
-        let f_w = p.width(12, true, "FRIENDS");
-        p.spaced(Rect(r1.0 + 12, r1.1, f_w + 6, r1.3), 12, 0xffffff, 1, Align::Left, "FRIENDS");
-        if playing > 0 {
-            let br = Rect(r1.0 + 12 + f_w + 8, r1.1 + 7, badge, 16);
-            p.round(br, PLAY, 8);
-            p.put(br, 11, 0xffffff, true, Align::Center, &badge_txt);
-        }
-        tx += w1 + 8;
-
-        // Tab 2: RECOMMENDED
-        let r2 = Rect(tx, TABS_Y, w2, pill);
-        let on2 = self.zone(r2, HomeTab(2));
-        if on2 || self.home_tab == 2 {
-            p.round(r2, if on2 { 0x40464d } else { PILL_ON }, pill / 2);
-        }
-        p.spaced(r2, 12, 0xffffff, 1, Align::Center, "RECOMMENDED");
-
-        match self.home_tab {
-            1 => self.home_friends_tab(p),
-            2 => self.home_store(p),
-            _ => self.home_news(p),
+        // The chevrons are the pointer's LB and RB: a tab back, a tab on.
+        let tab = self.home_tab;
+        for (x, icon, to) in [(LEFT, Icon::Prev, tab.saturating_sub(1)), (965, Icon::Next, (tab + 1).min(2))] {
+            let r = Rect(x, y + 13, 32, 32);
+            let on = self.zone(r, HomeTab(to));
+            p.icon_sized(r.0 + 16, r.1 + 16, 32, icon, if on { LIGHT } else { MUTED }, BG);
         }
     }
-    fn home_news(&mut self, p: &Pen) {
+    /// A section's heading, Steam's h2: 18 px in a 22 px line.
+    fn heading(&self, p: &Pen, y: i32, text: &str) {
+        p.title(Rect(LEFT, y, WIDTH, 22), 18, 0xdcdedf, text);
+    }
+    fn home_news(&mut self, p: &Pen, y: i32) {
         let posts = unique(&self.posts);
         if posts.is_empty() {
-            return self.home_none(p, Icon::News, "No news from your games yet");
+            return self.home_none(p, y, Icon::News, "No news from your games yet");
         }
         let time = now();
-        for (i, post) in posts.iter().take(4).enumerate() {
-            let x = LEFT + i as i32 * 233;
+        let turn = self.shelf(1, (y, y + 179), posts.len().min(8) as i32 * 228 - 17 - WIDTH);
+        for (i, post) in posts.iter().take(8).enumerate() {
+            let x = LEFT + i as i32 * 228 - turn;
+            if x + 211 <= MAIN_X || x >= W as i32 {
+                continue;
+            }
             // SteamOS puts the date label ABOVE the card, then sharp 16:9 art, then an attached dark caption strip
-            p.label(Rect(x, BELOW, 221, 16), 11, SUB, &ago(post.time, time));
-            let art_r = Rect(x, BELOW + 18, 221, 110);
-            let card_r = Rect(x, BELOW + 18, 221, 152);
+            p.label(Rect(x, y, 211, 16), 11, SUB, &ago(post.time, time));
+            let art_r = Rect(x, y + 18, 211, 119);
+            let card_r = Rect(x, y + 18, 211, 161);
             let on = self.zone(card_r, Go(View::Article(post.gid)));
             let game = self.game_title(post.id);
             self.game_art(p, art_r, post.id, &game);
-            let foot = Rect(x, art_r.bottom(), 221, 42);
+            let foot = Rect(x, art_r.bottom(), 211, 42);
             p.block(foot, CARD);
             p.wrap(Rect(foot.0 + 8, foot.1 + 4, foot.2 - 16, 34), 12, LIGHT, 16, 2, &post.title);
             if on {
@@ -242,23 +275,22 @@ impl Panel {
     pub(super) fn game_title(&self, id: u32) -> String {
         self.catalog.iter().find(|g| g.id == id).map_or_else(|| "Steam".into(), |g| g.title.clone())
     }
-    fn home_none(&mut self, p: &Pen, icon: Icon, text: &str) {
-        let r = Rect(LEFT, BELOW + 12, RIGHT - LEFT, 152);
+    fn home_none(&mut self, p: &Pen, y: i32, icon: Icon, text: &str) {
+        let r = Rect(LEFT, y, WIDTH, 152);
         p.round(r, PANEL, 3);
         p.icon(r.0 + r.2 / 2, r.1 + 54, icon, SUB, PANEL);
         p.put(Rect(r.0, r.1 + 78, r.2, 30), 15, SUB, false, Align::Center, text);
     }
-    fn home_friends_tab(&mut self, p: &Pen) {
-        let friends = in_order(&self.home_friends);
+    fn home_friends_tab(&mut self, p: &Pen, y: i32, friends: &[(usize, Row)], games: &[(String, Vec<Row>)]) {
         if friends.is_empty() {
-            return self.home_none(p, Icon::Friends, "Your friends show up here once Steam is signed in");
+            return self.home_none(p, y, Icon::Friends, "Your friends show up here once Steam is signed in");
         }
-        // Matches image1.webp: "Favorites" compact row + "N friends are playing now" wide game cards
-        p.title(Rect(LEFT, BELOW, 220, 18), 13, LIGHT, "Favorites");
+        // Favorites is in the headset's dashboard, not in the web one the sizes come from.
+        self.heading(p, y, "Favorites");
         for (i, (_, row)) in friends.iter().take(6).enumerate() {
-            let r = Rect(LEFT + i as i32 * 155, BELOW + 22, 147, 42);
+            let r = Rect(LEFT + i as i32 * 150, y + HEAD, 144, 42);
             let on = self.zone(r, Go(View::Friends));
-            p.round(r, CARD, 2);
+            p.shade(r, 0xacb2c9, 0.14, 0);
             self.avatar(p, Rect(r.0 + 6, r.1 + 6, 30, 30), row);
             p.title(Rect(r.0 + 44, r.1 + 6, r.2 - 50, 15), 12, LIGHT, &row.title);
             p.label(Rect(r.0 + 44, r.1 + 22, r.2 - 50, 14), 10, presence(row), &row.detail);
@@ -266,78 +298,107 @@ impl Panel {
                 p.outline(r, FOCUS, 2, 2);
             }
         }
-        let playing: Vec<&Row> = friends.iter().map(|(_, r)| r).filter(|r| is_playing(&r.detail)).collect();
-        let heading = if playing.is_empty() {
-            "Friends online".into()
-        } else {
-            format!("{} {} playing now", playing.len(), if playing.len() == 1 { "friend is" } else { "friends are" })
-        };
-        p.title(Rect(LEFT, BELOW + 74, 340, 18), 13, LIGHT, &heading);
-        let cards: Vec<&Row> = if playing.is_empty() {
-            friends.iter().map(|(_, r)| r).take(3).collect()
-        } else {
-            playing.into_iter().take(3).collect()
-        };
-        for (i, row) in cards.iter().enumerate() {
-            let r = Rect(LEFT + i as i32 * 310, BELOW + 96, 300, 94);
-            let on = self.zone(r, Go(View::Friends));
-            p.round(r, 0x202630, 2);
-            let game = self.catalog.iter().find(|g| g.title.eq_ignore_ascii_case(&row.detail)).cloned();
-            if let Some(g) = game {
-                self.game_art(p, Rect(r.0 + 6, r.1 + 6, 56, 82), g.id, &g.title);
-                p.title(Rect(r.0 + 72, r.1 + 8, r.2 - 80, 18), 13, LIGHT, &g.title);
-                p.label(Rect(r.0 + 72, r.1 + 26, r.2 - 80, 15), 11, GREEN, "1 Friend Playing");
-                self.avatar(p, Rect(r.0 + 72, r.1 + 45, 22, 22), row);
-                p.title(Rect(r.0 + 100, r.1 + 48, r.2 - 108, 16), 12, GREEN, &row.title);
-                p.label(Rect(r.0 + 72, r.1 + 72, r.2 - 80, 14), 10, SUB, "In library");
-            } else {
-                self.avatar(p, Rect(r.0 + 12, r.1 + 21, 52, 52), row);
-                p.title(Rect(r.0 + 76, r.1 + 22, r.2 - 86, 20), 14, LIGHT, &row.title);
-                p.label(Rect(r.0 + 76, r.1 + 46, r.2 - 86, 18), 12, presence(row), &row.detail);
+        let mut y = y + CHIPS;
+        if !games.is_empty() {
+            let playing: usize = games.iter().map(|g| g.1.len()).sum();
+            let friends = if playing == 1 { "friend is" } else { "friends are" };
+            self.heading(p, y, &format!("{playing} {friends} playing now"));
+            let cards = y + HEAD;
+            let turn = self.shelf(1, (cards, cards + FRIEND_H), games.len() as i32 * 388 - 10 - WIDTH);
+            for (i, (title, who)) in games.iter().enumerate() {
+                let r = Rect(LEFT + i as i32 * 388 - turn, cards, FRIEND_W, FRIEND_H);
+                if r.right() <= MAIN_X || r.0 >= W as i32 {
+                    continue;
+                }
+                let on = self.zone(r, Go(View::Friends));
+                p.shade(r, 0xacb2c9, 0.14, 0);
+                let id = self.catalog.iter().find(|g| g.title.eq_ignore_ascii_case(title)).map_or(0, |g| g.id);
+                self.game_art(p, Rect(r.0 + 12, r.1 + 11, 86, 129), id, title);
+                let x = r.0 + 108;
+                p.put(Rect(x, r.1 + 34, 248, 18), 16, LIGHT, false, Align::Left, title);
+                let count = format!("{} Friend{} Playing", who.len(), if who.len() == 1 { "" } else { "s" });
+                p.label(Rect(x, r.1 + 52, 248, 14), 12, GREEN, &count);
+                let face = Rect(x + 9, r.1 + 76, 31, 31);
+                self.avatar(p, face, &who[0]);
+                p.block(Rect(face.right(), face.1, 3, 31), GREEN);
+                p.label(Rect(x + 48, r.1 + 82, 184, 20), 13, 0xc2ffb3, &who[0].title);
+                if id != 0 {
+                    p.label(Rect(x, r.1 + 122, 248, 14), 11, MUTED, "In library");
+                }
+                if on {
+                    p.outline(r, FOCUS, 2, 2);
+                }
             }
-            if on {
-                p.outline(r, FOCUS, 2, 2);
-            }
+            y += PLAYING;
         }
+        // The panel has no activity feed to read: Steam's own words for an empty one.
+        self.heading(p, y, "Activity");
+        let banner = Rect(LEFT, y + HEAD, WIDTH, 80);
+        p.dashed(banner, 0x616970, 0.6);
+        let text = "There's no recent activity from the developers of this title or from your friends.";
+        p.put(banner, 13, 0x616970, false, Align::Center, text);
     }
-    fn home_store(&mut self, p: &Pen) {
-        let rows: Vec<Row> = self.home_recommended.iter().take(4).cloned().collect();
+    fn home_store(&mut self, p: &Pen, y: i32, picks: &[Game]) {
+        let rows: Vec<Row> = self.home_recommended.clone();
         if rows.is_empty() {
-            return self.home_none(p, Icon::Store, "Looking at the store…");
+            return self.home_none(p, y, Icon::Store, "Looking at the store…");
         }
-        // Matches image.webp: "Your Personal Calendar" header + blue-topped cards + purple-to-teal Discovery Queue banner
-        p.title(Rect(LEFT, BELOW, 340, 18), 14, LIGHT, "Your Personal Calendar");
-        p.label(Rect(LEFT, BELOW + 18, 520, 15), 11, SUB, "A personalized-for-you list of new and upcoming games");
-        let labels = ["FEATURED", "TOP SELLER", "ON SALE", "NEW & TRENDING"];
-        for (i, row) in rows.iter().enumerate() {
-            let x = LEFT + i as i32 * 233;
-            let card = Rect(x, BELOW + 38, 221, 114);
-            let on = self.zone(card, Go(View::Store));
-            p.block(card, CARD);
-            p.block(Rect(x, card.1, 221, 18), 0x223b52);
-            p.put(Rect(x, card.1, 221, 18), 10, 0xc7d8e8, true, Align::Center, labels[i % labels.len()]);
-            let pic = Rect(x + 4, card.1 + 20, 213, 66);
-            if !matches!(self.photo(p, pic, &row.key), Art::Ready(_)) {
-                p.icon(pic.0 + pic.2 / 2, pic.1 + pic.3 / 2, Icon::Store, DIM, CARD);
+        // The headset's "Your Personal Calendar": columns of two pictures under a blue head. The store's list has no
+        // release dates, so the heads stay blank.
+        self.heading(p, y, "Your Personal Calendar");
+        let about = "A personalized-for-you list of new and upcoming games";
+        p.label(Rect(LEFT, y + 24, WIDTH, 18), 13, MUTED, about);
+        let top = y + 56;
+        let columns: Vec<&[Row]> = rows.chunks(2).collect();
+        let turn = self.shelf(1, (top, top + 228), columns.len() as i32 * 220 - 10 - WIDTH);
+        for (i, column) in columns.iter().enumerate() {
+            let x = LEFT + i as i32 * 220 - turn;
+            if x + 210 <= MAIN_X || x >= W as i32 {
+                continue;
             }
-            p.title(Rect(x + 6, pic.bottom() + 4, 128, 18), 11, LIGHT, &row.title);
-            self.sale_tag(p, x + 136, pic.bottom() + 4, 80, 10, row);
-            if on {
-                p.outline(card, FOCUS, 2, 2);
+            p.block(Rect(x, top, 210, 228), PANEL);
+            p.block(Rect(x, top, 210, 28), 0x223b52);
+            for (j, row) in column.iter().enumerate() {
+                let pic = Rect(x + 4, top + 34 + j as i32 * 100, 202, 94);
+                let on = self.zone(pic, Go(View::Store));
+                if !matches!(self.photo(p, pic, &row.key), Art::Ready(_)) {
+                    p.block(pic, CARD);
+                    p.put(pic, 12, LIGHT, true, Align::Center, &row.title);
+                }
+                if on {
+                    p.outline(pic, FOCUS, 2, 2);
+                }
             }
         }
-        let banner = Rect(LEFT, BELOW + 158, RIGHT - LEFT, 34);
-        let bon = self.zone(banner, Go(View::Store));
-        p.hgrad(banner, 0x613b7a, 0x2a697c, 2);
-        p.title(Rect(banner.0 + 16, banner.1 + 4, 340, 16), 13, LIGHT, "Explore Your Discovery Queue");
-        p.label(
-            Rect(banner.0 + 16, banner.1 + 18, 600, 14),
-            11,
-            0xd5e2ec,
-            "Click to open your queue of top-selling, new, and recommended titles",
-        );
-        if bon {
+        let banner = Rect(LEFT, y + CALENDAR, WIDTH, 150);
+        let on = self.zone(banner, Go(View::Store));
+        p.block(banner, 0x386483);
+        p.hgrad(Rect(banner.0, banner.1, 480, banner.3), 0x56326e, 0x386483, 0);
+        let title = Rect(banner.0 + 28, banner.1 + 34, 600, 29);
+        p.title(title, 22, 0xffffff, "Explore Your Discovery Queue");
+        let text = "Click to open your queue of top-selling, new, and recommended titles";
+        p.wrap(Rect(banner.0 + 28, banner.1 + 67, 540, 52), 19, 0xdcdedf, 25, 2, text);
+        if on {
             p.outline(banner, FOCUS, 2, 2);
+        }
+        if picks.is_empty() {
+            return;
+        }
+        let mut y = y + CALENDAR + QUEUE;
+        self.heading(p, y, "Play next from your library");
+        p.label(Rect(LEFT, y + 22, WIDTH, 18), 13, MUTED, "Unplayed games in your library");
+        y += 50;
+        let turn = self.shelf(2, (y, y + 201), picks.len() as i32 * 150 - 16 - WIDTH);
+        for (i, g) in picks.iter().enumerate() {
+            let r = Rect(LEFT + i as i32 * 150 - turn, y, 134, 201);
+            if r.right() <= MAIN_X || r.0 >= W as i32 {
+                continue;
+            }
+            let on = self.zone(r, Go(View::Game(g.id)));
+            self.game_art(p, r, g.id, &g.title);
+            if on {
+                self.ring(p, r);
+            }
         }
     }
     /// The picture is `r`; the name and the price take 49 px under it.

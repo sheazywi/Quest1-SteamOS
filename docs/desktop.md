@@ -1,5 +1,36 @@
 # Desktop mode
 
+## 2026-12-14 — Home's tabs: one page going up and down, as Steam's
+
+The first milestone of copying Steam's VR dashboard one to one. Measured on the web dashboard at 1024x608 (Chrome
+DevTools Protocol, read only; no Valve file is in the repository).
+
+Home is one vertical page, not a fixed screen. The recent games come first, then a 58 px strip of tabs, then the
+tab's body. The stick takes the page up; the strip stops under the top bar and the body goes on under it. Sideways
+turns one row at a time (the recent games, the tab's row, the library picks): the one under the laser, else the
+first that can turn. The strip's chevrons step one tab back or on, as they do on Steam's page.
+
+| element | measured | checked in the preview |
+| --- | --- | --- |
+| tab pills | 34 high, radius 17, 2 apart; 114, 134 (88 without the friends' badge) and 134 wide; 12 px bold uppercase, tracked 0.5 px | pill at x 380-493, y 389-422 in both pictures |
+| tab words | What's New, Friends, Recommended | ink at x 380-493, 512-567, 602-702 (reference 603-703) |
+| chevrons | 32x32 at x 103 and 965, `#8b929a` | ink within 1 px on each side |
+| active pill | `#31353a` (white at 15 % over the page) | same value sampled at (386, 405) |
+| badge | 46x22, radius 11, `#59bf40` on the chosen tab, `#236c39` otherwise, 16 px people glyph and the count | by eye |
+| Friends body | heading 18 px, cards 378x152 every 388 px, art 86x129, `rgba(172,178,201,0.14)`; "Activity" and its dashed banner 895x80 | by eye: the web page's own Friends body crashes in the browser shim |
+| Recommended body | calendar 304 high, Discovery Queue 895x150 (22 px title, 19 px text), then "Play next from your library" | by eye |
+
+Two traps in the captures. The web page's Recent Games crashes when a tab is chosen, and the 176 px error box that
+replaces it moves everything up: only the offsets from the strip's top are good in those pictures. And the headset's
+dashboard has things the web one does not show (a Favorites row, the calendar's columns, a blue dot after What's
+New), so those come from screenshots of the headset, not from measurements.
+
+What the panel does not know, and so differs: the Favorites row lists the first friends of the list, not the ones
+marked as favourites; the calendar's columns are the store's featured games without days; the activity feed is always
+the empty one. "Play next" shows the unplayed games of the library.
+
+Checked: `cargo test --lib` 44 passed, 2 ignored (WSL), and the preview pictures. Not checked: on the headset.
+
 ## 2026-12-14 — The panel's colours and layout from Steam's own stylesheets
 
 The panel is being brought closer to SteamOS's own VR Dashboard, whose web version is served at
