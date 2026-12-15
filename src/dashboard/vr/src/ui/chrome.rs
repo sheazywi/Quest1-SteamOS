@@ -4,10 +4,10 @@ use crate::device::Action;
 use kit::Look;
 
 const RAIL: u32 = 0x171d25;
-const DOCK: u32 = 0x171d25;
-const TOPBAR: u32 = 0x0b1016;
+const DOCK: u32 = 0x0e141b;
+const TOPBAR: u32 = 0x04070a;
 
-const RAIL_ITEMS: [(&str, View, Icon); 9] = [
+const RAIL_ITEMS: [(&str, View, Icon); 7] = [
     ("Home", View::Home, Icon::Home),
     ("Library", View::Library, Icon::Library),
     ("Store", View::Store, Icon::Store),
@@ -15,14 +15,11 @@ const RAIL_ITEMS: [(&str, View, Icon); 9] = [
     ("Media", View::Shots, Icon::Media),
     ("Downloads", View::Downloads, Icon::Downloads),
     ("Steam Settings", View::Controls, Icon::Settings),
-    ("VR & My PC", View::Link, Icon::Headset),
-    ("Power", View::Power, Icon::Power),
 ];
 
 impl View {
     #[allow(dead_code)]
-    fn title(self) -> &'static str {
-        match self {
+    fn title(self) -> &'static str {        match self {
             View::Home => "Recent games",
             View::Library | View::Game(_) => "Library",
             View::Search => "Search",
@@ -61,91 +58,81 @@ impl Panel {
         }
     }
     pub(super) fn rail(&mut self, p: &Pen) {
-        // Floating detached SteamOS VR navigation rail on the left (sharp 2 px corners, 1 px border).
-        let row_h = 44;
-        let gap = 10; // separator gap above Power
-        let rail_h = RAIL_ITEMS.len() as i32 * row_h + gap + 8;
-        let box_r = Rect(RAIL_X, RAIL_Y, RAIL_W, rail_h);
-        p.round(box_r, RAIL, 2);
-        p.outline(box_r, BORDER, 2, 1);
+        // Steam's own rail, measured: a 54 px wide menu at (22, 88), 54 px per entry on #0e141b at 85 % with 6 px
+        // corners; the entry a page is on is a white 59x59 block (8 px corners) with a #3d4450 glyph, the others
+        // #8b929a at 20 px; the player's avatar takes the last cell.
+        let cells = RAIL_ITEMS.len() as i32 + 1;
+        let box_r = Rect(RAIL_X, RAIL_Y, RAIL_W, cells * RAIL_W);
+        p.round(box_r, 0x0e141b, 6);
+        p.shade(box_r, 0x0e141b, 0.85, 6);
 
         let now = self.section();
         for (i, (name, view, icon)) in RAIL_ITEMS.into_iter().enumerate() {
-            let extra = if i == RAIL_ITEMS.len() - 1 { gap } else { 0 };
-            if i == RAIL_ITEMS.len() - 1 {
-                let div_y = RAIL_Y + 4 + i as i32 * row_h + 4;
-                p.block(Rect(RAIL_X + 2, div_y, RAIL_W - 4, 1), 0x1c3a5e);
-            }
-            let r = Rect(RAIL_X + 1, RAIL_Y + 4 + i as i32 * row_h + extra, RAIL_W - 2, row_h);
-            let on = self.zone(r, Go(view));
+            let cell = Rect(RAIL_X, RAIL_Y + i as i32 * RAIL_W, RAIL_W, RAIL_W);
+            let on = self.zone(cell, Go(view));
             let here = now == view;
-            let (back, ink) = match (on, here) {
-                (true, _) => (0x48505e, LIGHT),
-                (_, true) => (0x232a35, LIGHT),
-                _ => (RAIL, if view == View::Power { DIM } else { 0xb8bcbf }),
-            };
-            if on || here {
-                p.block(r, back);
-            }
             if here {
-                p.block(Rect(RAIL_X, r.1 + 7, 3, row_h - 14), BLUE);
+                p.round(Rect(cell.0 - 3, cell.1 - 3, cell.2 + 5, cell.3 + 5), 0xffffff, 8);
+            } else if on {
+                p.block(cell, 0x2d323d);
             }
-            p.icon(r.0 + r.2 / 2, r.1 + r.3 / 2, icon, ink, back);
+            let ink = if here { 0x3d4450 } else if on { LIGHT } else { MUTED };
+            let back = if here { 0xffffff } else if on { 0x2d323d } else { 0 };
+            p.icon(cell.0 + 27, cell.1 + 27, icon, ink, back);
             if on {
-                self.hint = Some((Rect(RAIL_X + RAIL_W + 6, r.1, 0, r.3), name));
+                self.hint = Some((Rect(RAIL_X + RAIL_W + 8, cell.1, 0, cell.3), name));
             }
         }
-    }
-    pub(super) fn header(&mut self, p: &Pen) {
-        // SteamOS top bar: "← Back  |  🔍 Search for games or profiles..." across the top of the main surface.
-        p.block(Rect(MAIN_X + 1, 1, MAIN_W - 2, TOPBAR_H - 1), TOPBAR);
-        p.block(Rect(MAIN_X + 1, TOPBAR_H, MAIN_W - 2, 1), 0x1a212b);
-
-        // Back button (always shown like SteamOS's top bar)
-        let back_r = Rect(MAIN_X + 8, 5, 74, 28);
-        let back_on = self.zone(back_r, Back);
-        if back_on {
-            p.round(back_r, 0x262e3a, 3);
-        }
-        let back_ink = if back_on { LIGHT } else { 0xc6ccd4 };
-        p.icon(back_r.0 + 16, back_r.1 + 14, Icon::Back, back_ink, if back_on { 0x262e3a } else { TOPBAR });
-        p.label(Rect(back_r.0 + 30, back_r.1, 42, 28), 13, back_ink, "Back");
-
-        // Thin vertical separator
-        p.block(Rect(MAIN_X + 88, 9, 1, 20), 0x252d38);
-
-        // Inline Search prompt (hidden only on Search page itself, which draws the active input in the same spot)
-        if self.view != View::Search {
-            let sr = Rect(MAIN_X + 98, 5, 340, 28);
-            let sr_on = self.zone(sr, Go(View::Search));
-            let sback = if sr_on { 0x262e3a } else { TOPBAR };
-            if sr_on {
-                p.round(sr, sback, 3);
-            }
-            let sink = if sr_on { LIGHT } else { SUB };
-            p.icon(sr.0 + 16, sr.1 + 14, Icon::Search, sink, sback);
-            p.label(Rect(sr.0 + 34, sr.1, sr.2 - 40, 28), 13, sink, "Search for games or profiles...");
-        }
-
-        // Far-right Close button (compact, blends into top bar)
-        let close_r = Rect(RIGHT - 28, 5, 28, 28);
-        let close_on = self.zone(close_r, Close);
-        let cback = if close_on { FOCUS } else { TOPBAR };
-        if close_on {
-            p.round(close_r, cback, 3);
-        }
-        p.icon(close_r.0 + 14, close_r.1 + 14, Icon::Close, if close_on { INK } else { SUB }, cback);
-
-        // Small user avatar beside Close if present
+        // The avatar takes the last cell, as Steam does; it opens the friends page.
+        let cell = Rect(RAIL_X, RAIL_Y + RAIL_ITEMS.len() as i32 * RAIL_W, RAIL_W, RAIL_W);
+        let on = self.zone(cell, Go(View::Friends));
         if let Some(path) = self.avatar.clone() {
-            let me = Rect(RIGHT - 62, 7, 24, 24);
-            let on = self.zone(me, Go(View::Friends));
+            let me = Rect(cell.0 + 14, cell.1 + 14, 26, 26);
             let art = self.covers.file(&path, me.2, me.3);
             self.picture(p, me, &art);
             if on {
                 self.ring(p, me);
+                self.hint = Some((Rect(RAIL_X + RAIL_W + 8, cell.1, 0, cell.3), "Your profile"));
             }
+        } else {
+            // No picture yet: Steam shows a help mark in that cell.
+            p.icon(cell.0 + 27, cell.1 + 27, Icon::Help, if on { LIGHT } else { MUTED }, 0);
         }
+    }
+    pub(super) fn header(&mut self, p: &Pen) {
+        // Steam's top bar (measured): 40 px, #04070a; "Back" with a 24 px arrow in a 108 px block at 16 px #8b929a;
+        // the search field takes the rest of the bar, its glyph at 18 px and the question in italics, #8b929a.
+        p.block(Rect(MAIN_X, 0, MAIN_W, TOPBAR_H), TOPBAR);
+
+        let back_r = Rect(MAIN_X, 0, 108, TOPBAR_H);
+        let back_on = self.zone(back_r, Back);
+        if back_on {
+            p.block(back_r, 0x171d25);
+        }
+        let back_ink = if back_on { LIGHT } else { MUTED };
+        p.icon(MAIN_X + 20, TOPBAR_H / 2, Icon::Back, back_ink, if back_on { 0x171d25 } else { TOPBAR });
+        p.label(Rect(MAIN_X + 44, 0, 56, TOPBAR_H), 16, back_ink, "Back");
+
+        // The search field: the whole rest of the bar.
+        let field = Rect(MAIN_X + 108, 0, MAIN_W - 108, TOPBAR_H);
+        let sr_on = self.view != View::Search && self.zone(field, Go(View::Search));
+        let sback = if sr_on { 0x171d25 } else { TOPBAR };
+        if sr_on {
+            p.block(field, sback);
+        }
+        let sink = if sr_on { LIGHT } else { MUTED };
+        if self.view != View::Search {
+            p.icon(field.0 + 15, TOPBAR_H / 2, Icon::Search, sink, sback);
+            p.ital(Rect(field.0 + 40, 0, field.2 - 60, TOPBAR_H), 16, sink, "Search for games or profiles...");
+        }
+        // Close stays at the far right, over the field's end, as our own panel needs it.
+        let close_r = Rect(RIGHT - 20, 6, 28, 28);
+        let close_on = self.zone(close_r, Close);
+        let cback = if close_on { FOCUS } else { TOPBAR };
+        if close_on {
+            p.round(close_r, cback, 2);
+        }
+        p.icon(close_r.0 + 14, close_r.1 + 14, Icon::Close, if close_on { INK } else { MUTED }, cback);
     }
     /// The page's own buttons, in the top bar, from the right.
     pub(super) fn actions(&mut self, p: &Pen, list: &[(Icon, &str, Command)]) {
@@ -184,7 +171,7 @@ impl Panel {
             let on = self.zone(r, cmd);
             let back = match (on, here) {
                 (true, _) => FOCUS,
-                (_, true) => 0x2d3440,
+                (_, true) => RAISED,
                 _ => DOCK,
             };
             if on || here {
@@ -204,7 +191,7 @@ impl Panel {
         // Batteries: left controller, right controller, headset
         let r = Rect(776, DOCK_Y + 5, 98, 40);
         if self.zone(r, Go(View::Power)) {
-            p.round(r, 0x2d3440, 4);
+            p.round(r, RAISED, 4);
             name = Some((r, "Batteries and power"));
         }
         let own = self.stats.battery.trim_end_matches('%').parse::<u8>().ok();
@@ -214,7 +201,7 @@ impl Panel {
             let x = 785 + i as i32 * 29;
             let ink = if level.is_some() { LIGHT } else { DIM };
             p.put(Rect(x, DOCK_Y + 9, 22, 14), 11, ink, true, Align::Center, letter);
-            p.round(Rect(x, DOCK_Y + 28, 22, 9), 0x2d3440, 2);
+            p.round(Rect(x, DOCK_Y + 28, 22, 9), RAISED, 2);
             if let Some(v) = level {
                 let fill = (v.min(100) as i32 * 18 / 100).max(3);
                 p.round(Rect(x + 2, DOCK_Y + 30, fill, 5), if v <= 20 { RED } else { GREEN }, 1);
@@ -223,7 +210,7 @@ impl Panel {
         let r = Rect(878, DOCK_Y + 5, 86, 40);
         let on = self.zone(r, Glance);
         if on || self.glance {
-            p.round(r, if on { FOCUS } else { 0x2d3440 }, 4);
+            p.round(r, if on { FOCUS } else { RAISED }, 4);
         }
         if on {
             name = Some((r, "Quick settings"));
@@ -291,7 +278,7 @@ impl Panel {
             let here = now == view;
             let (back, ink) = match (on, here) {
                 (true, _) => (0x48505e, LIGHT),
-                (_, true) => (0x232a35, LIGHT),
+                (_, true) => (0x23262e, LIGHT),
                 _ => (RAIL, if view == View::Power { DIM } else { 0xb8bcbf }),
             };
             if on || here {
@@ -313,7 +300,7 @@ impl Panel {
         p.shade(Rect(MAIN_X, 0, MAIN_W, SURFACE), 0x05080c, 0.58, 2);
         let r = Rect(608, 92, 400, 430);
         p.round(r, 0x181e26, 2);
-        p.outline(r, 0x2d3540, 2, 1);
+        p.outline(r, BORDER, 2, 1);
         p.title(Rect(r.0 + 20, r.1 + 12, 240, 36), 17, LIGHT, "Quick settings");
         self.knob(p, Rect(r.right() - 52, r.1 + 12, 36, 36), Icon::Close, CloseGlance);
         for (n, (icon, store)) in [(Icon::Sound, VOLUME), (Icon::Sun, BRIGHTNESS)].into_iter().enumerate() {
@@ -368,7 +355,7 @@ impl Panel {
         p.round(Rect(MAIN_X, 0, MAIN_W, SURFACE), BG, 2);
         let Rect(x, y, w, h) = Rect(242, 118, 560, 290);
         p.round(Rect(x, y, w, h), 0x181e26, 2);
-        p.outline(Rect(x, y, w, h), 0x2d3540, 2, 1);
+        p.outline(Rect(x, y, w, h), BORDER, 2, 1);
         p.icon(x + 42, y + 48, Icon::Steam, BLUE, 0x181e26);
         p.title(Rect(x + 70, y + 30, 460, 36), 21, LIGHT, "Open Steam's own dashboard?");
         let text = "It uses much more memory than this one, and may slow down the headset or make VR stutter.";

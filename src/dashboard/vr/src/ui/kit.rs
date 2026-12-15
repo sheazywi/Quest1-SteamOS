@@ -76,7 +76,7 @@ impl Panel {
         } else if now {
             BLUE
         } else {
-            0x363d49
+            RAISED
         };
         p.round(r, track, r.3 / 2);
         let knob_r = (r.3 - 4) / 2;
@@ -183,7 +183,7 @@ impl Panel {
         let h = 76 + lines * 46;
         let r = Rect(234, (SURFACE - h) / 2, 708, h);
         p.round(r, 0x181e26, 2);
-        p.outline(r, 0x2d3540, 2, 1);
+        p.outline(r, BORDER, 2, 1);
         p.title(Rect(r.0 + 22, r.1 + 14, 400, 36), 17, LIGHT, title);
         self.knob(p, Rect(r.right() - 52, r.1 + 14, 36, 36), Icon::Close, close);
         let w = (r.2 - 32 - (columns - 1) * 8) / columns;
@@ -210,7 +210,7 @@ impl Panel {
         p.shade(Rect(MAIN_X, 0, MAIN_W, SURFACE), 0x05080c, 0.72, 2);
         let r = Rect(262, 152, 540, 224);
         p.round(r, 0x181e26, 2);
-        p.outline(r, 0x2d3540, 2, 1);
+        p.outline(r, BORDER, 2, 1);
         p.title(Rect(r.0 + 28, r.1 + 22, r.2 - 56, 30), 20, LIGHT, &ask.title);
         p.wrap(Rect(r.0 + 28, r.1 + 64, r.2 - 56, 78), 14, 0xc6ccd4, 22, 3, &ask.text);
         self.button(p, Rect(r.0 + 28, r.1 + 158, 234, 42), Look::Plain, None, "Cancel", No);

@@ -5,15 +5,19 @@ use std::ffi::{CString, c_char, c_void};
 
 // SteamOS's exact sp.css tokens: greyn 1..12 surfaces, the text-light ramp, Steam blue.
 pub const BG: u32 = 0x0e141b; // greyn-2, the page
+pub const SURFACE2: u32 = 0x090e13; // the page's own body, darkened by the art backdrop
+pub const TOPBAR: u32 = 0x04070a; // the bar's scrim over it
 pub const PANEL: u32 = 0x171d25; // greyn-4, raised surface
 pub const CARD: u32 = 0x1d1f23; // greyn-5, a row on the page
 pub const RAISED: u32 = 0x23262e; // greyn-6, a control on a row
-pub const PILL_ON: u32 = 0x2d323d; // greyn-7
+pub const PILL_ON: u32 = 0x303439; // the pill of the tab a page is on
 pub const BORDER: u32 = 0x23262e; // greyn-6
 pub const FOCUS: u32 = 0xf1f2f3; // text-light-title, and the fill of a focused control
 pub const INK: u32 = 0x0e141b; // text on a focused (white) control
 pub const LIGHT: u32 = 0xf1f2f3; // text-light-title
+pub const BODY: u32 = 0xdcdee0; // the label of a tab not chosen
 pub const SUB: u32 = 0xacb2b8; // text-light-body
+pub const MUTED: u32 = 0x8b929a; // greyn-11, the rail's glyphs and the Back label
 pub const DIM: u32 = 0x636b74; // text-light-note
 pub const BLUE: u32 = 0x1a9fff;
 pub const GREEN: u32 = 0x59bf40;
@@ -216,6 +220,57 @@ impl Pen {
                 cairo_set_font_size(self.c, size as f64);
             }
         }
+    }
+    /// The same face, italic: Steam's search field asks in italics.
+    fn face_italic(&self, size: i32) {
+        if self.font.replace((-size, false)) != (-size, false) {
+            unsafe {
+                cairo_select_font_face(self.c, c"sans".as_ptr(), 2, 0);
+                cairo_set_font_size(self.c, size as f64);
+            }
+        }
+    }
+    /// Steam's label tracking (0.5 px on the tab labels, more on the small caps): each glyph is placed by hand,
+    /// because cairo's toy API has no letter spacing.
+    pub fn spaced(&self, r: Rect, size: i32, n: u32, tracking: i32, align: Align, s: &str) -> i32 {
+        if s.is_empty() || r.2 <= 0 {
+            return 0;
+        }
+        self.face(size, true);
+        let total = self.width(size, true, s) + tracking * (s.chars().count() as i32 - 1).max(0);
+        let mut x = match align {
+            Align::Left => r.0,
+            Align::Center => r.0 + (r.2 - total) / 2,
+            Align::Right => r.0 + r.2 - total,
+        };
+        self.color(n);
+        let y = r.1 + r.3 / 2 + (size as f64 * 0.36) as i32;
+        for ch in s.chars() {
+            let Ok(one) = CString::new(ch.to_string()) else { continue };
+            unsafe {
+                cairo_move_to(self.c, x as f64, y as f64);
+                cairo_show_text(self.c, one.as_ptr());
+                let mut e = Extents::default();
+                cairo_text_extents(self.c, one.as_ptr(), &mut e);
+                x += e.x_advance.ceil() as i32 + tracking;
+            }
+        }
+        total
+    }
+    /// An italic line, for a placeholder.
+    pub fn ital(&self, r: Rect, size: i32, n: u32, s: &str) -> i32 {
+        if s.is_empty() || r.2 <= 0 {
+            return 0;
+        }
+        self.face_italic(size);
+        let w = self.width(size, false, s);
+        self.color(n);
+        let Ok(text) = CString::new(s) else { return 0 };
+        unsafe {
+            cairo_move_to(self.c, r.0 as f64, (r.1 + r.3 / 2) as f64 + size as f64 * 0.36);
+            cairo_show_text(self.c, text.as_ptr());
+        }
+        w
     }
     pub fn width(&self, size: i32, bold: bool, s: &str) -> i32 {
         let Ok(s) = CString::new(s) else { return 0 };
@@ -449,6 +504,12 @@ impl Pen {
                 path(&[(-8, 8), (1, -1)]);
                 self.arc(fx + 4., fy - 4., 4., 0., tau);
             }
+            Icon::Help => {
+                // A question mark in a ring, as the rail's empty avatar cell shows it.
+                self.arc(fx, fy, 8., 0., tau);
+                path(&[(-3, -3), (0, -5), (3, -3), (1, 0), (0, 0), (0, 3)]);
+                self.circle(x, y + 6, 1, n);
+            }
             Icon::Plus => {
                 path(&[(-6, 0), (6, 0)]);
                 path(&[(0, -6), (0, 6)]);
@@ -494,7 +555,7 @@ impl Pen {
 pub enum Icon {
     Home, Library, Store, Friends, Media, Downloads, Settings, Screen, Power, Menu, Sound, Steam, Bell, Wifi, Search,
     Close, Back, Prev, Next, Plus, Minus, Refresh, Sort, Play, Headset, Bluetooth, Chart, News,
-    Down, Sun, Pointer,
+    Down, Sun, Pointer, Help,
 }
 
 #[test]

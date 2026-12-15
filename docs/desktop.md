@@ -41,6 +41,34 @@ Checked: `cargo test --lib` 42 passed, 2 ignored (WSL). Off-headset preview (`pr
 `quest1-home.service` active, ~1352 MB MemAvailable after the last start. Not checked: the new look through the
 lenses on a worn headset (spacing/legibility) and opening via STEAM inside a live Steam Link VR session.
 
+### Measured from the web dashboard's DOM (headless Chrome, 1024x608)
+
+The page is a shell with iframes; the content frame (`title="SteamVR"`, 948x608 at x=76) and the rail frame
+(`...mainmenu`) were dumped with `getComputedStyle` + `getBoundingClientRect` through the Chrome DevTools Protocol
+(a 40-line Node script in a scratch folder, read-only: no Valve file in the repo). What that gave, and what the panel
+now uses:
+
+| element | measured | where |
+| --- | --- | --- |
+| rail column | 76 px wide, `#0e141b`; rail box 54 wide at (22, 88), 54 px per cell, radius 6, `#0e141b` at 85 % | `RAIL_X/Y/W`, `chrome.rs` |
+| active rail cell | white 59x59 block, radius 8, glyph `#3d4450`; others `#8b929a` at 20 px | `rail()` |
+| avatar | 26 px in the rail's last cell | `rail()` |
+| top bar | 40 px, `#04070a`; Back 108 px block, 24 px arrow, label 16 px `#8b929a`; search field fills the rest, glyph 18 px, italic placeholder 16 px | `header()` |
+| main surface | `#090e13` (page darkened by the art backdrop), content inset 26.5 px | `draw()`, `LEFT/RIGHT` |
+| Home | "Recent Games" 22 px bold `#ffffff` at y 64; row at y 108, height 253; first card 442x253 (430x201 art), others 146 wide (134x201), 3 px Steam-blue underline on the art | `home.rs` |
+| Home meta | title 16 px `#ffffff`; `▶ LAST TWO WEEKS: 6 HRS` 12 px bold tracked 0.5 px, white at 50 % | `home.rs` |
+| Home tabs | 12 px bold uppercase tracked 0.5 px, y 391; active pill 28 high `#303439`; others plain white text; chevrons at both edges | `home.rs` |
+| tokens | `PILL_ON #303439`, `SURFACE2 #090e13`, `TOPBAR #04070a`, `MUTED #8b929a`, `BODY #dcdee0`; off-palette constants replaced (dock `#0e141b`, raised `#23262e`, borders `#23262e`) | `pen.rs`, `chrome.rs`, `kit.rs`, `pages.rs`, `settings.rs` |
+
+Behaviour: the tabs no longer carry a separate "SEE ALL" button (the DOM has none; the right chevron turns the row),
+so `Go(View::News)` is no longer offered from Home; news articles still open from the cards. Tests that pinned old
+pixel positions now look up the target the panel painted and tap its centre, so layout corrections do not fail
+the suite.
+
+Checked again after this pass: `cargo test --lib` 42 passed, 2 ignored; preview `preview-v6` rendered all pages;
+release cross-built and deployed to the headset (`RUNPATH /opt/steamvr/bin/linuxarm64`, `quest1-home.service`
+active, ~1350 MB MemAvailable). Still not checked: worn legibility, and the page on the headset in a live stream.
+
 ## 2026-12-12 — Native Quest Dashboard
 
 Open **Quick Access → Oculus Quest → Open Quest Dashboard**, or use the

@@ -4,12 +4,14 @@ use crate::{art::Art, library::Game};
 use games::ways;
 use kit::{Look, is_playing, presence};
 
-const CARDS: i32 = 72; // the Recent Games row
-const CARD_H: i32 = 166;
-const FIRST: i32 = 352;
-const NEXT: i32 = 112;
-const TABS_Y: i32 = 300;
-const BELOW: i32 = 342; // what the active tab shows
+// Measured on Steam's own dashboard at 1024x608: the row of recent games starts at y 108, is 253 high, its first
+// cover 442x253 (430x201 art), the others 146 wide (134x201 art); the tabs sit at y 399, their text 12 px bold.
+const CARDS: i32 = 108; // the Recent Games row
+const CARD_H: i32 = 253;
+const FIRST: i32 = 442;
+const NEXT: i32 = 146;
+const TABS_Y: i32 = 391;
+const BELOW: i32 = 430; // what the active tab shows
 
 // Two posts of the same app can share a gid.
 pub(super) fn unique(posts: &[crate::news::Post]) -> Vec<crate::news::Post> {
@@ -71,13 +73,13 @@ impl Panel {
     pub(super) fn home_page(&mut self, p: &Pen) {
         let n = self.catalog.len() as i32;
         let clip = Rect(LEFT - 4, CARDS - 4, W as i32 - LEFT + 4, CARD_H + 8);
-        let width = if n == 0 { 0 } else { FIRST + (n - 1) * (NEXT + 10) };
+        let width = if n == 0 { 0 } else { FIRST + (n - 1) * NEXT };
         let scroll = self.set_scroll_max((width - (RIGHT - LEFT)).max(0) as f32);
         let spot = |i: i32| {
             if i == 0 {
                 Rect(LEFT - scroll, CARDS, FIRST, CARD_H)
             } else {
-                Rect(LEFT + FIRST + 10 + (i - 1) * (NEXT + 10) - scroll, CARDS, NEXT, CARD_H)
+                Rect(LEFT + FIRST + (i - 1) * NEXT - scroll, CARDS, NEXT, CARD_H)
             }
         };
         let seen: Vec<(i32, Rect)> =
@@ -95,30 +97,38 @@ impl Panel {
             let art = self.covers.game(self.catalog[i as usize].id, r.2, r.3);
             self.glow(p, &art);
         }
-        p.title(Rect(LEFT, 45, 220, 22), 16, LIGHT, "Recent Games");
+        p.title(Rect(LEFT, 58, 420, 30), 22, 0xffffff, "Recent Games");
         self.with_clip(p, clip, |this| {
             for &(i, r) in &seen {
                 let g = this.catalog[i as usize].clone();
-                this.cover(p, r, &g, Go(View::Game(g.id)));
+                // The art 430x201 (small cards 134x201) carries Steam's blue underline at its bottom edge; the
+                // game's name and playtime sit under it, on the page.
+                let art = Rect(r.0, r.1, r.2 - 12, 201);
+                let on = this.zone(r, Go(View::Game(g.id)));
+                this.game_art(p, art, g.id, &g.title);
+                p.block(Rect(art.0, art.bottom() - 3, art.2, 3), BLUE);
+                if on {
+                    this.ring(p, art);
+                }
             }
         });
         if let Some((i, _)) = chosen {
             let g = self.catalog[i as usize].clone();
-            p.title(Rect(LEFT, 244, 520, 22), 16, LIGHT, &g.title);
-            // SteamOS green ▶ play triangle + uppercase playtime metadata ("▶ LAST TWO WEEKS: 82 MIN")
+            p.title(Rect(LEFT, CARDS + 208, 700, 22), 16, 0xffffff, &g.title);
+            // SteamOS green ▶ play triangle + the playtime, white at 50 %, uppercase 12 px bold (measured).
             let meta = if g.recent > 0 {
-                format!("▶  LAST TWO WEEKS: {} MIN", g.recent)
+                format!("LAST TWO WEEKS: {} MIN", g.recent)
             } else if g.minutes > 0 {
-                format!("▶  PLAYED {:.1} HRS  ·  {}", g.minutes as f64 / 60., place(&g).to_uppercase())
+                format!("PLAYED {:.1} HRS  ·  {}", g.minutes as f64 / 60., place(&g).to_uppercase())
             } else {
-                format!("▶  {}", place(&g).to_uppercase())
+                place(&g).to_uppercase()
             };
-            p.put(Rect(LEFT, 266, 14, 18), 10, if g.installed || g.pc { GREEN } else { DIM }, true, Align::Left, "▶");
-            p.title(Rect(LEFT + 13, 266, 520, 18), 11, SUB, &meta[4..]);
+            p.put(Rect(LEFT, CARDS + 234, 10, 16), 9, GREEN, true, Align::Left, "▶");
+            p.spaced(Rect(LEFT + 14, CARDS + 234, 620, 16), 12, mix(0xffffff, SURFACE2, 0.45), 1, Align::Left, &meta);
             let mut right = RIGHT;
             for (look, icon, text, action) in ways(&g) {
                 right -= 160;
-                self.button(p, Rect(right, 248, 160, 34), look, Some(icon), text, Run(action));
+                self.button(p, Rect(right, CARDS + 203, 160, 34), look, Some(icon), text, Run(action));
                 right -= 8;
             }
         } else {
@@ -150,75 +160,55 @@ impl Panel {
         }
 
         let playing = self.home_friends.iter().filter(|r| is_playing(&r.detail)).count();
-        let w0 = p.width(11, true, "WHAT'S NEW") + 38;
+        // Measured: the tab labels are 12 px bold, UPPERCASE (CSS text-transform) and tracked 0.5 px; the one a page
+        // is on is a #303439 pill with white text, the others plain white text on the page.
+        let w0 = p.width(12, true, "WHAT'S NEW") + 30;
         let badge_txt = if playing > 0 { playing.to_string() } else { String::new() };
-        let w1 = p.width(11, true, "FRIENDS") + if playing > 0 { 46 + p.width(11, true, &badge_txt) } else { 26 };
-        let w2 = p.width(11, true, "RECOMMENDED") + 28;
-        let total_w = w0 + 10 + w1 + 10 + w2;
+        let badge = if playing > 0 { p.width(11, true, &badge_txt) + 16 } else { 0 };
+        let w1 = p.width(12, true, "FRIENDS") + 24 + if badge > 0 { badge + 6 } else { 0 };
+        let w2 = p.width(12, true, "RECOMMENDED") + 24;
+        let total_w = w0 + 8 + w1 + 8 + w2;
         let mut tx = MAIN_X + (MAIN_W - total_w) / 2;
+        let pill = 28;
 
-        // Tab 0: WHAT'S NEW ●
-        let r0 = Rect(tx, TABS_Y, w0, 28);
+        // Tab 0: WHAT'S NEW
+        let r0 = Rect(tx, TABS_Y, w0, pill);
         let on0 = self.zone(r0, HomeTab(0));
         if on0 || self.home_tab == 0 {
-            p.round(r0, if on0 { FOCUS } else { PILL_ON }, 14);
+            p.round(r0, if on0 { 0x40464d } else { PILL_ON }, pill / 2);
         }
-        p.put(
-            Rect(r0.0 + 12, r0.1, r0.2 - 28, r0.3),
-            11,
-            if on0 { INK } else if self.home_tab == 0 { LIGHT } else { 0xb8bcbf },
-            true,
+        p.spaced(
+            Rect(r0.0 + 15, r0.1, r0.2 - 22, r0.3),
+            12,
+            0xffffff,
+            1,
             Align::Left,
             "WHAT'S NEW",
         );
-        p.circle(r0.right() - 12, r0.1 + 14, 4, BLUE);
-        tx += w0 + 10;
+        tx += w0 + 8;
 
         // Tab 1: FRIENDS [4]
-        let r1 = Rect(tx, TABS_Y, w1, 28);
+        let r1 = Rect(tx, TABS_Y, w1, pill);
         let on1 = self.zone(r1, HomeTab(1));
         if on1 || self.home_tab == 1 {
-            p.round(r1, if on1 { FOCUS } else { PILL_ON }, 14);
+            p.round(r1, if on1 { 0x40464d } else { PILL_ON }, pill / 2);
         }
-        let f_w = p.width(11, true, "FRIENDS");
-        p.put(
-            Rect(r1.0 + 12, r1.1, f_w + 4, r1.3),
-            11,
-            if on1 { INK } else if self.home_tab == 1 { LIGHT } else { 0xb8bcbf },
-            true,
-            Align::Left,
-            "FRIENDS",
-        );
+        let f_w = p.width(12, true, "FRIENDS");
+        p.spaced(Rect(r1.0 + 12, r1.1, f_w + 6, r1.3), 12, 0xffffff, 1, Align::Left, "FRIENDS");
         if playing > 0 {
-            let bw = p.width(11, true, &badge_txt) + 18;
-            let br = Rect(r1.0 + 18 + f_w, r1.1 + 5, bw, 18);
-            p.round(br, PLAY, 9);
-            p.put(br, 11, LIGHT, true, Align::Center, &badge_txt);
+            let br = Rect(r1.0 + 12 + f_w + 8, r1.1 + 7, badge, 16);
+            p.round(br, PLAY, 8);
+            p.put(br, 11, 0xffffff, true, Align::Center, &badge_txt);
         }
-        tx += w1 + 10;
+        tx += w1 + 8;
 
         // Tab 2: RECOMMENDED
-        let r2 = Rect(tx, TABS_Y, w2, 28);
+        let r2 = Rect(tx, TABS_Y, w2, pill);
         let on2 = self.zone(r2, HomeTab(2));
         if on2 || self.home_tab == 2 {
-            p.round(r2, if on2 { FOCUS } else { PILL_ON }, 14);
+            p.round(r2, if on2 { 0x40464d } else { PILL_ON }, pill / 2);
         }
-        p.put(
-            r2,
-            11,
-            if on2 { INK } else if self.home_tab == 2 { LIGHT } else { 0xb8bcbf },
-            true,
-            Align::Center,
-            "RECOMMENDED",
-        );
-
-        let all = [View::News, View::Friends, View::Store][self.home_tab.min(2)];
-        let see_r = Rect(RIGHT - 104, TABS_Y, 70, 28);
-        let see_on = self.zone(see_r, Go(all));
-        if see_on {
-            p.round(see_r, FOCUS, 14);
-        }
-        p.put(see_r, 11, if see_on { INK } else { SUB }, true, Align::Center, "SEE ALL");
+        p.spaced(r2, 12, 0xffffff, 1, Align::Center, "RECOMMENDED");
 
         match self.home_tab {
             1 => self.home_friends_tab(p),

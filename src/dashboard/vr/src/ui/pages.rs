@@ -147,7 +147,7 @@ impl Panel {
         let on = self.steam && self.zone(field, Steam);
         p.round(field, CARD, 2);
         if on {
-            p.outline(field, 0x2d3540, 2, 1);
+            p.outline(field, BORDER, 2, 1);
         }
         let hint = "Hold Y to send a quick message";
         p.put(
@@ -176,44 +176,47 @@ impl Panel {
             buttons.push((Icon::Minus, "Pause All", Transfer("pause", 0)));
         }
         self.actions(p, &buttons);
-        p.title(Rect(LEFT, 48, 220, 24), 17, LIGHT, "Downloads");
-        let count_lbl = format!("UP NEXT  ({})", self.rows.len());
-        p.title(Rect(LEFT, 76, 220, 18), 11, SUB, &count_lbl);
-        p.block(Rect(LEFT, 96, RIGHT - LEFT, 1), BORDER);
+        // Steam's Downloads page (Screenshot_9.png): a small blue capsule naming the device, then "Up Next (n)" with
+        // the auto-update state at the right, a rule, and the queue; "Scheduled" repeats the pair for what follows.
+        let cap = Rect(LEFT, 48, 266, 20);
+        p.round(cap, 0x1a3f66, 2);
+        p.put(cap, 10, LIGHT, true, Align::Center, "MANAGING DOWNLOADS FOR  THIS DEVICE");
+        let count_lbl = format!("Up Next  ({})", self.rows.len());
+        p.title(Rect(LEFT, 78, 260, 24), 17, LIGHT, &count_lbl);
+        p.put(Rect(RIGHT - 220, 82, 220, 16), 11, SUB, true, Align::Right, "AUTO-UPDATES ENABLED");
         let area = Rect(LEFT, 104, RIGHT - LEFT, SURFACE - 104);
         if self.rows.is_empty() {
-            return self.empty(p, area, Icon::Downloads, "Nothing to download: everything is up to date");
+            p.label(Rect(LEFT, 108, 420, 20), 13, SUB, "There are no downloads in the queue");
+            return;
         }
         let rows = self.rows.clone();
-        self.list(p, area, 76, rows.len(), |this, i, y| {
-            let (r, row) = (Rect(LEFT, y, area.2, 68), &rows[i]);
-            p.round(r, PANEL, 2);
-            p.outline(r, BORDER, 2, 1);
-            this.game_art(p, Rect(r.0 + 8, r.1 + 8, 112, 52), row.app, &row.title);
-            let mut right = r.right() - 12;
+        self.list(p, area, 68, rows.len(), |this, i, y| {
+            let (r, row) = (Rect(LEFT, y, area.2, 60), &rows[i]);
+            this.game_art(p, Rect(r.0, r.1, 96, 54), row.app, &row.title);
+            let mut right = r.right() - 4;
             if !matches!(row.key.as_str(), "done" | "later") {
-                right -= 96;
-                this.button(p, Rect(right, r.1 + 17, 96, 34), Look::Plain, None, "Remove", Transfer("remove", row.app));
+                right -= 92;
+                this.button(p, Rect(right, r.1 + 10, 92, 34), Look::Plain, None, "Remove", Transfer("remove", row.app));
             }
             if matches!(row.key.as_str(), "queued" | "stopped" | "later") {
-                right -= 110;
+                right -= 106;
                 this.button(
                     p,
-                    Rect(right, r.1 + 17, 102, 34),
+                    Rect(right, r.1 + 10, 98, 34),
                     Look::Plain,
                     Some(Icon::Downloads),
                     "Start",
                     Transfer("now", row.app),
                 );
             }
-            let w = right - r.0 - 150;
-            p.title(Rect(r.0 + 136, r.1 + 8, w, 22), 15, LIGHT, &row.title);
+            let w = right - r.0 - 120;
+            p.title(Rect(r.0 + 112, r.1 + 4, w, 20), 14, LIGHT, &row.title);
             let ink = if row.key == "done" { GREEN } else { SUB };
-            p.label(Rect(r.0 + 136, r.1 + 30, w, 18), 12, ink, &row.detail);
+            p.label(Rect(r.0 + 112, r.1 + 24, w, 18), 12, ink, &row.detail);
             if matches!(row.key.as_str(), "active" | "paused") {
-                p.round(Rect(r.0 + 136, r.1 + 54, w, 5), 0x262e3a, 2);
+                p.round(Rect(r.0 + 112, r.1 + 46, w, 4), 0x262e3a, 2);
                 let ink = if row.active { BLUE } else { DIM };
-                p.round(Rect(r.0 + 136, r.1 + 54, (w * row.time as i32 / 100).max(5), 5), ink, 2);
+                p.round(Rect(r.0 + 112, r.1 + 46, (w * row.time as i32 / 100).max(5), 4), ink, 2);
             }
         });
     }

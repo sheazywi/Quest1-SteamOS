@@ -191,7 +191,7 @@ impl Panel {
             for (i, (name, text)) in about.iter().enumerate() {
                 let w = (WIDE - 18) / 4;
                 let r = Rect(X + i as i32 * (w + 6), y0 + 34, w, 74);
-                p.round(r, 0x1c222b, 2);
+                p.round(r, CARD, 2);
                 p.label(Rect(r.0 + 12, r.1 + 10, w - 20, 18), 12, SUB, name);
                 p.title(Rect(r.0 + 12, r.1 + 34, w - 20, 24), 13, LIGHT, if text.is_empty() { "—" } else { text });
             }
@@ -215,7 +215,7 @@ impl Panel {
     }
     /// A setting's card: SteamOS flat dark #1c222b bar on the #0e141b page (Screenshot_10.png).
     fn setting(&self, p: &Pen, y: i32, name: &str, what: &str) {
-        p.round(Rect(X, y, WIDE, ROW), 0x1c222b, 2);
+        p.round(Rect(X, y, WIDE, ROW), CARD, 2);
         p.title(Rect(X + 16, y + 8, 360, 20), 13, LIGHT, name);
         p.label(Rect(X + 16, y + 29, 360, 16), 11, SUB, what);
     }

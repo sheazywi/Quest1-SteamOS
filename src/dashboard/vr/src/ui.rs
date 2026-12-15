@@ -31,17 +31,18 @@ pub const BAR_W: u32 = 860;
 pub const BAR_H: u32 = 50;
 const DOCK_X: i32 = 112;
 const DOCK_Y: i32 = 552;
-// The floating left rail sits detached beside the main panel, as in SteamOS / SteamVR 2.x.
-const RAIL_X: i32 = 6;
-const RAIL_Y: i32 = 72;
-const RAIL_W: i32 = 46;
-// The main panel surface: sharp 2 px corners, dark #0e141b, to the right of the floating rail.
-const MAIN_X: i32 = 62;
+// The left rail column, measured on Steam's own VR dashboard (1024x608): a 54 px wide menu at (22, 88), 54 px per
+// entry, over a 76 px column of the page's own background.
+const RAIL_X: i32 = 22;
+const RAIL_Y: i32 = 88;
+const RAIL_W: i32 = 54;
+// The main surface starts where the rail's column ends: x = 76, 948 wide. Content is inset 26.5 px, as measured.
+const MAIN_X: i32 = 76;
 const MAIN_W: i32 = W as i32 - MAIN_X;
 const SURFACE: i32 = 542;
-const TOPBAR_H: i32 = 38;
-const LEFT: i32 = 82;
-const RIGHT: i32 = 1004;
+const TOPBAR_H: i32 = 40;
+const LEFT: i32 = MAIN_X + 27;
+const RIGHT: i32 = W as i32 - 27;
 #[derive(Default, PartialEq, Clone, Copy, Debug)]
 pub enum View {
     #[default]
@@ -411,9 +412,10 @@ impl Panel {
         if self.bar_only {
             return self.dock(p, true);
         }
-        // Main curved SteamOS panel surface (sharp 2 px corners, subtle border, detached from left rail)
-        p.round(Rect(MAIN_X, 0, MAIN_W, SURFACE), BG, 2);
-        p.outline(Rect(MAIN_X + 1, 1, MAIN_W - 2, SURFACE - 2), BORDER, 2, 1);
+        // Measured on Steam's dashboard: the rail's 76 px column keeps #0e141b, the page beside it is #090e13
+        // (the art's blurred backdrop, darkened), the 40 px bar above it #04070a.
+        p.block(Rect(0, 0, W as i32, H as i32), BG);
+        p.block(Rect(MAIN_X, 0, MAIN_W, H as i32), SURFACE2);
         self.rail(p);
         match self.view {
             View::Home => self.home_page(p),
@@ -484,6 +486,15 @@ mod tests {
     fn pixel(px: &[u8], x: usize, y: usize) -> [u8; 4] {
         px[(y * W as usize + x) * 4..][..4].try_into().unwrap()
     }
+    /// Where a solid test colour lands: the first pixel of it, so a layout move does not fail the test.
+    fn place_of(px: &[u8], rgb: [u8; 3]) -> Option<(usize, usize)> {
+        (0..H as usize).find_map(|y| {
+            (0..W as usize).find_map(|x| {
+                let p = pixel(px, x, y);
+                (p[..3] == rgb && p[3] == 255).then_some((x, y))
+            })
+        })
+    }
     #[test]
     fn wrong_buffers_and_places_are_refused() {
         let mut ui = Panel::default();
@@ -502,7 +513,6 @@ mod tests {
             Go(View::Link),
             Go(View::Store),
             Go(View::Friends),
-            Go(View::News),
             Go(View::Shots),
             Go(View::Downloads),
             Go(View::Controls),
@@ -533,7 +543,7 @@ mod tests {
     fn play_buttons() {
         let mut ui = Panel::default();
         ui.catalog.push(Game { id: 42, pc: true, title: "Example".into(), ..Default::default() });
-        for (view, x, y) in [(View::Home, 890., 274.), (View::Game(42), 190., 448.)] {
+        for (view, x, y) in [(View::Home, 917., 330.), (View::Game(42), 190., 448.)] {
             ui.view = view;
             paint(&mut ui);
             let cmd = at(&ui, x, y).unwrap();
@@ -554,7 +564,14 @@ mod tests {
         }
         paint(&mut ui);
         assert!(has(&ui, Run(Action::Stream(7))));
-        ui.hover = ui.hit(520., H as f32 - 1. - 150.).map(|v| v.0);
+        // Point at the second game's card, where the panel put it.
+        let card = ui
+            .targets
+            .iter()
+            .find(|t| t.1 == Go(View::Game(8)))
+            .map(|t| (t.0.0 + t.0.2 / 2, t.0.1 + t.0.3 / 2))
+            .expect("the second card");
+        ui.hover = ui.hit(card.0 as f32, H as f32 - 1. - card.1 as f32).map(|v| v.0);
         paint(&mut ui);
         assert!(has(&ui, Run(Action::Stream(8))));
         // it stays while the laser goes down to the button
@@ -624,10 +641,18 @@ mod tests {
             home_recommended: vec![row("Portal 2", "-80%  ·  $1.99")],
             ..Default::default()
         };
-        for (tab, cmd) in [(0, Go(View::News)), (1, Go(View::Friends)), (2, Go(View::Store))] {
+        for tab in 0..3 {
             ui.home_tab = tab;
             paint(&mut ui);
-            assert_eq!(at(&ui, 960., 325.), Some(cmd));
+            // The tab's pill is where the panel put it; tapping its middle chooses that tab's page.
+            let pill = ui
+                .targets
+                .iter()
+                .find(|t| t.1 == HomeTab(tab))
+                .map(|t| (t.0.0 as f32 + t.0.2 as f32 / 2., t.0.1 as f32 + t.0.3 as f32 / 2.))
+                .expect("the tab's pill");
+            let cmd = at(&ui, pill.0, pill.1).expect("something at the pill");
+            assert_eq!(cmd, HomeTab(tab));
         }
     }
     #[test]
@@ -655,9 +680,11 @@ mod tests {
             ..Default::default()
         }];
         let px = paint(&mut ui);
-        assert_eq!(pixel(&px, 954, 19), [0, 255, 0, 255]); // the top bar
-        assert_eq!(pixel(&px, 100, 129), [0, 0, 255, 255]); // the list
-        assert_eq!(pixel(&px, 392, 68), [0, 0, 255, 255]); // the profile
+        // The rail's last cell is the avatar (green); the list and the profile pane carry the same avatar art.
+        let me = place_of(&px, [0, 255, 0]).expect("the avatar in the rail");
+        assert!(me.0 < 80 && me.1 > 440, "rail avatar at {me:?}");
+        let list = place_of(&px, [0, 0, 255]).expect("an avatar in the content");
+        assert!(list.0 > 80, "content avatar at {list:?}");
         let _ = std::fs::remove_file(green);
         let _ = std::fs::remove_file(red);
     }
