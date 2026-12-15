@@ -2,13 +2,23 @@
 //! its page. The store's part is Steam's own StoreBrowse service; nothing is bought or changed here.
 use super::{stream::call, Result};
 
-// Steam's service classes have no stable name in its bundle: found by what they say they are (as in inbox.rs).
+// What both verbs write their rows with.
+const HELPERS: &str = r#"
+const clip = (v, n = 160) => String(v ?? '').slice(0, n);
+const rows = [];
+const put = (key, text, more = '', n = 0) => { if (text !== undefined && text !== null && text !== '') rows.push([key, clip(text, key === 'about' ? 700 : 200), clip(more), Math.max(0, Math.round(Number(n) || 0))]); };
+"#;
+
+// Steam's service classes have no stable name in its bundle: found by what they say they are (as in inbox.rs), once
+// for each load of Steam's page: the search turns every module of it into text.
 const SERVICES: &str = r#"
+const ask = window.__q1ask ??= (() => {
 let req; webpackChunksteamui.push([[Symbol('q1detail')], {}, r => { req = r; }]);
 const src = Object.keys(req.m).map(id => [id, req.m[id].toString()]);
 const box = src.filter(s => s[1].includes('static Init(') && s[1].includes('InitFromPacket'));
 const Message = box.flatMap(s => Object.values(req(s[0]))).find(c => typeof c?.Init === 'function' && typeof c?.InitFromPacket === 'function');
-const ask = async (service, method, request, plain) => {
+const known = {};
+const find = (service, method, request) => {
     const at = src.find(s => s[1].includes(`"${service}.${method}#1"`));
     const svc = Object.values(req(at[0])).find(k => typeof k?.[method] === 'function');
     let cls;
@@ -16,15 +26,17 @@ const ask = async (service, method, request, plain) => {
         if (cls || !s[1].includes(request)) continue;
         cls = Object.values(req(s[0])).find(c => { try { return new c().getClassName() === request; } catch { return false; } });
     }
+    return { svc, cls };
+};
+return async (service, method, request, plain) => {
+    const { svc, cls } = known[request] ??= find(service, method, request);
     const message = Message.Init(cls), body = message.Body(), full = cls.fromObject(plain);
     for (const key of Object.keys(plain)) body[`set_${key}`](full[key]());
     const reply = await svc[method](App.cm.GetServiceTransport(), message);
     if (reply.GetEResult() !== 1) throw 'no answer';
     return reply.Body().toObject();
 };
-const clip = (v, n = 160) => String(v ?? '').slice(0, n);
-const rows = [];
-const put = (key, text, more = '', n = 0) => { if (text !== undefined && text !== null && text !== '') rows.push([key, clip(text, key === 'about' ? 700 : 200), clip(more), Math.max(0, Math.round(Number(n) || 0))]); };
+})();
 "#;
 
 const GAME: &str = r#"
@@ -76,6 +88,7 @@ return rows;
 
 pub fn run(what: &str, id: u32) -> Result<()> {
     let body = if what == "game" { GAME } else { STORE };
-    println!("{}", call(&format!("{SERVICES}const ID = {id};{body}"))?);
+    let services = if what == "game" { "" } else { SERVICES };
+    println!("{}", call(&format!("{HELPERS}{services}const ID = {id};{body}"))?);
     Ok(())
 }

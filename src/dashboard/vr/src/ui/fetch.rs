@@ -315,7 +315,8 @@ impl View {
                             key: file,
                             active: discount > 0,
                             saved: label.into(),
-                            app: id as u32,
+                            // packages and bundles (type 1, 2) have no app page: theirs is Steam's
+                            app: if item["type"].as_u64().unwrap_or(0) == 0 { id as u32 } else { 0 },
                             ..Default::default()
                         })
                     }

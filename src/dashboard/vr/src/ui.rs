@@ -629,6 +629,26 @@ mod tests {
         assert!(has(&ui, Go(View::StoreItem(42))));
     }
     #[test]
+    fn a_page_scrolled_under_the_top_bar_takes_none_of_its_clicks() {
+        let row = |key: &str| Row { key: key.into(), title: "Sample".into(), time: 3, ..Default::default() };
+        let mut ui = Panel { steam: true, ..Default::default() };
+        ui.catalog.push(Game { id: 42, pc: true, installed: true, title: "Example".into(), ..Default::default() });
+        let pages = [(View::Game(42), 0), (View::Game(42), 3), (View::StoreItem(42), 0), (View::Profile, 0)];
+        for (view, tab) in pages {
+            (ui.view, ui.game_tab) = (view, tab);
+            ui.rows = vec![row("name"), row("option"), row("tag")];
+            for at in [0., 250., 9999.] {
+                (ui.scroll, ui.scroll_target) = (at, at);
+                paint(&mut ui);
+                for (r, cmd) in &ui.targets {
+                    // the bar's own: back, the store's browser buttons, search, close and the page's buttons
+                    let bars = matches!(cmd, Back | Close | RefreshPage | Steam | Go(View::Search)) && r.1 < TOPBAR_H;
+                    assert!(bars || r.1 >= TOPBAR_H, "{view:?} {at}: {cmd:?} at {r:?}");
+                }
+            }
+        }
+    }
+    #[test]
     fn the_line_is_about_the_game_pointed_at() {
         let mut ui = Panel::default();
         for id in [7, 8] {

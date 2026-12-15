@@ -1017,6 +1017,10 @@ fn run() -> Result<()> {
             if ui.view.remote_rows()
                 && page_task.is_none()
                 && page_time.elapsed() >= Duration::from_secs(if ui.view == View::Downloads { 3 } else { 30 })
+                // a game's pages are read when opened and on Refresh: nothing on them changes by the half minute
+                && (!matches!(ui.view, View::Game(_) | View::StoreItem(_))
+                    || ui.rows.is_empty()
+                    || ui.status == "Refreshing…")
                 && (ui.view != View::Store
                     || ui.status == "Refreshing…"
                     || store_time.is_none_or(|t: Instant| t.elapsed() >= Duration::from_secs(900)))
