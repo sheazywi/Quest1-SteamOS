@@ -94,11 +94,11 @@ Changes made and checked on the table, waiting for someone to wear the headset:
 - vrcompositor aborted once in a `Connection` thread (`pthread_mutex_lock` assertion) ~20 s after Steam's dashboard was
   switched on in a live Steam Link VR session (2026-12-13, docs/desktop.md "Steam's dashboard during Steam Link VR"):
   cause not known. Also open there: Theater's cinema with a real PC stream since its start/stop loop was fixed.
-- The one-to-one copy of Steam's dashboard (docs/desktop.md, 2026-12-14): still to do are the data from Steam's
-  client (the values of the sixteen settings pages drawn empty, real favourites, the calendar's days, the activity
-  feed, unread news' blue dot), a game's page, Store, News and Notifications (no reference renders), and the headset
-  pass: cross-build, deploy, fonts, legibility worn. The News page cannot be reached in the panel: Home has not
-  offered it since it stopped having a "see all" button.
+- The one-to-one copy of Steam's dashboard (docs/desktop.md, 2026-12-14): still to do are real favourites, the
+  calendar's days, the activity feed, unread news' blue dot, and a few settings values with no key found (voice output,
+  download region, update timing). The profile, a game's page, News and Notifications need headset captures to compare
+  with. Store data still comes from the public web API. Worn: legibility and the laser on every page. The News page
+  cannot be reached in the panel: Home has not offered it since it stopped having a "see all" button.
 - The redrawn dashboard (docs/desktop.md, 2026-12-14), worn: the size of the text, the laser on every page, sliders
   and the password keyboard, Disconnect with a real stream, the store's pictures. Its clock is UTC until a time zone
   is chosen (Settings > System). Not tried yet: joining a real Wi-Fi network, pairing a Bluetooth device, installing

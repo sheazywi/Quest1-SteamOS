@@ -1,5 +1,23 @@
 # Desktop mode
 
+## 2026-12-14 — Profile, Store, a game's page, and Steam's values
+
+None of these four has a reference render (the web dashboard only spins on them), so their shape is by judgement.
+
+- **Profile** (the rail's avatar opens it): shaped like the card Steam shows over a friend in the headset capture: picture,
+  name, status, Steam level ring, featured badge; then games, friends, hours and recent activity. `q1-ui profile` reads
+  Steam's mini profile, the data of that card. Steam's full profile page is a web page.
+- **Store**: Steam's is a web browser, and over Steam Link the headset shows "Store Not Available" instead. The panel
+  keeps its own front under Steam's four-button browser bar: today's offer, Special Offers, New Releases, Top Sellers,
+  still from `store.steampowered.com/api/featuredcategories` (Steam's store services answer in protobuf; not moved).
+  Buying is Steam's.
+- **A game's page**: art edge to edge, a bar with the play buttons, last played and play time, then the other actions.
+- **Steam's settings pages** show the values Steam holds (`q1-ui settings`, read only). Voice output device, download
+  region, update timing and the store and keyboard rows with no key found stay empty.
+
+Checked with `cargo test --lib` (53 passed, 2 ignored), `ui-services` tests and preview renders; the Steam reads were run
+read-only on the headset.
+
 ## 2026-12-14 — Settings in Steam's frame
 
 Measured on the web dashboard's settings at 1024x608: a 240 px list on `#2b2d33`, 42 px an entry at 16 px
