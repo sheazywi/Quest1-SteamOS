@@ -11,6 +11,238 @@ const HEAD: i32 = 38;
 const PITCH: i32 = 70;
 const ROW: i32 = 64;
 
+
+/// SteamVR's own settings window, as the screenshots of Steam Link VR show it (2026-12-15): a list of nine pages on the
+/// left, "Advanced Settings: Hide / Show" under it, the page's settings on the right, one line each with a switch at
+/// its end. The keys are the ones SteamVR's schema and defaults name (checked on the headset); "Advanced" rows show
+/// with Show (SteamVR's own `steamvr/showAdvancedSettings`). Developer is the whole tree (the rest of this file).
+#[derive(Clone, Copy)]
+enum Control {
+    /// the value as the switch shows it; `inv` when the key means the opposite
+    Switch { inv: bool },
+    Number,
+    /// a fact: shown, not changed
+    Info(&'static str),
+}
+struct Line {
+    label: &'static str,
+    section: &'static str,
+    key: &'static str,
+    kind: Type,
+    advanced: bool,
+    control: Control,
+}
+const fn sw(label: &'static str, section: &'static str, key: &'static str, advanced: bool) -> Line {
+    Line { label, section, key, kind: Type::Bool, advanced, control: Control::Switch { inv: false } }
+}
+const fn no(label: &'static str, section: &'static str, key: &'static str) -> Line {
+    Line { label, section, key, kind: Type::Bool, advanced: false, control: Control::Switch { inv: true } }
+}
+const fn num(label: &'static str, section: &'static str, key: &'static str, kind: Type, advanced: bool) -> Line {
+    Line { label, section, key, kind, advanced, control: Control::Number }
+}
+const fn info(label: &'static str, text: &'static str, section: &'static str, key: &'static str) -> Line {
+    Line { label, section, key, kind: Type::Bool, advanced: false, control: Control::Info(text) }
+}
+const PAGES: [&str; 9] =
+    ["General", "Play Area", "Dashboard", "Controllers", "Video", "Audio", "Startup / Shutdown", "Developer", "Steam Link"];
+const DEVELOPER: usize = 7;
+const STEAM_LINK: usize = 8;
+const GENERAL: &[Line] = &[
+    info("Refresh Rate", "72 Hz", "", ""),
+    info("Motion Smoothing", "Not Supported", "steamvr", "motionSmoothing"),
+    info("Render Resolution", "Auto", "steamvr", "supersampleManualOverride"),
+    sw("SteamVR Home", "steamvr", "enableHomeApp", false),
+    no("Notifications", "notifications", "DoNotDisturb"),
+    sw("SteamVR Always on Top", "userinterface", "StatusAlwaysOnTop", false),
+    no("Pause VR when computer is locked", "steamvr", "allowDisplayLockedMode"),
+    sw("Night Mode", "steamvr", "nightmode", true),
+    sw("Mirror View", "steamvr", "showMirrorView", true),
+];
+const PLAY_AREA: &[Line] = &[
+    num("Boundary Style", "collisionBounds", "CollisionBoundsStyle", Type::Int, false),
+    num("Fade Distance", "collisionBounds", "CollisionBoundsFadeDistance", Type::Float, false),
+    num("Wall Height", "collisionBounds", "CollisionBoundsWallHeight", Type::Float, false),
+    sw("Line on the Floor", "collisionBounds", "CollisionBoundsGroundPerimeterOn", false),
+];
+const DASHBOARD: &[Line] = &[
+    sw("Enable Dashboard", "dashboard", "enableDashboard", false),
+    num("Dashboard Scale", "dashboard", "dashboardScale", Type::Float, false),
+    num("Desktop Scale", "dashboard", "desktopScale", Type::Float, false),
+    sw("Allow Quitting Apps", "dashboard", "allowAppQuitting", false),
+    sw("Show Power Options", "dashboard", "showPowerOptions", false),
+    sw("Arcade Mode", "dashboard", "arcadeMode", true),
+    sw("Window View", "dashboard", "enableWindowView", true),
+];
+const CONTROLLERS: &[Line] = &[
+    sw("Overlay Magnetism", "input", "overlayMagnetismEnabled", false),
+    sw("Overlay Filtering", "input", "overlayFilteringEnabled", false),
+    num("Thumbstick Deadzone", "input", "thumbstickDeadzone", Type::Int, false),
+    num("Left Thumbstick Rotation", "input", "leftThumbstickRotation", Type::Int, true),
+    num("Right Thumbstick Rotation", "input", "rightThumbstickRotation", Type::Int, true),
+    num("Laser Hides After (s)", "steamvr", "laserMouseAutoHideTimeout", Type::Int, true),
+];
+const VIDEO: &[Line] = &[
+    num("Brightness", "steamvr", "analogGain", Type::Float, false),
+    sw("Night Mode", "steamvr", "nightmode", false),
+    sw("Supersample Filtering", "steamvr", "allowSupersampleFiltering", true),
+    info("Manual Resolution", "Held by SteamOS", "steamvr", "supersampleScale"),
+    sw("Mirror View", "steamvr", "showMirrorView", false),
+];
+const AUDIO: &[Line] = &[
+    sw("Mirror Playback", "audio", "enablePlaybackMirror", false),
+    sw("Separate Mirror Volume", "audio", "enablePlaybackMirrorIndependentVolume", true),
+    sw("Speakers and Headphones Together", "audio", "dualSpeakerAndJackOutput", true),
+    sw("Mute Microphone Monitor", "audio", "muteMicMonitor", false),
+];
+const STARTUP: &[Line] = &[
+    sw("Start SteamVR When an App Starts", "steamvr", "startMonitorFromAppLaunch", false),
+    sw("Start the Dashboard With an App", "steamvr", "startDashboardFromAppLaunch", true),
+    sw("Turn Off SteamVR on Exit", "power", "powerOffOnExit", false),
+    sw("Pause When Standing By", "power", "pauseCompositorOnStandby", false),
+    num("Screens Off After (s)", "power", "turnOffScreensTimeout", Type::Float, false),
+    num("Controllers Off After (s)", "power", "turnOffControllersTimeout", Type::Float, false),
+];
+fn lines(page: usize) -> &'static [Line] {
+    match page {
+        0 => GENERAL,
+        1 => PLAY_AREA,
+        2 => DASHBOARD,
+        3 => CONTROLLERS,
+        4 => VIDEO,
+        5 => AUDIO,
+        6 => STARTUP,
+        _ => &[],
+    }
+}
+const ADVANCED: (&str, &str) = ("steamvr", "showAdvancedSettings");
+const PURPLE: u32 = 0x7a5a86;
+
+impl Panel {
+    /// A line's value now (cached: IPC per frame would be too much); None when SteamVR has none.
+    fn vr_line(&self, l: &Line) -> Option<f32> {
+        self.vr_cache.iter().find(|c| c.0 == (l.section, l.key)).and_then(|c| c.1)
+    }
+    /// Reads a page's keys, once when it is opened.
+    pub(super) fn vr_load_page(&mut self) {
+        let mut keys: Vec<(&'static str, &'static str, Type)> = vec![(ADVANCED.0, ADVANCED.1, Type::Bool)];
+        for page in 0..DEVELOPER {
+            keys.extend(lines(page).iter().filter(|l| !l.key.is_empty()).map(|l| (l.section, l.key, l.kind)));
+        }
+        self.vr_cache = keys.into_iter().map(|(s, k, t)| ((s, k), options::vr_get(s, k, t))).collect();
+        self.vr_cached = true;
+    }
+    /// The preview's values: every line has one, and Advanced is Show when asked.
+    #[cfg(test)]
+    pub fn vr_sample(&mut self, advanced: bool) {
+        let mut cache = vec![((ADVANCED.0, ADVANCED.1), Some(advanced as u8 as f32))];
+        for page in 0..DEVELOPER {
+            cache.extend(lines(page).iter().enumerate().filter(|(_, l)| !l.key.is_empty()).map(|(i, l)| {
+                ((l.section, l.key), Some(if l.kind == Type::Bool { (i % 2) as f32 } else { 3. + i as f32 }))
+            }));
+        }
+        self.vr_cache = cache;
+        self.vr_cached = true;
+    }
+    pub fn vr_put(&mut self, page: usize, line: usize, v: f32) {
+        let Some(l) = lines(page).get(line) else { return };
+        let v = if matches!(l.control, Control::Switch { inv: true }) { 1. - v } else { v };
+        self.vr_write(l.section, l.key, l.kind, v);
+    }
+    fn vr_write(&mut self, section: &'static str, key: &'static str, kind: Type, v: f32) {
+        if vrsettings::held(section, key) || !options::vr_set(section, key, kind, v) {
+            self.status = "That setting could not be changed";
+            return;
+        }
+        let back = options::vr_get(section, key, kind).unwrap_or(v);
+        if let Some(c) = self.vr_cache.iter_mut().find(|c| c.0 == (section, key)) {
+            c.1 = Some(back);
+        }
+    }
+    pub fn vr_advanced(&mut self, on: bool) {
+        self.vr_write(ADVANCED.0, ADVANCED.1, Type::Bool, on as u8 as f32);
+    }
+    fn vr_shows_advanced(&self) -> bool {
+        self.vr_cache.iter().find(|c| c.0 == ADVANCED).and_then(|c| c.1).is_some_and(|v| v > 0.5)
+    }
+    /// The nine pages on the left, and Advanced Settings Hide / Show at the bottom.
+    fn vr_pages(&mut self, p: &Pen) {
+        use settings::SIDE_END;
+        let list = Rect(MAIN_X, TOPBAR_H, SIDE_END - MAIN_X, SURFACE - TOPBAR_H);
+        p.block(list, 0x2b2d33);
+        let here = if matches!(self.view, View::VrSection(_)) { DEVELOPER } else { self.vr_page };
+        for (i, name) in PAGES.into_iter().enumerate() {
+            let r = Rect(MAIN_X, list.1 + 6 + i as i32 * 40, list.2, 40);
+            let on = self.zone(r, Command::VrPage(i as u8));
+            if i == here {
+                p.hgrad(r, 0x3d4450, 0x2b2d33, 0);
+            } else if on {
+                p.shade(r, 0xffffff, 0.1, 0);
+            }
+            let ink = if i == here || on { 0xffffff } else { 0xb8bcbf };
+            p.label(Rect(r.0 + 24, r.1, r.2 - 30, r.3), 15, if i == here { 0xffffff } else { ink }, name);
+        }
+        let y = SURFACE - 70;
+        p.label(Rect(MAIN_X + 16, y, 200, 20), 13, 0xffffff, "Advanced Settings");
+        let on = self.vr_shows_advanced();
+        let r = Rect(MAIN_X + 16, y + 26, 190, 34);
+        p.round(r, 0x1d2026, 4);
+        for (i, (text, cmd)) in [("Hide", Command::VrAdvanced(false)), ("Show", Command::VrAdvanced(true))].into_iter().enumerate() {
+            let c = Rect(r.0 + 3 + i as i32 * 92, r.1 + 3, 92, 28);
+            let pointed = self.zone(c, cmd);
+            let lit = on == (i == 1);
+            let (back, ink) = if pointed { (FOCUS, INK) } else if lit { (PURPLE, 0xffffff) } else { (0x1d2026, SUB) };
+            p.round(c, back, 3);
+            p.put(c, 14, ink, true, Align::Center, text);
+        }
+    }
+    /// The lines of one page.
+    fn vr_lines(&mut self, p: &Pen, page: usize) {
+        let show = self.vr_shows_advanced();
+        let shown: Vec<(usize, &Line)> = lines(page).iter().enumerate().filter(|(_, l)| show || !l.advanced).collect();
+        let area = Rect(X, TOP - 20, WIDE, SURFACE - TOP + 20);
+        self.list(p, area, 58, shown.len(), |this, i, y| {
+            let (n, l) = shown[i];
+            let held = vrsettings::held(l.section, l.key);
+            p.round(Rect(X, y, WIDE, 52), RAISED, 2);
+            p.label(Rect(X + 14, y, 380, 52), 15, 0xffffff, l.label);
+            let right = RIGHT - 12;
+            let v = this.vr_line(l);
+            match l.control {
+                Control::Info(text) => {
+                    p.put(Rect(right - 260, y, 260, 52), 14, 0xffffff, true, Align::Right, text);
+                }
+                _ if held => {
+                    p.put(Rect(right - 260, y, 260, 52), 14, DIM, false, Align::Right, "Held by SteamOS");
+                }
+                Control::Switch { inv } => match v {
+                    None => {
+                        p.put(Rect(right - 260, y, 260, 52), 13, DIM, false, Align::Right, "Not available");
+                    }
+                    Some(v) => {
+                        let on = (v > 0.5) != inv;
+                        let (a, b) = (Command::VrPut(page as u8, n as u8, 0.), Command::VrPut(page as u8, n as u8, 1.));
+                        this.switch(p, Rect(right - 132, y + 9, 132, 34), a, b, on);
+                    }
+                },
+                Control::Number => match v {
+                    None => {
+                        p.put(Rect(right - 260, y, 260, 52), 13, DIM, false, Align::Right, "Not available");
+                    }
+                    Some(v) => {
+                        let plus = Rect(right - 40, y + 6, 40, 40);
+                        let minus = Rect(right - 40 - 96 - 8 - 40, y + 6, 40, 40);
+                        let (up, down) = (vrsettings::step(l.kind, None, v, 1), vrsettings::step(l.kind, None, v, -1));
+                        this.button(p, plus, Look::Plain, Some(Icon::Plus), "", Command::VrPut(page as u8, n as u8, up));
+                        this.button(p, minus, Look::Plain, Some(Icon::Minus), "", Command::VrPut(page as u8, n as u8, down));
+                        p.put(Rect(minus.right() + 4, y + 6, 88, 40), 15, 0xffffff, true, Align::Center, &vrsettings::show(l.kind, v));
+                    }
+                },
+            }
+        });
+    }
+}
+
 impl Panel {
     /// The tree is read once, when the page is first opened.
     fn vr_tree(&mut self) {
@@ -61,9 +293,18 @@ impl Panel {
 
     pub(super) fn vr_page(&mut self, p: &Pen) {
         self.vr_tree();
-        match self.view {
-            View::VrSection(i) if (i as usize) < self.vr.len() => self.vr_section(p, i as usize),
-            _ => self.vr_sections(p),
+        if !self.vr_cached {
+            self.vr_load_page();
+        }
+        self.vr_pages(p);
+        match (self.view, self.vr_page) {
+            (View::VrSection(i), _) if (i as usize) < self.vr.len() => self.vr_section(p, i as usize),
+            (_, DEVELOPER) => self.vr_sections(p),
+            (_, STEAM_LINK) => match self.vr.iter().position(|s| s.name.contains("vrlink")) {
+                Some(i) => self.vr_section(p, i),
+                None => self.empty(p, Rect(X, TOP, WIDE, SURFACE - TOP), Icon::Settings, "Steam Link has no settings here"),
+            },
+            (_, page) => self.vr_lines(p, page),
         }
     }
     fn vr_sections(&mut self, p: &Pen) {

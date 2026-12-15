@@ -1245,3 +1245,19 @@ taller). The profile is no longer in the rail. Still different from those screen
 buttons (keyboard, share, display, three dots) under the page, ours is the wide dock; the VR Settings page there is
 SteamVR's own (General, Play Area, Dashboard, Controllers, Video, Audio, Startup / Shutdown, Developer, Steam Link,
 with Advanced Settings Hide / Show), ours lists the settings tree. Checked: tests 58/58 and the previews.
+
+## Taskbar and VR Settings after the screenshots (2026-12-15)
+
+The same screenshots (Steam Link VR on a Quest) show a taskbar of four small dark buttons under the page: a keyboard, a
+box with an arrow out, a screen with a chevron under it, three dots. `dock()` is now that (hand-drawn glyphs in
+pen.rs; they open Search, VR & My PC, My PC (or back to the PC's screen while streaming) and the quick settings). The
+wide bar with volume, Wi-Fi, notifications, batteries and clock is gone: volume and brightness are in the quick
+settings, Wi-Fi in Settings > Internet, batteries on Power; the clock and the notifications have no place any more.
+
+VR Settings is SteamVR's own window: nine pages on the left (General, Play Area, Dashboard, Controllers, Video, Audio,
+Startup / Shutdown, Developer, Steam Link), "Advanced Settings Hide / Show" under them (SteamVR's own
+`steamvr/showAdvancedSettings`, read and written live), and each page's lines with an Off / On switch or a minus and
+a plus. The keys come from SteamVR's schema and defaults on the headset (`settingsschema.vrsettings`,
+`default.vrsettings`); advanced lines show with Show; the dashboard section and the render settings are held
+(vrsettings.rs). Developer is the whole settings tree (the 2026-12-15 page above), Steam Link the `vrlink` section.
+Checked: tests 58/58 and the previews. Not checked: the values read live on the headset.

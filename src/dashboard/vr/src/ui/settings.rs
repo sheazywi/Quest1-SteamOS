@@ -212,7 +212,9 @@ impl Panel {
     }
     pub(super) fn settings_page(&mut self, p: &Pen) {
         p.block(Rect(SIDE_END, TOPBAR_H, W as i32 - SIDE_END, SURFACE - TOPBAR_H), PAGE);
-        self.sections(p);
+        if !matches!(self.view, View::VrSettings | View::VrSection(_)) {
+            self.sections(p);
+        }
         if self.view.tab().is_none() && self.join.is_none() && !matches!(self.view, View::VrSettings | View::VrSection(_)) {
             p.title(Rect(X, TOP, WIDE, 28), 22, 0xffffff, page_name(self.view));
         }

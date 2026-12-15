@@ -246,10 +246,21 @@ fn pages(ui: &Panel) -> Vec<(&'static str, View, Setup)> {
         })),
         ("performance", View::Performance, none),
         ("power", View::Power, none),
-        ("vr-settings", View::VrSettings, none),
-        ("vr-settings-advanced", View::VrSettings, |ui| ui.vr_internals = true),
-        ("vr-section", View::VrSection(0), none),
-        ("vr-driver", View::VrSection(3), |ui| ui.vr_internals = true),
+        ("vr-general", View::VrSettings, |ui| ui.vr_sample(false)),
+        ("vr-general-advanced", View::VrSettings, |ui| ui.vr_sample(true)),
+        ("vr-startup", View::VrSettings, |ui| {
+            ui.vr_page = 6;
+            ui.vr_sample(true)
+        }),
+        ("vr-developer", View::VrSettings, |ui| {
+            ui.vr_page = 7;
+            ui.vr_sample(true)
+        }),
+        ("vr-section", View::VrSection(0), |ui| ui.vr_sample(true)),
+        ("vr-driver", View::VrSection(3), |ui| {
+            ui.vr_internals = true;
+            ui.vr_sample(true)
+        }),
         ("remote", View::Link, none),
         ("remote-pick", View::Link, |ui| ui.picking = true),
         ("hover", View::Library, none),

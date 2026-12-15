@@ -318,6 +318,9 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
             ui.reset_scroll()
         }
         Command::Go(v) => {
+            if v == View::VrSettings {
+                ui.vr_cached = false;
+            }
             ui.close_popups();
             ui.picking = false;
             ui.ways_open = false;
@@ -381,6 +384,13 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
             ui.reset_scroll()
         }
         Command::VrSet(key, v) => ui.vr_apply(key as usize, v),
+        Command::VrPage(n) => {
+            ui.vr_page = n as usize;
+            ui.view = View::VrSettings;
+            ui.reset_scroll()
+        }
+        Command::VrAdvanced(on) => ui.vr_advanced(on),
+        Command::VrPut(page, line, v) => ui.vr_put(page as usize, line as usize, v),
         Command::Key(ui::SHIFT) => ui.shift = !ui.shift,
         Command::Key(ui::SYMBOLS) => ui.symbols = !ui.symbols,
         // the keyboard types a password while one is asked, the search otherwise

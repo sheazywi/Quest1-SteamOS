@@ -631,6 +631,30 @@ impl Pen {
             Icon::Headset => {
                 path(&[(-9, -5), (9, -5), (9, 5), (3, 5), (0, 2), (-3, 5), (-9, 5), (-9, -5)]);
             }
+            // The taskbar of Steam Link VR (2026-12-15 screenshots): a keyboard, a box with an arrow out, a screen with a
+            // chevron under it, three dots.
+            Icon::Keyboard => {
+                path(&[(-10, -5), (10, -5), (10, 5), (-10, 5), (-10, -5)]);
+                path(&[(-6, -1), (-5, -1)]);
+                path(&[(-2, -1), (-1, -1)]);
+                path(&[(2, -1), (3, -1)]);
+                path(&[(6, -1), (7, -1)]);
+                path(&[(-5, 2), (5, 2)]);
+            }
+            Icon::Share => {
+                path(&[(1, -7), (-8, -7), (-8, 7), (6, 7), (6, 1)]);
+                path(&[(0, 1), (9, -8)]);
+                path(&[(3, -8), (9, -8), (9, -2)]);
+            }
+            Icon::Cast => {
+                path(&[(-10, -8), (10, -8), (10, 2), (-10, 2), (-10, -8)]);
+                path(&[(-5, 9), (0, 5), (5, 9)]);
+            }
+            Icon::Dots => {
+                self.circle(x, y - 7, 2, n);
+                self.circle(x, y, 2, n);
+                self.circle(x, y + 7, 2, n);
+            }
             Icon::Bluetooth => path(&[(-5, -4), (5, 4), (0, 9), (0, -9), (5, -4), (-5, 4)]),
             Icon::Chart => {
                 path(&[(-7, 7), (-7, 1)]);
@@ -651,7 +675,7 @@ pub enum Icon {
     Home, Library, Store, Friends, Media, Downloads, Settings, Screen, Power, Menu, Sound, Steam, Bell, Wifi, Search,
     Close, Back, Prev, Next, Plus, Minus, Refresh, Sort, Play, Headset, Bluetooth, Chart, News,
     Down, Sun, Pointer, Help, Globe,
-    Card, Hidden, Pencil, Leave, Pad, Cart,
+    Card, Hidden, Pencil, Leave, Pad, Cart, Keyboard, Share, Cast, Dots,
 }
 
 #[derive(Clone, Copy)]
