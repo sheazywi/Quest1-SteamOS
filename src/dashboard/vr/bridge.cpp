@@ -90,6 +90,7 @@ static bool partsDirty = true, partsShown, grabLit;
 static vr::TrackedDeviceIndex_t grabDevice = vr::k_unTrackedDeviceIndexInvalid;
 static float grabLocal[3];
 static bool grabPulled; // the trigger was seen down: seeing it up ends the drag
+static std::chrono::steady_clock::time_point grabSince;
 static void sync_parts();
 static bool device_pose(vr::TrackedDeviceIndex_t d, HmdMatrix34_t *m, HmdVector3_t *head);
 static bool make_part(VROverlayHandle_t *o, const char *key, const char *name);
@@ -820,6 +821,7 @@ static void grab_start(vr::TrackedDeviceIndex_t d)
     }
     grabDevice = d;
     grabPulled = false;
+    grabSince = std::chrono::steady_clock::now();
     VROverlay()->TriggerLaserMouseHapticVibration(grabBar, 0.03f, 150.f, 1.f);
 }
 
@@ -829,7 +831,8 @@ static void grab_step()
     if (grabDevice == vr::k_unTrackedDeviceIndexInvalid) return;
     VRControllerState_t state{};
     if (VRSystem()->GetControllerState(grabDevice, &state, sizeof(state))) {
-        const bool down = (state.ulButtonPressed & ButtonMaskFromId(k_EButton_SteamVR_Trigger)) != 0;
+        const bool down = (state.ulButtonPressed & ButtonMaskFromId(k_EButton_SteamVR_Trigger)) != 0 ||
+                          state.rAxis[1].x > 0.5f;
         if (down) grabPulled = true;
         else if (grabPulled) return grab_end();
     }
@@ -859,6 +862,8 @@ static void grab_events()
             VROverlay()->TriggerLaserMouseHapticVibration(grabBar, 0.005f, 150.f, 0.3f);
         } else if (ev.eventType == VREvent_FocusLeave) {
             grabLit = false, partsDirty = true;
+            // no trigger to be read: the laser leaving the bar lets go, or the dashboard would stay on the hand
+            if (!grabPulled && std::chrono::steady_clock::now() - grabSince > std::chrono::milliseconds(300)) grab_end();
         } else if (ev.eventType == VREvent_MouseButtonDown && ev.data.mouse.button == VRMouseButton_Left) {
             grab_start(ev.trackedDeviceIndex);
         } else if (ev.eventType == VREvent_MouseButtonUp && ev.data.mouse.button == VRMouseButton_Left) {
@@ -1242,6 +1247,9 @@ extern "C" void theater_focus()
     apply_theater(ov, false);
 }
 
+// Held by the grab bar: the loop keeps to the display's pace.
+extern "C" bool grabbing() { return grabDevice != vr::k_unTrackedDeviceIndexInvalid; }
+
 static bool visible_state();
 extern "C" bool visible()
 {
@@ -1491,6 +1499,7 @@ extern "C" int next_event(float *x, float *y)
         while (quickState == 2 && o && VROverlay()->PollNextOverlayEvent(o, &ev, sizeof(ev))) {
             if (ev.eventType == VREvent_Quit || ev.eventType == VREvent_OverlayClosed)
                 return -1;
+            if (ev.eventType == VREvent_MouseButtonUp) grab_end();
             if (ev.eventType == VREvent_MouseMove || (ev.eventType == VREvent_MouseButtonDown &&
                 ev.data.mouse.button == VRMouseButton_Left)) {
                 *x = ev.data.mouse.x;

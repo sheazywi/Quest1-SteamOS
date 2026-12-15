@@ -25,6 +25,7 @@ unsafe extern "C" {
     fn next_event(x: *mut f32, y: *mut f32) -> i32;
     fn show(w: u32, h: u32) -> bool;
     fn visible() -> bool;
+    fn grabbing() -> bool;
     fn panel_wait(ms: u32);
     fn dashboard_action(stock: bool) -> bool;
     fn steam_requested() -> bool;
@@ -1147,7 +1148,8 @@ fn run() -> Result<()> {
         // alone: 40 Hz, for the first move of the laser. Closed or panels off: 4 Hz is enough to notice the dashboard
         // opening, and cuts the resident wakeups to 4 a second.
         if active {
-            let turn = if scrolling || input.elapsed() < Duration::from_secs(1) { 13_900 } else { 25_000 };
+            let moving = scrolling || unsafe { grabbing() } || input.elapsed() < Duration::from_secs(1);
+            let turn = if moving { 13_900 } else { 25_000 };
             let left = Duration::from_micros(turn).saturating_sub(frame.elapsed());
             thread::sleep(left.max(Duration::from_millis(1)));
         } else {
