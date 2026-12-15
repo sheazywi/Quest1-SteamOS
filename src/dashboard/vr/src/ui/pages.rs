@@ -245,7 +245,11 @@ impl Panel {
         }
         let cap = Rect(LEFT - 3, 220, 266, 20);
         p.block(cap, 0x1a3f66);
-        p.put(cap, 10, LIGHT, true, Align::Center, "MANAGING DOWNLOADS FOR  THIS DEVICE");
+        let (lead, this) = ("MANAGING DOWNLOADS FOR ", "THIS DEVICE");
+        let lead_w = p.width(10, true, lead) + 3;
+        let x = cap.0 + (cap.2 - lead_w - p.width(10, true, this)) / 2;
+        p.title(Rect(x, cap.1, lead_w + 4, cap.3), 10, LIGHT, lead);
+        p.title(Rect(x + lead_w, cap.1, cap.2, cap.3), 10, BLUE, this);
         p.shade(Rect(MAIN_X, 240, MAIN_W, 1), 0xffffff, 0.06, 0);
 
         // Headings and rows share one pitch, so the whole lower half scrolls as one list.
@@ -290,9 +294,9 @@ impl Panel {
                     this.button(p, b, Look::Plain, None, "Remove", Transfer("remove", row.app));
                 }
                 if row.key != "done" {
-                    right -= 106;
-                    let b = Rect(right, r.1 + 8, 98, 34);
-                    this.button(p, b, Look::Plain, Some(Icon::Downloads), "Start", Transfer("now", row.app));
+                    // Steam's one square button that starts it now
+                    right -= 42;
+                    this.knob(p, Rect(right, r.1 + 8, 34, 34), Icon::Downloads, Transfer("now", row.app));
                 }
                 let w = right - r.0 - 120;
                 p.title(Rect(r.0 + 112, r.1 + 6, w, 20), 14, LIGHT, &row.title);
