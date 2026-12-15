@@ -485,9 +485,11 @@ impl Panel {
         if self.bar_only {
             return self.dock(p, true);
         }
-        // Measured on Steam's dashboard: the rail's 76 px column keeps #0e141b, the page beside it is #090e13
-        // (the art's blurred backdrop, darkened), the 40 px bar above it #04070a.
+        // 2026-12-15, measured on Pier's two pictures of SteamVR's own dashboard (Alyx and Destiny 2 in front):
+        // the page under the art is #1d3044..#1f3143 in both, so a fixed Steam blue, darker at the top (#1a242e
+        // between the cards). The web copy's #090e13 is the desktop's gamepad UI, not the headset's.
         p.block(Rect(MAIN_X, 0, MAIN_W, SURFACE), SURFACE2);
+        p.fade(Rect(MAIN_X, 0, MAIN_W, 300), 0x0b1118, 0.45, 0);
         self.rail(p);
         match self.view {
             View::Home => self.home_page(p),
@@ -807,7 +809,7 @@ mod tests {
         }
         let strip = |ui: &Panel| ui.targets.iter().find(|t| t.1 == HomeTab(1)).expect("the strip").0.1;
         paint(&mut ui);
-        assert_eq!(strip(&ui), 389);
+        assert_eq!(strip(&ui), 335);
         // Sideways turns the row, the page stays.
         ui.scroll_by(1.0, 0.0);
         assert!(ui.shelves[0].target > 0.0);
@@ -882,15 +884,14 @@ mod tests {
         assert_eq!(ui.shelves[1].target, 0.0, "the calendar, gone above");
     }
     #[test]
-    fn home_chevrons_step_through_the_tabs() {
+    fn home_has_its_three_pills_and_no_arrows() {
+        // SteamVR's dashboard (2026-12-15 pictures): WHAT'S NEW, FRIENDS, RECOMMENDED, nothing beside them.
         let mut ui = Panel::default();
-        for (tab, back, on) in [(0, 0, 1), (1, 0, 2), (2, 1, 2)] {
-            ui.home_tab = tab;
-            paint(&mut ui);
-            let at = |x: i32| ui.targets.iter().find(|t| t.0.0 == x && t.0.2 == 32).map(|t| t.1);
-            assert_eq!(at(LEFT), Some(HomeTab(back)));
-            assert_eq!(at(965), Some(HomeTab(on)));
+        paint(&mut ui);
+        for tab in 0..3 {
+            assert_eq!(ui.targets.iter().filter(|t| t.1 == HomeTab(tab)).count(), 1);
         }
+        assert!(!ui.targets.iter().any(|t| t.0.2 == 32 && matches!(t.1, HomeTab(_))));
     }
     #[test]
     fn a_screenshot_goes_back_to_media() {

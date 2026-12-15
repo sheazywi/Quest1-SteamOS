@@ -1299,3 +1299,18 @@ profile), the bell, the two controllers (a hand-drawn tilted controller, Materia
 under them, and the clock at 18 px. Gone from the dock: Wi-Fi (Settings > Internet) and the headset's battery (Power
 page and quick settings). The figure comes from Material Icons (`accessibility_new`, tools/gen_icons.py). Checked:
 tests 59/59, previews.
+
+## The page's colour and Home's rows measured on SteamVR's dashboard (2026-12-15)
+
+Measured on Pier's two pictures of SteamVR's own dashboard (Half-Life: Alyx and Destiny 2 in front), along the page's
+centre column and scaled to our 502 px under the bar:
+
+- The page is Steam blue in both, #1d3044..#1f3143 under the art and darker at the top (#1a242e). The web copy's
+  #090e13 is the desktop's gamepad UI. The page is now #1d2f42 with a dark fade over its top 300 px; the chosen game's
+  tint still lights it.
+- Home's capsules are 190 high from y 88 (the web copy: 201 from 108), the three pills are centred on y 352 and have
+  no arrows beside them, and the news cards end on the page's bottom edge: a label, 119 px of art and a 24 px dark
+  strip (#222e3a) with only "POSTED" and the date, no title. The pills are #4a5a71 on the blue (#46576b..#4e5e75).
+- A plain "NEWS" label is white; blue is for "REGULAR UPDATE", which Steam's news feed does not tell apart.
+
+Checked: `cargo test` (59 pass) and the previews of every page. Not seen on the lenses yet.

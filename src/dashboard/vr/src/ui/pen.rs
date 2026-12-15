@@ -5,7 +5,7 @@ use std::ffi::{CString, c_char, c_void};
 
 // SteamOS's exact sp.css tokens: greyn 1..12 surfaces, the text-light ramp, Steam blue.
 pub const BG: u32 = 0x0e141b; // greyn-2, the page
-pub const SURFACE2: u32 = 0x090e13; // the page's own body, darkened by the art backdrop
+pub const SURFACE2: u32 = 0x1d2f42; // the page's own body: SteamVR's dashboard is Steam blue, not the web's #090e13
 pub const TOPBAR: u32 = 0x04070a; // the bar's scrim over it
 pub const PANEL: u32 = 0x171d25; // greyn-4, raised surface
 pub const CARD: u32 = 0x1d1f23; // greyn-5, a row on the page
