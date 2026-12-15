@@ -50,8 +50,10 @@ impl Panel {
         p.scrollbar(Rect(RIGHT + 5, AREA.1, 4, AREA.3 - 12), self.scroll, self.scroll_max);
     }
 
+    /// Friends & Chat as on the headset: on the left the list under its icon tabs, on the right whom it is about, the
+    /// chat's space and the quick message bar. Rows are Home's friend chips: a 31 px avatar, its status bar, two lines.
     pub(super) fn friends_page(&mut self, p: &Pen) {
-        self.actions(p, &[(Icon::Steam, "Open Steam", Steam), (Icon::Refresh, "Refresh", RefreshPage)]);
+        self.actions(p, &[(Icon::Refresh, "Refresh", RefreshPage)]);
         let source = if self.rows.is_empty() { &self.home_friends } else { &self.rows };
         let friends: Vec<Row> = in_order(source)
             .into_iter()
@@ -62,70 +64,64 @@ impl Panel {
                 _ => true,
             })
             .collect();
-        // Matches Screenshot_7.png: flush dark #0b1016 Friends List pane + right Chat / Profile pane
-        let left_w = 276;
-        p.block(Rect(MAIN_X + 1, TOPBAR_H + 1, left_w + 18, SURFACE - TOPBAR_H - 2), 0x0b1016);
-        p.block(Rect(MAIN_X + left_w + 19, TOPBAR_H + 1, 1, SURFACE - TOPBAR_H - 2), 0x1c232d);
-        p.title(Rect(LEFT - 8, 46, 180, 24), 16, LIGHT, "Friends");
-        let tabs = [("ALL", FriendsFilter(0)), ("ONLINE", FriendsFilter(1)), ("PLAYING", FriendsFilter(2))];
-        self.choices(p, LEFT - 8, 74, 26, &tabs, self.friends_filter);
-        let area = Rect(LEFT - 8, 108, left_w, SURFACE - 108);
+        const LIST: i32 = 260;
+        let pane = Rect(MAIN_X + LIST, TOPBAR_H, MAIN_W - LIST, SURFACE - TOPBAR_H);
+        p.block(Rect(MAIN_X, TOPBAR_H, LIST, SURFACE - TOPBAR_H), 0x10141a);
+        p.block(pane, 0x0a0d11);
+        let heading = ["Friends", "Online", "Playing"][self.friends_filter.min(2)];
+        p.title(Rect(MAIN_X + 14, 46, LIST - 28, 28), 20, LIGHT, heading);
+        for (i, icon) in [Icon::Friends, Icon::Bell, Icon::Play].into_iter().enumerate() {
+            let r = Rect(MAIN_X + 14 + i as i32 * 44, 78, 36, 28);
+            let on = self.zone(r, FriendsFilter(i));
+            if on {
+                p.shade(r, 0xffffff, 0.15, 4);
+            }
+            let ink = if on || i == self.friends_filter { 0xffffff } else { DIM };
+            p.icon(r.0 + 18, r.1 + 14, icon, ink, BG);
+        }
+        let area = Rect(MAIN_X + 8, 114, LIST - 16, SURFACE - 114);
         if friends.is_empty() {
-            return self.empty(p, AREA, Icon::Friends, "Nobody here right now");
+            return self.empty(p, pane, Icon::Friends, "Nobody here right now");
         }
         let chosen = self.selected_friend.min(friends.len() - 1);
-        self.list(p, area, 46, friends.len(), |this, i, y| {
-            let (r, row) = (Rect(LEFT - 8, y, left_w, 42), &friends[i]);
+        self.list(p, area, 40, friends.len(), |this, i, y| {
+            let (r, row) = (Rect(area.0, y, area.2, 38), &friends[i]);
             let on = this.zone(r, SelectFriend(i));
             if on || i == chosen {
-                p.block(r, if i == chosen { 0x1d2530 } else { 0x141a22 });
+                p.shade(r, 0xacb2c9, 0.14, 0);
             }
-            if i == chosen {
-                p.block(Rect(r.0, r.1, 3, r.3), BLUE);
-            }
-            this.avatar(p, Rect(r.0 + 10, r.1 + 5, 32, 32), row);
-            p.title(Rect(r.0 + 50, r.1 + 4, left_w - 58, 17), 13, LIGHT, &row.title);
-            p.label(Rect(r.0 + 50, r.1 + 21, left_w - 58, 15), 11, presence(row), &row.detail);
-            if on {
-                p.outline(r, FOCUS, 1, 1);
-            }
+            this.avatar(p, Rect(r.0 + 6, r.1 + 4, 31, 31), row);
+            p.title(Rect(r.0 + 48, r.1 + 3, r.2 - 54, 17), 13, LIGHT, &row.title);
+            p.label(Rect(r.0 + 48, r.1 + 20, r.2 - 54, 15), 11, presence(row), &row.detail);
         });
 
         let f = &friends[chosen];
-        let card = Rect(MAIN_X + left_w + 20, TOPBAR_H + 1, MAIN_W - left_w - 21, SURFACE - TOPBAR_H - 2);
-        p.block(card, 0x0e141b);
-        p.block(Rect(card.0, card.1, card.2, 58), 0x181f28);
-        p.block(Rect(card.0, card.1 + 58, card.2, 1), 0x222a35);
-        p.block(Rect(card.0, card.1, 3, 58), BLUE);
-        self.avatar(p, Rect(card.0 + 16, card.1 + 11, 36, 36), f);
-        p.title(Rect(card.0 + 64, card.1 + 10, card.2 - 80, 20), 15, LIGHT, &f.title);
+        let head = Rect(pane.0, pane.1, pane.2, 56);
+        p.block(head, 0x1b2027);
+        p.block(Rect(head.0, head.1, 3, head.3), BLUE);
+        self.avatar(p, Rect(head.0 + 14, head.1 + 10, 36, 36), f);
+        p.title(Rect(head.0 + 62, head.1 + 9, head.2 - 200, 20), 15, LIGHT, &f.title);
         let text = if is_playing(&f.detail) { format!("In-Game · {}", f.detail) } else { f.detail.clone() };
-        p.label(Rect(card.0 + 64, card.1 + 31, card.2 - 80, 18), 12, presence(f), &text);
+        p.label(Rect(head.0 + 62, head.1 + 30, head.2 - 200, 18), 12, presence(f), &text);
+        // Steam's "more" and "invite" buttons, both of which open its chat.
+        let steam = self.steam;
+        for (i, icon) in [Icon::Menu, Icon::Friends].into_iter().enumerate() {
+            if !steam {
+                break;
+            }
+            let r = Rect(head.right() - 108 + i as i32 * 52, head.1 + 12, 44, 32);
+            let on = self.zone(r, Steam);
+            p.round(r, if on { FOCUS } else { RAISED }, 2);
+            p.icon(r.0 + 22, r.1 + 16, icon, if on { INK } else { LIGHT }, RAISED);
+        }
         // The panel cannot read the chat's history: it says so, rather than draw one.
-        let (left, room) = (card.0 + 20, card.2 - 40);
-        p.put(Rect(left, card.1 + 200, room, 22), 13, DIM, false, Align::Center, "Messages are read in Steam's chat");
-        // The composer: SteamOS keeps the field at the bottom of the pane, an arrow at its end.
-        let wide = if self.steam { room - 124 } else { room };
-        let field = Rect(left, card.bottom() - 58, wide, 40);
-        let on = self.steam && self.zone(field, Steam);
-        p.round(field, CARD, 2);
-        if on {
-            p.outline(field, BORDER, 2, 1);
-        }
-        let hint = "Hold Y to send a quick message";
-        p.put(
-            Rect(field.0, field.1, field.2 - 44, field.3),
-            12,
-            if on { SUB } else { DIM },
-            false,
-            Align::Center,
-            hint,
-        );
-        p.icon(field.right() - 20, field.1 + 20, Icon::Next, if on { LIGHT } else { DIM }, CARD);
-        if self.steam {
-            let r = Rect(field.right() + 10, field.1, 114, 40);
-            self.button(p, r, Look::Primary, Some(Icon::Steam), "Chat", Steam);
-        }
+        let empty = Rect(pane.0, pane.1 + 200, pane.2, 22);
+        p.put(empty, 13, DIM, false, Align::Center, "Messages are read in Steam's chat");
+        let bar = Rect(pane.0, SURFACE - 52, pane.2, 52);
+        let on = steam && self.zone(bar, Steam);
+        p.block(bar, if on { RAISED } else { 0x171b21 });
+        p.put(bar, 12, if on { LIGHT } else { SUB }, false, Align::Center, "Hold Y to send a quick message");
+        p.icon(bar.right() - 30, bar.1 + 26, Icon::Next, if on { LIGHT } else { DIM }, CARD);
     }
 
     /// Steam's Downloads page (measured 2026-12-14): the download under way fills the top down to a line at y 240,

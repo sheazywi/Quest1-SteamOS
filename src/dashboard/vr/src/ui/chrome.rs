@@ -123,8 +123,19 @@ impl Panel {
         p.label(Rect(MAIN_X + 52, 0, 52, TOPBAR_H), 16, back_ink, "Back");
         p.block(Rect(MAIN_X + 107, 0, 1, TOPBAR_H), BORDER);
 
+        // The page's own buttons, from the right; before the search field, which ends where they start.
+        let start = RIGHT - if self.avatar.is_some() { 70 } else { 36 };
+        let (mut right, steam) = (start, self.steam);
+        let mut buttons = vec![];
+        for (icon, text, cmd) in std::mem::take(&mut self.page_buttons).into_iter().filter(|v| v.2 != Steam || steam) {
+            let w = p.width(13, true, text) + 46; // the button writes at 13
+            right -= w;
+            buttons.push((Rect(right, 5, w, 28), icon, text, cmd));
+            right -= 6;
+        }
         // The search field: the whole rest of the bar; its 18 px glyph sits 15 px in, the text 42 px in.
-        let field = Rect(MAIN_X + 108, 0, MAIN_W - 108, TOPBAR_H);
+        let end = if buttons.is_empty() { W as i32 } else { right };
+        let field = Rect(MAIN_X + 108, 0, end - MAIN_X - 108, TOPBAR_H);
         let sr_on = self.view != View::Search && self.zone(field, Go(View::Search));
         let sback = if sr_on { 0x171d25 } else { TOPBAR };
         if sr_on {
@@ -150,6 +161,9 @@ impl Panel {
             }
             return;
         }
+        for (r, icon, text, cmd) in buttons {
+            self.button(p, r, Look::Plain, Some(icon), text, cmd);
+        }
         // Steam's clear button sits 26 px from the field's right end (a 18 px glyph at x=904 in the 948 px frame)
         // and only appears when there is text. Ours closes the panel; it rests hidden like Steam's and shows,
         // on the focused pill, when pointed at.
@@ -160,16 +174,9 @@ impl Panel {
             p.icon_sized(close_r.0 + 14, close_r.1 + 14, 18, Icon::Close, INK, FOCUS);
         }
     }
-    /// The page's own buttons, in the top bar, from the right.
-    pub(super) fn actions(&mut self, p: &Pen, list: &[(Icon, &str, Command)]) {
-        let mut right = RIGHT - if self.avatar.is_some() { 70 } else { 36 };
-        let steam = self.steam;
-        for &(icon, text, cmd) in list.iter().filter(|v| v.2 != Steam || steam) {
-            let w = p.width(12, true, text) + 46;
-            right -= w;
-            self.button(p, Rect(right, 5, w, 28), Look::Plain, Some(icon), text, cmd);
-            right -= 6;
-        }
+    /// The page's own buttons, for the top bar to draw.
+    pub(super) fn actions(&mut self, _: &Pen, list: &[(Icon, &'static str, Command)]) {
+        self.page_buttons.extend_from_slice(list);
     }
     /// The dock; `alone` is the bar shown over a running game, where names have no room above their icon.
     pub(super) fn dock(&mut self, p: &Pen, alone: bool) {

@@ -36,12 +36,19 @@ Media: with no screenshots, Steam's grey card and heading, with a sentence of ou
 button to press, which the Quest does not have; it also offers game recordings, left out); with some, three columns edge to edge as on the headset, without a header.
 
 The Friends page drew a chat history it did not have: two fixed dates, an invitation and "is playing". It now says
-that messages are read in Steam's chat.
+that messages are read in Steam's chat. Its layout then
+follows the headset capture: a 260 px list under the heading and three icon tabs (All, Online, Playing), rows of 40 px
+with a 31 px avatar and its status bar, the chosen friend's header with two buttons that open Steam's chat, and the
+"Hold Y to send a quick message" bar along the foot. Positions are by eye: the capture is a curved panel seen at an angle.
+
+The pages' own buttons (Refresh, Reset this page, Pause All, Cancel...) had been painted before the top bar, so under
+it: unseen, yet clickable. The bar now draws them, and the search field ends where they start (test
+`a_pages_buttons_are_in_the_top_bar_and_not_under_the_search_field`).
 
 Every avatar now carries Steam's status bar down its right side (3 px) instead of a dot.
 
-Store is a web page in Steam (and "not available" on the headset over Steam Link), and neither it nor the web
-dashboard's Friends page renders in the browser, so those two, News and Notifications keep their layout.
+Store is a web page in Steam (and "not available" on the headset over Steam Link) and does not render in the browser, so
+it, News and Notifications keep their layout.
 
 Ink boxes, the web page's against the preview's (x0, y0, x1, y1):
 

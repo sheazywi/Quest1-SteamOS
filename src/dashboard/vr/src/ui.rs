@@ -256,6 +256,8 @@ pub struct Panel {
     /// The colour of the picture at the top of the page.
     pub tint: u32,
     pub hint: Option<(Rect, &'static str)>,
+    // the page's own buttons, which the top bar draws: painted by the page itself they were under the bar
+    pub(crate) page_buttons: Vec<(Icon, &'static str, Command)>,
     /// The settings' values, by their place in options.rs; None: not read, or not there.
     pub values: Vec<Option<f32>>,
     /// Settings changed and not applied yet.
@@ -442,6 +444,7 @@ impl Panel {
     fn draw(&mut self, p: &Pen) {
         self.targets.clear();
         self.hint = None;
+        self.page_buttons.clear();
         if self.warning {
             return self.warning_page(p);
         }
@@ -819,6 +822,19 @@ mod tests {
         assert!(list.0 > 80, "content avatar at {list:?}");
         let _ = std::fs::remove_file(green);
         let _ = std::fs::remove_file(red);
+    }
+    #[test]
+    fn a_pages_buttons_are_in_the_top_bar_and_not_under_the_search_field() {
+        let mut ui = Panel::default();
+        ui.view = View::Options(crate::options::Tab::System);
+        ui.values = crate::options::OPTIONS.iter().map(|o| Some(if o.default.is_nan() { 0. } else { o.default })).collect();
+        let px = paint(&mut ui);
+        let of = |cmd| ui.targets.iter().find(|t| t.1 == cmd).unwrap().0;
+        let (button, search) = (of(Command::Defaults), of(Command::Go(View::Search)));
+        assert!(search.right() <= button.0);
+        // and it is seen: its face is Steam's button grey, not the bar (BGRA or RGBA, the grey differs from the bar)
+        let at = (((button.1 + 4) * W as i32 + button.0 + 6) * 4) as usize;
+        assert!(px[at..at + 3].iter().all(|&v| v > 0x30), "{:?}", &px[at..at + 3]);
     }
     #[test]
     fn nothing_is_clickable_outside_the_panel() {
