@@ -213,7 +213,6 @@ impl Panel {
     pub(super) fn dock(&mut self, p: &Pen, alone: bool) {
         let bar = Rect(DOCK_X, DOCK_Y, BAR_W as i32, BAR_H as i32);
         p.glass(bar, DOCK, 4);
-        p.outline(Rect(bar.0 + 1, bar.1 + 1, bar.2 - 2, bar.3 - 2), BORDER, 4, 1);
         let (now, view) = (self.section(), self.view);
         let wifi = if self.stats.wifi == "up" { LIGHT } else { DIM };
         let mut name = None;

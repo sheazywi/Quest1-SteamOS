@@ -1147,6 +1147,7 @@ opaque. Only the backgrounds are: text, controls, cards and pictures stay solid.
 
 - One mechanism, `Pen::glass`: it replaces what is under it, so two backgrounds never add up to an opaque one and a
   sticky bar still hides what scrolled under it.
+- The dock's 1 px opaque outline is gone too: it read as a solid edge.
 - The full-surface background is gone: between the rail, the page and the dock there is nothing.
 - cairo's pixels are premultiplied, so the three overlays now carry `VROverlayFlags_IsPremultiplied` (`bridge.cpp`).
 - Checked: the alpha of the painted pixels (test `the_windows_are_seen_through_and_what_is_between_them_is_the_room`)
