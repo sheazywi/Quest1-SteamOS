@@ -292,8 +292,15 @@ impl Panel {
             if on || here {
                 p.round(r, back, 4);
             }
-            let ink = if here && !on { 0x3d4450 } else if on { INK } else { LIGHT };
-            p.icon(r.0 + w / 2, r.1 + 20, icon, ink, back);
+            // 2026-12-15 (option 2, Pier): the menu and the bell as in the web copy's bar: the bar's grey (#8b929a)
+            // at 20 px, not the dock's light grey
+            let webbar = matches!(icon, Icon::Menu | Icon::Bell);
+            let ink = if here && !on { 0x3d4450 } else if on { INK } else if webbar { MUTED } else { LIGHT };
+            if webbar {
+                p.icon_sized(r.0 + w / 2, r.1 + 20, 20, icon, ink, back);
+            } else {
+                p.icon(r.0 + w / 2, r.1 + 20, icon, ink, back);
+            }
             if on {
                 name = Some((r, label));
             }
