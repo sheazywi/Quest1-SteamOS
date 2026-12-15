@@ -337,7 +337,7 @@ impl Panel {
             p.icon(r.0 + 40, y + 23, icon, SUB, PANEL);
             let Some(i) = index(store) else { continue };
             match self.value(i) {
-                Some(v) => self.slider(p, i, Rect(r.0 + 68, y + 5, r.2 - 100, 36), v),
+                Some(v) => self.slider(p, i, Rect(r.0 + 108, y + 5, r.2 - 140, 36), v),
                 None => {
                     p.put(Rect(r.0 + 68, y, r.2 - 100, 46), 14, DIM, true, Align::Center, "…");
                 }

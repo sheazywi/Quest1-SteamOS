@@ -14,6 +14,7 @@ mod pages;
 mod pen;
 mod remote;
 mod settings;
+mod steam_settings;
 use Command::*;
 use pen::*;
 pub use remote::SCREENS;
@@ -340,7 +341,8 @@ impl Panel {
             return;
         }
         let delta = if y != 0.0 { -y } else { x };
-        if self.settings() && self.hover.is_some_and(|r| r.0 < settings::SIDE_END) {
+        let listed = |r: Rect| r.0 >= MAIN_X && r.0 < settings::SIDE_END && r.1 >= TOPBAR_H;
+        if self.settings() && self.hover.is_some_and(listed) {
             self.side.target = (self.side.target + delta * PX_PER_UNIT).clamp(0.0, self.side.max);
             return;
         }
@@ -743,7 +745,8 @@ mod tests {
         assert!(has(&ui, Go(View::Performance)));
         activate(&mut ui, Go(View::SteamSettings(21)));
         paint(&mut ui);
-        assert!(has(&ui, Steam) && has(&ui, Go(View::SteamSettings(21))), "its own entry in sight");
+        let opens = ui.targets.iter().any(|t| t.1 == Steam && t.0.0 >= settings::SIDE_END);
+        assert!(opens && has(&ui, Go(View::SteamSettings(21))), "the page's button, and its own entry in sight");
     }
     #[test]
     fn library_filters_and_steps_through_its_tabs() {

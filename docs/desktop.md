@@ -9,9 +9,14 @@ Measured on the web dashboard's settings at 1024x608: a 240 px list on `#2b2d33`
 
 The list is Steam's 22 pages in its order, then the headset's own (Room, Panel & Screen, Bluetooth, Performance,
 Power). It scrolls on its own under the laser. Six of Steam's pages have the panel's settings (System, Internet,
-Display, Audio, Controller, Remote Play); the other sixteen say that they are in Steam's own dashboard, with a
-button there when it can open. Reading them needs Steam's client API, which is still to do. The pages keep the
-panel's own settings and wording, not Steam's controls, and the list's icons are the panel's own.
+Display, Audio, Controller, Remote Play) and keep the panel's wording. The other sixteen have Steam's sections and
+rows in Steam's words (read from the web dashboard's tabs; Storage lists drives and has none), each control drawn
+dim and empty, under a card that says these are changed in Steam's own dashboard. Reading them needs Steam's client
+API, which is still to do. Long descriptions are shortened to one line. The list's icons are the panel's own.
+
+Sliders are Steam's: a 6 px track (white at 15 %), blue to a 24 px white knob, the value before the track. Text
+sizes are Noto's equivalents, matched by ink width: Steam's 16 px card title is Noto 15 (95 px against 96), its
+12 px description Noto 11 (236 against 238).
 
 | what | web page | preview |
 | --- | --- | --- |

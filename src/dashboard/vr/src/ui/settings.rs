@@ -8,9 +8,9 @@ use kit::Look;
 // Measured on Steam's settings at 1024x608 (2026-12-14): a 240 px list of pages, 42 px each, then the page on
 // #1a1c21 with its cards from x 343 to 997, 64 high and 6 apart, #23262e; a heading in 36 px 12 under the card above.
 pub(super) const SIDE_END: i32 = MAIN_X + 240;
-const X: i32 = SIDE_END + 27;
-const WIDE: i32 = RIGHT - X;
-const TOP: i32 = 64;
+pub(super) const X: i32 = SIDE_END + 27;
+pub(super) const WIDE: i32 = RIGHT - X;
+pub(super) const TOP: i32 = 64;
 const HEAD: i32 = 38; // the page's 22 px title and the gap under it
 const ROW: i32 = 64;
 const PITCH: i32 = 70;
@@ -19,7 +19,7 @@ const LIST_LINE: i32 = 42;
 const DIVIDER: i32 = 17;
 const PAGE: u32 = 0x1a1c21;
 const LIST: u32 = 0x2b2d33;
-const SLIDER: i32 = 280;
+const SLIDER: i32 = 250;
 /// Steam's 22 pages in its order, then the headset's own; None where a line is drawn between groups.
 /// Where the view is SteamSettings the panel has nothing of its own for that page.
 fn pages() -> Vec<Option<(&'static str, View, Icon)>> {
@@ -192,7 +192,7 @@ impl Panel {
                 let on = this.zone(r, Go(view));
                 let here = this.view == view;
                 if here {
-                    p.hgrad(r, 0x23628f, LIST, 0);
+                    p.hgrad(r, 0x245c86, LIST, 0);
                     p.block(Rect(r.0, r.1, 2, r.3), BLUE);
                 } else if on {
                     p.shade(r, 0xffffff, 0.1, 0);
@@ -210,7 +210,7 @@ impl Panel {
             p.title(Rect(X, TOP, WIDE, 28), 22, 0xffffff, page_name(self.view));
         }
         match self.view {
-            View::SteamSettings(_) => self.steams_own(p),
+            View::SteamSettings(page) => self.steams_own(p, page),
             View::Wifi | View::Blue => self.networks(p),
             View::Performance => self.performance(p),
             View::Power => self.power(p),
@@ -271,7 +271,7 @@ impl Panel {
         p.scrollbar(Rect(RIGHT + 5, TOP, 4, area.3 - 12), self.scroll, self.scroll_max);
     }
     /// A setting's card: the name and, under it, what it does.
-    fn setting(&self, p: &Pen, y: i32, name: &str, what: &str) {
+    pub(super) fn setting(&self, p: &Pen, y: i32, name: &str, what: &str) {
         p.round(Rect(X, y, WIDE, ROW), RAISED, 2);
         p.label(Rect(X + 12, y + 12, 340, 20), 15, 0xffffff, name);
         p.label(Rect(X + 12, y + 36, 340, 16), 11, 0xb8bcbf, what);
@@ -314,16 +314,6 @@ impl Panel {
             }
         }
     }
-    /// A page of Steam's the panel has nothing of its own for: it says so, with the way there.
-    fn steams_own(&mut self, p: &Pen) {
-        self.set_scroll_max(0.0);
-        let y = TOP + HEAD;
-        self.setting(p, y, "These settings are in Steam's own dashboard", "The panel cannot read or change them");
-        if self.steam {
-            let r = Rect(RIGHT - 154, y + 12, 142, 40);
-            self.button(p, r, Look::Plain, Some(Icon::Steam), "Open", Steam);
-        }
-    }
     /// The colours of a choice of colours; false for any other.
     fn swatch(&self, p: &Pen, store: Store, i: usize, x: i32, y: i32) -> bool {
         let (a, b) = match store {
@@ -344,22 +334,18 @@ impl Panel {
         p.round(Rect(right - w - 2, y + 10, w + 4, 34), BG, 17);
         self.choices(p, right - w, y + 12, 30, list, now);
     }
-    /// The value is in the knob. Pressed anywhere on the track, the knob follows the laser until it is let go.
+    /// Steam's slider (measured 2026-12-14): a 6 px track, white at 15 %, blue up to a 24 px white knob. The value
+    /// stands before it. Pressed anywhere on the track, the knob follows the laser until it is let go.
     pub(super) fn slider(&mut self, p: &Pen, i: usize, r: Rect, v: f32) {
         let held = self.drag.is_some_and(|d| d.0 == i);
         let on = self.zone(r, Slide(i)) || held;
         let (kind, y) = (OPTIONS[i].kind, r.1 + r.3 / 2);
         let x = r.0 + 24 + (kind.place(v) * (r.2 - 48) as f32).round() as i32;
-        p.round(Rect(r.0, y - 4, r.2, 8), 0x2f3b48, 4);
-        p.round(Rect(r.0, y - 4, x - r.0, 8), BLUE, 4);
-        let text = kind.text(v);
-        let w = (p.width(13, true, &text) + 20).max(48);
-        // the knob stays on the track whatever its text is
-        let left = (x - w / 2).clamp(r.0, r.right() - w);
-        let knob = Rect(left, y - 15, w, 30);
-        p.round(Rect(knob.0 - 3, knob.1 - 3, w + 6, 36), PANEL, 18);
-        p.round(knob, if on { FOCUS } else { 0x46566a }, 15);
-        p.put(knob, 13, if on { INK } else { LIGHT }, true, Align::Center, &text);
+        let (from, long) = (r.0 + 12, r.2 - 24);
+        p.shade(Rect(from, y - 3, long, 6), 0xffffff, 0.15, 3);
+        p.round(Rect(from, y - 3, x - from, 6), BLUE, 3);
+        p.circle(x, y, if on { 14 } else { 12 }, 0xffffff);
+        p.put(Rect(r.0 - 72, y - 10, 68, 20), 13, 0xb8bcbf, false, Align::Right, &kind.text(v));
     }
     /// A menu's choices, over the page.
     fn sheet_popup(&mut self, p: &Pen, i: usize) {
