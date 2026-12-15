@@ -35,13 +35,15 @@ const DOCK_X: i32 = 112;
 const DOCK_Y: i32 = 552;
 // The left rail column, measured on Steam's own VR dashboard (1024x608): a 54 px wide menu at (22, 88), 54 px per
 // entry, over a 76 px column of the page's own background.
-const RAIL_X: i32 = 22;
+const RAIL_X: i32 = 10;
 const RAIL_Y: i32 = 88;
 const RAIL_W: i32 = 54;
 // The main surface starts where the rail's column ends: x = 76, 948 wide. Content is inset 26.5 px, as measured.
 const MAIN_X: i32 = 76;
 const MAIN_W: i32 = W as i32 - MAIN_X;
 const SURFACE: i32 = 542;
+/// The corner radius of the three windows: the page, the side menu and the dock.
+const CORNER: i32 = 14;
 const TOPBAR_H: i32 = 40;
 const LEFT: i32 = MAIN_X + 27;
 const RIGHT: i32 = W as i32 - 27;
@@ -455,14 +457,15 @@ impl Panel {
         self.hint = None;
         self.page_buttons.clear();
         if self.warning {
-            return self.warning_page(p);
+            self.warning_page(p);
+            return p.cut_corners(Rect(MAIN_X, 0, MAIN_W, SURFACE), CORNER);
         }
         if self.bar_only {
             return self.dock(p, true);
         }
         // Measured on Steam's dashboard: the rail's 76 px column keeps #0e141b, the page beside it is #090e13
         // (the art's blurred backdrop, darkened), the 40 px bar above it #04070a.
-        p.glass(Rect(MAIN_X, 0, MAIN_W, SURFACE), SURFACE2, 0);
+        p.block(Rect(MAIN_X, 0, MAIN_W, SURFACE), SURFACE2);
         self.rail(p);
         match self.view {
             View::Home => self.home_page(p),
@@ -490,6 +493,7 @@ impl Panel {
             | View::SteamSettings(_) => self.settings_page(p),
         }
         self.header(p);
+        p.cut_corners(Rect(MAIN_X, 0, MAIN_W, SURFACE), CORNER);
         self.dock(p, false);
         self.messages(p);
         if self.menu {
@@ -695,18 +699,23 @@ mod tests {
         assert!(!ui.bar_only);
     }
     #[test]
-    fn the_windows_are_seen_through_and_what_is_between_them_is_the_room() {
+    fn the_windows_are_solid_rounded_and_cut_apart() {
         for view in [View::Home, View::Library, View::Controls, View::Downloads] {
             let mut ui = Panel { view, ..Default::default() };
             let px = paint(&mut ui);
-            // under the rail, and between the page and the dock: nothing at all
-            assert_eq!(pixel(&px, 30, 590)[3], 0, "{view:?}");
-            assert_eq!(pixel(&px, 600, (SURFACE + DOCK_Y) as usize / 2)[3], 0, "{view:?}");
-            // the dock's own ground, left of its first button: 85 %, not two backgrounds added up
-            assert_eq!(pixel(&px, DOCK_X as usize + 5, DOCK_Y as usize + 25)[3], 217, "{view:?}");
-            // the page's right edge, half way down
-            let page = pixel(&px, W as usize - 3, 300)[3];
-            assert!((216..=218).contains(&page), "{view:?} {page}");
+            let alpha = |x: i32, y: i32| pixel(&px, x as usize, y as usize)[3];
+            // the room: under the side menu, between it and the page, between the page and the dock
+            assert_eq!(alpha(30, 590), 0, "{view:?}");
+            assert_eq!(alpha(MAIN_X - 6, 300), 0, "{view:?}");
+            assert_eq!(alpha(600, (SURFACE + DOCK_Y) / 2), 0, "{view:?}");
+            // every window has its corners cut, and is solid
+            for (x, y) in [(MAIN_X, 0), (W as i32 - 1, 0), (W as i32 - 1, SURFACE - 1), (MAIN_X, SURFACE - 1)] {
+                assert_eq!(alpha(x, y), 0, "{view:?} {x},{y}");
+            }
+            assert_eq!(alpha(DOCK_X, DOCK_Y), 0, "{view:?}");
+            assert_eq!(alpha(W as i32 - 3, 300), 255, "{view:?}");
+            assert_eq!(alpha(DOCK_X + 8, DOCK_Y + 25), 255, "{view:?}");
+            assert_eq!(alpha(RAIL_X + 3, RAIL_Y + 200), 255, "{view:?}");
         }
     }
     #[test]

@@ -1139,17 +1139,14 @@ itself now keeps only what is left ("Worn checks" and the area's section there).
   look for the client call sequence that leads to it (overlay texture set then destroyed within a frame?) to avoid it
   in our clients.
 
-## The panel and the dock are seen through (2026-12-14)
+## Solid, rounded windows with room between them (2026-12-14)
 
-Asked for. The rail, the page and the dock are drawn at 85 % (`GLASS` in `ui/pen.rs`, the alpha Steam's own rail
-has); 85 % for the page and the dock is a choice, not a measurement: the headset captures show Steam's page about
-opaque. Only the backgrounds are: text, controls, cards and pictures stay solid.
+The page, the side menu and the dock are solid. What "transparent" asked for was the cut: nothing is painted
+between and around them (an 85 % version was built and rejected).
 
-- One mechanism, `Pen::glass`: it replaces what is under it, so two backgrounds never add up to an opaque one and a
-  sticky bar still hides what scrolled under it.
-- The dock's 1 px opaque outline is gone too: it read as a solid edge.
-- The full-surface background is gone: between the rail, the page and the dock there is nothing.
-- cairo's pixels are premultiplied, so the three overlays now carry `VROverlayFlags_IsPremultiplied` (`bridge.cpp`).
-- Checked: the alpha of the painted pixels (test `the_windows_are_seen_through_and_what_is_between_them_is_the_room`)
-  and the preview pages composited over a picture of the room. Not yet seen on the lenses.
-
+- The side menu moved to x 10..64, 12 px from the page; the menu popup is drawn on the page.
+- Corners of 14 px (`CORNER`); the page's are cut after it is drawn (`Pen::cut_corners`), so no page's fill can
+  square them again. Steam's own are slightly rounded (`--settings-border-radius` 10 px on a 1860 px panel in the
+  headset's dashboard); ours are rounder because they were asked to be.
+- cairo's pixels are premultiplied, so the overlays carry `VROverlayFlags_IsPremultiplied` for the rounded edges.
+- Checked: test `the_windows_are_solid_rounded_and_cut_apart` and the preview pages. Not yet seen on the lenses.

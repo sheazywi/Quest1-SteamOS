@@ -91,8 +91,8 @@ impl Panel {
             .collect();
         const LIST: i32 = 260;
         let pane = Rect(MAIN_X + LIST, TOPBAR_H, MAIN_W - LIST, SURFACE - TOPBAR_H);
-        p.glass(Rect(MAIN_X, TOPBAR_H, LIST, SURFACE - TOPBAR_H), 0x10141a, 0);
-        p.glass(pane, 0x0a0d11, 0);
+        p.block(Rect(MAIN_X, TOPBAR_H, LIST, SURFACE - TOPBAR_H), 0x10141a);
+        p.block(pane, 0x0a0d11);
         let heading = ["Friends", "Online", "Playing"][self.friends_filter.min(2)];
         p.title(Rect(MAIN_X + 14, 46, LIST - 28, 28), 20, LIGHT, heading);
         for (i, icon) in [Icon::Friends, Icon::Bell, Icon::Play].into_iter().enumerate() {
@@ -163,7 +163,7 @@ impl Panel {
         self.actions(p, &buttons);
         // The top is a surface of its own, shadow under it, download or not.
         p.shade(Rect(MAIN_X, 240, MAIN_W, 8), 0, 0.3, 0);
-        p.glass(Rect(MAIN_X, TOPBAR_H, MAIN_W, 240 - TOPBAR_H), BG, 0);
+        p.block(Rect(MAIN_X, TOPBAR_H, MAIN_W, 240 - TOPBAR_H), BG);
         let rows = self.rows.clone();
         let now = rows.iter().position(|r| matches!(r.key.as_str(), "active" | "paused"));
         if let Some(row) = now.map(|i| &rows[i]) {

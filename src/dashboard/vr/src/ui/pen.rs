@@ -4,7 +4,6 @@ use std::cell::Cell;
 use std::ffi::{CString, c_char, c_void};
 
 // SteamOS's exact sp.css tokens: greyn 1..12 surfaces, the text-light ramp, Steam blue.
-pub const GLASS: f64 = 0.85;
 pub const BG: u32 = 0x0e141b; // greyn-2, the page
 pub const SURFACE2: u32 = 0x090e13; // the page's own body, darkened by the art backdrop
 pub const TOPBAR: u32 = 0x04070a; // the bar's scrim over it
@@ -150,18 +149,26 @@ impl Pen {
         self.path(r, radius);
         unsafe { cairo_fill(self.c) }
     }
-    /// A window's background, seen through by 15 % (2026-12-14, asked for; 85 % is what Steam's own rail has).
-    /// It replaces what is under it rather than painting over it, so two backgrounds never add up to an opaque one
-    /// and a bar still hides what scrolled under it. Text and controls drawn on it stay solid.
-    pub fn glass(&self, r: Rect, n: u32, radius: i32) {
-        let (x, g, b) = rgb(n);
+    /// Cuts the four corners of a window that was filled square: what is outside the arc becomes nothing.
+    pub fn cut_corners(&self, Rect(x, y, w, h): Rect, radius: i32) {
+        use std::f64::consts::{FRAC_PI_2 as Q, PI};
+        let r = radius as f64;
+        let (l, t, right, bottom) = (x as f64, y as f64, (x + w) as f64, (y + h) as f64);
         unsafe {
-            cairo_set_operator(self.c, 1); // SOURCE
-            cairo_set_source_rgba(self.c, x, g, b, GLASS);
-        }
-        self.path(r, radius);
-        unsafe {
-            cairo_fill(self.c);
+            cairo_set_operator(self.c, 0); // CLEAR
+            for (cx, cy, ax, ay, from) in [
+                (l, t, l + r, t + r, PI),
+                (right, t, right - r, t + r, -Q),
+                (right, bottom, right - r, bottom - r, 0.),
+                (l, bottom, l + r, bottom - r, Q),
+            ] {
+                cairo_new_path(self.c);
+                cairo_arc(self.c, ax, ay, r, from, from + Q);
+                // back along the two straight edges, through the square corner
+                cairo_line_to(self.c, cx, cy);
+                cairo_close_path(self.c);
+                cairo_fill(self.c);
+            }
             cairo_set_operator(self.c, 2)
         }
     }

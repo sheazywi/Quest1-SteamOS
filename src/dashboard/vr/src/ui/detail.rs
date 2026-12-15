@@ -166,7 +166,7 @@ impl Panel {
             p.block(Rect(MAIN_X, bar, MAIN_W, BAR), BOX);
             self.play_bar(p, &g, &facts, bar + 10);
         }
-        p.glass(Rect(MAIN_X, strip, MAIN_W, STRIP), SURFACE2, 0);
+        p.block(Rect(MAIN_X, strip, MAIN_W, STRIP), SURFACE2);
         let tab = self.game_tab;
         let tabs: Vec<Tab> = ["ACTIVITY", "YOUR STUFF", "COMMUNITY", "GAME INFO"]
             .into_iter()
@@ -370,7 +370,7 @@ impl Panel {
 
     /// A game's store page, from Steam's own store service (q1-ui store). Buying and the wishlist are Steam's.
     pub(super) fn store_item_page(&mut self, p: &Pen, id: u32) {
-        p.glass(Rect(MAIN_X, TOPBAR_H, MAIN_W, SURFACE - TOPBAR_H), STORE_PAGE, 0);
+        p.block(Rect(MAIN_X, TOPBAR_H, MAIN_W, SURFACE - TOPBAR_H), STORE_PAGE);
         let rows = self.rows.clone();
         let area = Rect(LEFT, 48, WIDE, SURFACE - 48);
         let Some(name) = fact(&rows, "name") else {

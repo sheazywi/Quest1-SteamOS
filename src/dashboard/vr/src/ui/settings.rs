@@ -154,7 +154,7 @@ impl Panel {
     }
     fn sections(&mut self, p: &Pen) {
         let list = Rect(MAIN_X, TOPBAR_H, SIDE_END - MAIN_X, SURFACE - TOPBAR_H);
-        p.glass(list, LIST, 0);
+        p.block(list, LIST);
         let pages = pages();
         let mut y = 0;
         let places: Vec<(i32, Option<(&str, View, Icon)>)> = pages
@@ -204,7 +204,7 @@ impl Panel {
         });
     }
     pub(super) fn settings_page(&mut self, p: &Pen) {
-        p.glass(Rect(SIDE_END, TOPBAR_H, W as i32 - SIDE_END, SURFACE - TOPBAR_H), PAGE, 0);
+        p.block(Rect(SIDE_END, TOPBAR_H, W as i32 - SIDE_END, SURFACE - TOPBAR_H), PAGE);
         self.sections(p);
         if self.view.tab().is_none() && self.join.is_none() {
             p.title(Rect(X, TOP, WIDE, 28), 22, 0xffffff, page_name(self.view));
