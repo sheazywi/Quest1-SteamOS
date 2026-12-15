@@ -209,6 +209,10 @@ impl Panel {
                 p.label(Rect(r.0 + 63, r.1, r.2 - 66, r.3), 16, ink, name);
             }
         });
+        // the list scrolls with the laser over it: its bar says how far
+        if self.side.max > 0. {
+            p.scrollbar(Rect(SIDE_END - 8, list.1 + 4, 4, list.3 - 8), self.side.pos, self.side.max);
+        }
     }
     pub(super) fn settings_page(&mut self, p: &Pen) {
         p.block(Rect(SIDE_END, TOPBAR_H, W as i32 - SIDE_END, SURFACE - TOPBAR_H), PAGE);
@@ -239,6 +243,12 @@ impl Panel {
         let about = if tab == Tab::System { self.about.clone() } else { vec![] };
         let steam = tab == Tab::Display && self.steam;
         let top = HEAD + if about.is_empty() { 0 } else { 86 };
+        let page = match tab {
+            Tab::System => 100,
+            Tab::Sound => 101,
+            Tab::Input => 102,
+            _ => 0,
+        };
         let mut height = top + 10 + if steam { GROUP + PITCH } else { 0 };
         let places: Vec<(usize, i32)> = options::of(tab)
             .map(|i| {
@@ -249,6 +259,8 @@ impl Panel {
                 (i, height - PITCH - 10 - if steam { GROUP + PITCH } else { 0 })
             })
             .collect();
+        let below = height;
+        height += steam_settings::extra_height(page);
         let area = Rect(X, TOP, WIDE, SURFACE - TOP);
         let scroll = self.set_scroll_max((height - area.3).max(0) as f32);
         let page_title = page_name(self.view);
@@ -271,8 +283,11 @@ impl Panel {
                     this.option(p, i, y);
                 }
             }
+            if page != 0 {
+                this.steams_extra(p, page, y0 + below - 10, TOP - 4, SURFACE);
+            }
             if steam {
-                let y = y0 + height - 10 - PITCH;
+                let y = y0 + below - 10 - PITCH;
                 p.medium(Rect(X, y - 36, WIDE, 36), 15, 0xdcdedf, "Steam");
                 this.setting(p, y, "Steam's dashboard", "Steam's own pages. They use more memory");
                 this.button(p, Rect(RIGHT - 156, y + 10, 142, 34), Look::Plain, Some(Icon::Steam), "Open", Steam);

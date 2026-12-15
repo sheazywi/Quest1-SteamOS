@@ -153,6 +153,7 @@ fn pages(ui: &Panel) -> Vec<(&'static str, View, Setup)> {
         ("set-theater", View::Options(options::Tab::Theater), none),
         ("set-stream", View::Options(options::Tab::Stream), none),
         ("set-system", View::Options(options::Tab::System), none),
+        ("set-system-end", View::Options(options::Tab::System), |ui| { ui.scroll_target = 9999.; ui.scroll = 9999.; }),
         ("set-menu", View::Controls, |ui| ui.sheet = Some(2)),
         ("set-steam", View::SteamSettings(9), |ui| {
             let row = |k: &str| Row { key: k.into(), detail: "1".into(), ..Default::default() };

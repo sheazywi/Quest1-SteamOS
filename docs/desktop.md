@@ -1387,3 +1387,11 @@ Controller, a keyboard, accessibility, an alert circle for Notifications, a clou
 people for Family, cast for Remote Play and a REC mark for Game Recording. A name too long for its row is set at 13 px
 instead of being cut. The taskbar's menu and bell take the web copy's bar grey (#8b929a, 20 px).
 
+## Settings: a scroll bar on the menu, the web copy's rows under the headset's own pages (2026-12-15)
+
+The settings menu shows a scroll bar when it is longer than the page (it already scrolled with the laser over it).
+System, Audio and Controller keep the headset's own controls and now carry, under them, the web copy's own rows from
+Pier's screenshots: language, Updates, Beta Participation, About and the Steam versions with "Third-Party Licenses and
+Source Code" (System); Output and Voice with their devices (Audio); Connected Controllers and Advanced Settings
+(Controller). The hostname is left out (personal data). Checked on the previews; not seen on the lenses.
+

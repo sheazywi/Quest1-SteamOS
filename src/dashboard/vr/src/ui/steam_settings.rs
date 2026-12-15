@@ -239,6 +239,37 @@ fn rows(page: u8) -> &'static [Item] {
             Switch("Enable GPU accelerated rendering in web views (requires restart)", ""),
             Switch("Enable hardware video decoding, if supported (requires restart)", ""),
         ],
+        // 2026-12-15: the web copy's own rows of the pages whose controls here are the headset's (settings.rs adds
+        // them under those): System (100), Audio (101), Controller (102). Hostname is left out: it is personal.
+        100 => &[
+            Menu("Select preferred language", ""),
+            Head("Updates"),
+            Menu("Software Updates", ""),
+            Head("Beta Participation"),
+            Head("About"),
+            Info("OS Name", "SteamOS"),
+            Head("Steam"),
+            Info("Steam Version", "\u{2014}"),
+            Info("Steam Client Build Date", "\u{2014}"),
+            Info("Steam Web Build Date", "\u{2014}"),
+            Info("Steam API Version", "SteamClient021"),
+            Full("Third-Party Licenses and Source Code"),
+        ],
+        101 => &[
+            Head("Output"),
+            Slider("Output", ""),
+            Menu("Output Device", ""),
+            Head("Voice"),
+            Slider("Voice", ""),
+            Menu("Input Device", ""),
+            Head("General"),
+        ],
+        102 => &[
+            Head("Connected Controllers"),
+            Button("Add a new controller", "", "Add Controller"),
+            Head("Advanced Settings"),
+            Button("Advanced Settings", "", "Show Advanced Settings"),
+        ],
         // Storage (2) lists drives, which only Steam knows.
         _ => &[],
     }
@@ -360,7 +391,21 @@ fn tall(row: Item) -> i32 {
     }
 }
 
+/// How tall the web copy's own rows under a headset page are.
+pub(super) fn extra_height(page: u8) -> i32 {
+    rows(page).iter().map(|&r| tall(r)).sum::<i32>() + if rows(page).is_empty() { 0 } else { 10 }
+}
 impl Panel {
+    /// The web copy's own rows of a page the headset's controls fill, drawn from `y`.
+    pub(super) fn steams_extra(&mut self, p: &Pen, page: u8, mut y: i32, top: i32, bottom: i32) {
+        y += 10;
+        for &row in rows(page) {
+            if y + tall(row) > top && y < bottom {
+                self.unread(p, page, row, y);
+            }
+            y += tall(row);
+        }
+    }
     /// The page of Steam's at this place in its list.
     pub(super) fn steams_own(&mut self, p: &Pen, page: u8) {
         let rows = rows(page);
