@@ -1314,3 +1314,12 @@ centre column and scaled to our 502 px under the bar:
 - A plain "NEWS" label is white; blue is for "REGULAR UPDATE", which Steam's news feed does not tell apart.
 
 Checked: `cargo test` (59 pass) and the previews of every page. Not seen on the lenses yet.
+
+## The dock's marks after the pictures (2026-12-15)
+
+Zoomed on the dock of both pictures: SteamVR draws "bring the dashboard here" as a person standing on a ring, the
+desktop as an outlined monitor, the Steam button's mark as a solid disc with a ring and a smaller ring joined by a bar,
+and each controller's battery as an outlined battery with a nub, outline and fill in the level's colour (green, red
+when low). These four are drawn by hand in `pen.rs` (no Valve art); Material's filled person and monitor are no longer
+used for them. Checked on the previews; not seen on the lenses.
+

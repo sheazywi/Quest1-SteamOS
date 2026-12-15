@@ -330,11 +330,19 @@ impl Panel {
         for (i, level) in self.ctrl_bat.into_iter().enumerate() {
             let x = 770 + i as i32 * 30;
             let ink = if level.is_some() { LIGHT } else { DIM };
-            p.icon_sized(x + 11, DOCK_Y + 17, 18, Icon::Wand, ink, DOCK);
-            p.round(Rect(x, DOCK_Y + 30, 22, 9), RAISED, 2);
+            p.icon_sized(x + 11, DOCK_Y + 15, 18, Icon::Wand, ink, DOCK);
+            // SteamVR's battery: an outline in the level's colour with a nub on the right, filled to the level.
+            let tone = match level {
+                Some(v) if v <= 20 => RED,
+                Some(_) => GREEN,
+                None => DIM,
+            };
+            let body = Rect(x, DOCK_Y + 28, 20, 11);
+            p.outline(body, tone, 2, 1);
+            p.block(Rect(body.right(), body.1 + 3, 2, 5), tone);
             if let Some(v) = level {
-                let fill = (v.min(100) as i32 * 18 / 100).max(3);
-                p.round(Rect(x + 2, DOCK_Y + 32, fill, 5), if v <= 20 { RED } else { GREEN }, 1);
+                let fill = (v.min(100) as i32 * 16 / 100).max(2);
+                p.block(Rect(x + 2, body.1 + 2, fill, 7), tone);
             }
         }
         let r = Rect(842, DOCK_Y + 5, 122, 40);

@@ -488,7 +488,7 @@ impl Pen {
         self.icon_sized(x, y, 20, icon, n, cut)
     }
     /// The same icon in a box `size` px square (Steam's top bar draws Back in 24 px, its search glyph in 18).
-    pub fn icon_sized(&self, x: i32, y: i32, size: i32, icon: Icon, n: u32, _cut: u32) {
+    pub fn icon_sized(&self, x: i32, y: i32, size: i32, icon: Icon, n: u32, cut: u32) {
         self.color(n);
         // The icons come from an open pack (tools/gen_icons.py); Material's glyphs fill 18 of their 24 units.
         if let Some(ops) = material(icon) {
@@ -526,11 +526,22 @@ impl Pen {
                 self.arc(fx + 1., fy, 5., -0.8, 0.8);
                 self.arc(fx + 1., fy, 9., -0.8, 0.8);
             }
+            // 2026-12-15, after SteamVR's dock in Pier's pictures: a solid disc with a ring cut out at its upper
+            // right, joined by a bar to a smaller ring at its lower left (drawn here, not taken from Valve's art).
             Icon::Steam => {
-                self.arc(fx + 3., fy - 3., 6., 0., tau);
-                self.circle(x + 3, y - 3, 2, n);
-                self.arc(fx - 5., fy + 5., 3., 0., tau);
-                path(&[(-3, 3), (-1, 1)]);
+                self.circle(x, y, 10, n);
+                self.circle(x + 3, y - 3, 5, cut);
+                self.circle(x + 3, y - 3, 3, n);
+                self.color(cut);
+                unsafe {
+                    cairo_new_path(self.c);
+                    cairo_set_line_width(self.c, 3.);
+                    cairo_move_to(self.c, fx - 5., fy + 5.);
+                    cairo_line_to(self.c, fx + 0.5, fy - 0.5);
+                    cairo_stroke(self.c)
+                }
+                self.circle(x - 5, y + 5, 3, cut);
+                self.circle(x - 5, y + 5, 1, n);
             }
             Icon::Bell => {
                 path(&[(-8, 5), (-6, 2), (-6, -2)]);
@@ -659,8 +670,27 @@ impl Pen {
                 self.circle(x, y, 2, n);
                 self.circle(x, y + 7, 2, n);
             }
-            // drawn from the pack (material()); nothing by hand
-            Icon::Person => {}
+            // SteamVR's "bring the dashboard here": a person standing on a ring on the floor.
+            Icon::Person => {
+                self.circle(x, y - 7, 3, n);
+                unsafe {
+                    cairo_new_path(self.c);
+                    cairo_move_to(self.c, fx - 4., fy + 5.);
+                    cairo_line_to(self.c, fx - 2.5, fy - 2.5);
+                    cairo_line_to(self.c, fx + 2.5, fy - 2.5);
+                    cairo_line_to(self.c, fx + 4., fy + 5.);
+                    cairo_close_path(self.c);
+                    cairo_fill(self.c);
+                    cairo_save(self.c);
+                    cairo_translate(self.c, fx, fy + 6.);
+                    cairo_scale(self.c, 1., 0.4);
+                    cairo_new_path(self.c);
+                    cairo_arc(self.c, 0., 0., 8., 0., tau);
+                    cairo_restore(self.c);
+                    cairo_set_line_width(self.c, 1.6);
+                    cairo_stroke(self.c)
+                }
+            }
             // A VR controller held tilted, as SteamVR's dock shows the controllers: a ring and its handle.
             Icon::Wand => {
                 self.arc(fx + 3., fy - 4., 4.5, 0., tau);
@@ -711,7 +741,6 @@ fn material(icon: Icon) -> Option<&'static [Op]> {
         Icon::Media => M_MEDIA,
         Icon::Downloads => M_DOWNLOADS,
         Icon::Settings => M_SETTINGS,
-        Icon::Screen => M_SCREEN,
         Icon::Power => M_POWER,
         Icon::Menu => M_MENU,
         Icon::Sound => M_SOUND,
@@ -746,8 +775,8 @@ fn material(icon: Icon) -> Option<&'static [Op]> {
         Icon::Share => M_SHARE,
         Icon::Cast => M_CAST,
         Icon::Dots => M_DOTS,
-        Icon::Person => M_PERSON,
-        Icon::Steam | Icon::Wand => return None,
+        // SteamVR draws these three as outlines or its own marks, not as Material's filled glyphs.
+        Icon::Steam | Icon::Wand | Icon::Person | Icon::Screen => return None,
     })
 }
 
