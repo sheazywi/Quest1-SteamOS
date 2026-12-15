@@ -5,7 +5,7 @@ use super::*;
 use settings::{TOP, WIDE, X};
 
 #[derive(Clone, Copy)]
-enum Item {
+pub(super) enum Item {
     /// A section's heading.
     Head(&'static str),
     Switch(&'static str, &'static str),
@@ -35,8 +35,10 @@ enum Item {
     Pick(&'static str, &'static str),
     /// A card with an info mark and a line of text.
     Hint(&'static str),
+    /// A switch whose card shows an example: Steam's "Nickname" chip.
+    Sample(&'static str),
 }
-use Item::{Bar, Button, Cols, Field, Full, Head, Hint, Info, Menu, Note, Pick, Radio, Slider, Switch, Two, Wide};
+use Item::{Bar, Button, Cols, Field, Full, Head, Hint, Info, Menu, Note, Pick, Radio, Sample, Slider, Switch, Two, Wide};
 
 /// The notification kinds whose menu says where they arrive; Steam's default is the email.
 const EMAILED: &[&str] = &[
@@ -135,7 +137,7 @@ fn rows(page: u8) -> &'static [Item] {
             Switch("Opt out from all email marketing communications", "You will still receive purchase receipts, Steam Guard access codes, and other account-related notifications."),
         ],
         10 => &[
-            Switch("Append nicknames to friends' names", ""),
+            Sample("Append nicknames to friends' names"),
             Switch("Group friends together by game", ""),
             Switch("Hide offline friends in custom categories", ""),
             Switch("Hide categorized friends in Online/Offline Friends", ""),
@@ -264,6 +266,17 @@ fn rows(page: u8) -> &'static [Item] {
             Menu("Input Device", ""),
             Head("General"),
         ],
+        103 => &[
+            Head("Advanced Settings"),
+            Button("Offline Mode", "There is no active Internet connection", "Enter Offline Mode"),
+            Button("HTTP Proxy", "", "None"),
+            Button("Delete Web Browser Data", "", "Delete"),
+        ],
+        104 => &[
+            Switch("Enable Remote Play", "Stream gameplay between this computer and other devices. To connect, simply log into this same Steam account on another computer, or choose \"Other Computer\" on your Steam Link."),
+            Head("Learn More"),
+            Button("Learn More about Remote Play", "", "View FAQ"),
+        ],
         102 => &[
             Head("Connected Controllers"),
             Button("Add a new controller", "", "Add Controller"),
@@ -382,6 +395,7 @@ fn tall(row: Item) -> i32 {
         Full(_) => 56,
         Pick(..) => 110,
         Hint(_) => 50,
+        Sample(_) => 100,
         Switch(_, "") | Radio(_, "") | Two(_) | Info(..) => 50,
         Bar(_, "", _) => 94,
         Bar(..) => 124,
@@ -392,6 +406,9 @@ fn tall(row: Item) -> i32 {
 }
 
 /// How tall the web copy's own rows under a headset page are.
+pub(super) fn extra_item(page: u8, i: usize) -> Option<Item> {
+    rows(page).get(i).copied()
+}
 pub(super) fn extra_height(page: u8) -> i32 {
     rows(page).iter().map(|&r| tall(r)).sum::<i32>() + if rows(page).is_empty() { 0 } else { 10 }
 }
@@ -426,7 +443,7 @@ impl Panel {
         p.scrollbar(Rect(RIGHT + 5, area.1, 4, area.3 - 12), self.scroll, self.scroll_max);
     }
     /// One row and its control, showing its value when Steam gives it; nothing can be pressed.
-    fn unread(&self, p: &Pen, page: u8, row: Item, y: i32) {
+    pub(super) fn unread(&self, p: &Pen, page: u8, row: Item, y: i32) {
         // Steam dims a control it cannot work to 40 %.
         let (dim, ink) = (mix(RAISED, CONTROL, 0.4), mix(RAISED, 0xffffff, 0.4));
         let lit = mix(RAISED, BLUE, 0.6);
@@ -467,7 +484,7 @@ impl Panel {
         p.round(Rect(X, y, WIDE, h), RAISED, 2);
         let (name, what) = match row {
             Switch(n, w) | Menu(n, w) | Button(n, w, _) | Slider(n, w) | Radio(n, w) | Bar(n, w, _) | Wide(n, w) => (n, w),
-            Field(n) | Two(n) | Info(n, _) | Pick(n, _) => (n, ""),
+            Field(n) | Two(n) | Info(n, _) | Pick(n, _) | Sample(n) => (n, ""),
             Head(_) | Cols(_) | Note(_) | Full(_) | Hint(_) => return,
         };
         let lead = if matches!(row, Radio(..)) { 30 } else { 0 };
@@ -478,7 +495,7 @@ impl Panel {
             Button(_, _, word) => (right - X - 12 - (p.width(13, true, word) + 48).max(160) - 20).max(380 - lead),
             _ => 380 - lead,
         };
-        let bar_card = matches!(row, Bar(..) | Wide(..) | Pick(..));
+        let bar_card = matches!(row, Bar(..) | Wide(..) | Pick(..) | Sample(..));
         let name_y = if what.is_empty() && !bar_card { y + (h - 20) / 2 } else { y + 12 };
         if emailed && p.width(13, false, name) > name_w {
             p.wrap(Rect(X + 12, y + 8, name_w, 40), 13, 0xffffff, 18, 2, name);
@@ -566,6 +583,18 @@ impl Panel {
                         }
                     }
                 }
+            }
+            Sample(_) => {
+                p.round(Rect(right - 38, y + 22, 38, 20), dim, 10);
+                if value.is_some() {
+                    p.circle(right - 28, y + 32, 8, ink);
+                }
+                let chip = Rect(X + 14, y + 44, 40, 40);
+                p.round(chip, 0x2f8f6a, 2);
+                p.put(chip, 16, 0xffffff, true, Align::Center, "U");
+                p.block(Rect(chip.right(), chip.1, 2, chip.3), 0x4cb4ff);
+                p.label(Rect(chip.right() + 10, chip.1 + 2, 200, 16), 12, 0x4cb4ff, "Nickname *");
+                p.label(Rect(chip.right() + 10, chip.1 + 20, 200, 14), 10, 0x4cb4ff, "Online");
             }
             Pick(_, word) => {
                 let r = Rect(X, y + h - 50, WIDE, 40);

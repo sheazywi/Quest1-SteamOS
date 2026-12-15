@@ -247,6 +247,7 @@ impl Panel {
             Tab::System => 100,
             Tab::Sound => 101,
             Tab::Input => 102,
+            Tab::Stream => 104,
             _ => 0,
         };
         let mut height = top + 10 + if steam { GROUP + PITCH } else { 0 };
@@ -393,11 +394,25 @@ impl Panel {
             return self.empty(p, area, icon, text);
         }
         let rows = self.rows.clone();
-        self.list(p, area, 64, rows.len(), |this, i, y| {
-            let row = &rows[i];
+        // the web copy's Internet page: "Active Networks", the networks, then its Advanced Settings rows
+        let extras = if wifi { steam_settings::extra_height(103) } else { 0 };
+        let more = if wifi { 4 } else { 0 };
+        let lead = usize::from(wifi);
+        self.list(p, area, if wifi { 70 } else { 64 }, rows.len() + lead + more, |this, i, y| {
+            if wifi && i == 0 {
+                return p.medium(Rect(X, y + 12, WIDE, 36), 15, 0xdcdedf, "Active Networks");
+            }
+            if wifi && i >= rows.len() + lead {
+                if let Some(item) = steam_settings::extra_item(103, i - rows.len() - lead) {
+                    this.unread(p, 103, item, y);
+                }
+                return;
+            }
+            let _ = extras;
+            let row = &rows[i - lead];
             let known = !row.saved.is_empty();
             let r = Rect(X, y, if known { WIDE - 108 } else { WIDE }, 56);
-            let on = this.zone(r, RowAction(i));
+            let on = this.zone(r, RowAction(i - lead));
             let (back, ink, sub) = if on { (FOCUS, INK, 0x46525f) } else { (PANEL, LIGHT, SUB) };
             p.round(r, back, 2);
             if !on {
@@ -417,7 +432,7 @@ impl Panel {
             };
             p.put(Rect(r.right() - 290, r.1, 270, r.3), 14, if on { ink } else { mark }, on, Align::Right, &text);
             if known {
-                this.button(p, Rect(X + WIDE - 100, y + 8, 100, 40), Look::Plain, None, "Forget", Forget(i));
+                this.button(p, Rect(X + WIDE - 100, y + 8, 100, 40), Look::Plain, None, "Forget", Forget(i - lead));
             }
         });
     }

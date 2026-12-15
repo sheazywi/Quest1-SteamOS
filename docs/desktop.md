@@ -1395,3 +1395,11 @@ Pier's screenshots: language, Updates, Beta Participation, About and the Steam v
 Source Code" (System); Output and Voice with their devices (Audio); Connected Controllers and Advanced Settings
 (Controller). The hostname is left out (personal data). Checked on the previews; not seen on the lenses.
 
+## Internet, Remote Play and the nickname preview (2026-12-15)
+
+Internet is "Active Networks" (the headset's own network list) then the web copy's Advanced Settings: Offline Mode
+("There is no active Internet connection"), HTTP Proxy and Delete Web Browser Data. Remote Play keeps the headset's
+stream options and adds, under them, the web copy's Enable Remote Play and its Learn More row. "Append nicknames to
+friends' names" shows its sample chip. Left out on purpose: Game Recording's red low-disk warning, which depends on the
+disk's state. Not seen on the lenses.
+
