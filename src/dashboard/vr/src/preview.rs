@@ -160,10 +160,14 @@ fn pages(ui: &Panel) -> Vec<(&'static str, View, Setup)> {
         }),
         ("set-steam-voice", View::SteamSettings(5), none),
         ("store", View::Store, |ui| {
-            ui.rows = ui.home_recommended.clone();
-            for (i, r) in ui.rows.iter_mut().enumerate() {
-                r.saved = ["Special", "New release"][i / 6].into();
-            }
+            ui.rows = (0..20)
+                .map(|i| Row {
+                    title: format!("Featured {i}"),
+                    detail: ["-40%  ·  $11.99  ·  $19.99", "$29.99", "Free"][i % 3].into(),
+                    saved: ["Special", "Coming soon", "Top seller", "New release"][i / 5].into(),
+                    ..Default::default()
+                })
+                .collect();
         }),
         ("friends", View::Friends, rows),
         ("downloads", View::Downloads, |ui| {

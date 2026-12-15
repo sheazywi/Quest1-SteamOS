@@ -91,7 +91,16 @@ pub(super) fn place(g: &Game) -> &'static str {
 }
 /// The store writes "-40%  ·  $11.99": the discount, then the price.
 fn sale(row: &Row) -> (&str, &str) {
-    row.detail.split_once("  ·  ").unwrap_or(("", &row.detail))
+    let (off, price, _) = sale_was(row);
+    (off, price)
+}
+/// The discount, the price, and the price before the sale ("" when unknown).
+pub(super) fn sale_was(row: &Row) -> (&str, &str, &str) {
+    let mut parts = row.detail.split("  ·  ");
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some(off), Some(price), was) => (off, price, was.unwrap_or("")),
+        _ => ("", &row.detail, ""),
+    }
 }
 /// Playing first, then online, then the rest, each with its place in the list it came from.
 pub(super) fn in_order(rows: &[Row]) -> Vec<(usize, Row)> {
@@ -433,16 +442,55 @@ impl Panel {
         }
     }
     /// The picture is `r`; the name and the price take 49 px under it.
+    /// The web store's card: the picture, then a 30 px black strip with the price on its right.
     pub(super) fn store_card(&mut self, p: &Pen, r: Rect, row: &Row, cmd: Command) {
-        let on = (cmd != Steam || self.steam) && self.zone(Rect(r.0, r.1, r.2, r.3 + 49), cmd);
+        let strip = Rect(r.0, r.bottom(), r.2, 30);
+        let on = (cmd != Steam || self.steam) && self.zone(Rect(r.0, r.1, r.2, r.3 + strip.3), cmd);
         if !matches!(self.photo(p, r, &row.key), Art::Ready(_)) {
+            p.block(r, CARD);
             p.icon(r.0 + r.2 / 2, r.1 + r.3 / 2, Icon::Store, DIM, CARD);
         }
+        p.block(strip, 0x000000);
+        self.price_box(p, strip, row);
         if on {
-            self.ring(p, r);
+            p.outline(Rect(r.0, r.1, r.2, r.3 + strip.3), FOCUS, 0, 2);
         }
-        p.title(Rect(r.0, r.bottom() + 8, r.2, 20), 14, LIGHT, &row.title);
-        self.sale_tag(p, r.0, r.bottom() + 28, r.2, 13, row);
+    }
+    /// New & Trending's row: the picture on the left, the name, the price on the right, on the web store's grey-blue.
+    pub(super) fn store_line(&mut self, p: &Pen, r: Rect, row: &Row, cmd: Command) {
+        let on = (cmd != Steam || self.steam) && self.zone(r, cmd);
+        p.block(r, if on { 0x6a7a89 } else { 0x546270 });
+        let pic = Rect(r.0 + 4, r.1 + 4, (r.3 - 8) * 460 / 215, r.3 - 8);
+        if !matches!(self.photo(p, pic, &row.key), Art::Ready(_)) {
+            p.block(pic, CARD);
+        }
+        p.title(Rect(pic.right() + 18, r.1 + 14, r.right() - pic.right() - 150, 24), 18, 0xffffff, &row.title);
+        let strip = Rect(r.right() - 170, r.bottom() - 34, 166, 30);
+        self.price_box(p, strip, row);
+    }
+    /// The price at the right of `strip`: "Free To Play", a plain price, or the lime sale box with the old price
+    /// struck out above the new one.
+    fn price_box(&self, p: &Pen, strip: Rect, row: &Row) {
+        let (off, price, was) = sale_was(row);
+        let price = if price == "Free" { "Free To Play" } else { price };
+        if off.is_empty() {
+            p.put(Rect(strip.0, strip.1, strip.2 - 8, strip.3), 13, 0xffffff, false, Align::Right, price);
+            return;
+        }
+        let pw = p.width(13, false, price).max(p.width(10, false, was)) + 8;
+        let money = Rect(strip.right() - pw - 4, strip.1, pw, strip.3);
+        if was.is_empty() {
+            p.put(money, 13, 0xffffff, false, Align::Left, price);
+        } else {
+            p.put(Rect(money.0, money.1 + 2, money.2, 12), 10, 0x8b929a, false, Align::Left, was);
+            let ww = p.width(10, false, was);
+            p.block(Rect(money.0, money.1 + 8, ww, 1), 0x8b929a);
+            p.put(Rect(money.0, money.1 + 13, money.2, 15), 13, 0xffffff, false, Align::Left, price);
+        }
+        let ow = p.width(14, true, off) + 10;
+        let tag = Rect(money.0 - ow - 2, strip.1 + 3, ow, strip.3 - 6);
+        p.block(tag, 0xa1cd44);
+        p.put(tag, 14, 0x121708, true, Align::Center, off);
     }
     pub(super) fn sale_tag(&self, p: &Pen, x: i32, y: i32, w: i32, size: i32, row: &Row) {
         let (off, price) = sale(row);

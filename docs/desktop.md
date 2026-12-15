@@ -1330,3 +1330,12 @@ Pier's nine screenshots of the web copy, compared page by page:
 
 Checked: `cargo test` (61 pass) and the previews. Not seen on the lenses.
 
+## The store's sections after the web copy (2026-12-15)
+
+Pier's screenshots of the web copy's store: under the featured game come "Coming Soon" (three wide), "Popular
+Titles" (two large, then three a row), "New & Trending" as rows on the store's grey-blue (#546270) and the specials.
+Each picture stands on a 30 px black strip with its price on the right: "Free To Play", a plain price, or a sale as a
+lime box (#a1cd44, dark text #121708) with the old price struck out above the new one. The fetch now also reads
+`coming_soon` and each item's `original_price` from `featuredcategories`. Checked on the previews; not seen on the
+lenses.
+

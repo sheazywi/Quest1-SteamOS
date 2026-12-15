@@ -97,7 +97,13 @@ fn store_picture(url: &str) -> bool {
         && url.bytes().all(|b| b.is_ascii_alphanumeric() || b"/:.-_?=&%".contains(&b))
 }
 fn price(item: &serde_json::Value) -> Option<String> {
-    let cents = item["final_price"].as_u64()?;
+    money(item, "final_price")
+}
+fn was(item: &serde_json::Value) -> Option<String> {
+    money(item, "original_price").filter(|p| p != "Free")
+}
+fn money(item: &serde_json::Value, key: &str) -> Option<String> {
+    let cents = item[key].as_u64()?;
     if cents == 0 {
         return Some("Free".into());
     }
@@ -293,6 +299,7 @@ impl View {
                 let (mut rows, mut wanted, mut seen) = (Vec::new(), Vec::new(), HashSet::new());
                 for (key, label) in [
                     ("specials", "Special"),
+                    ("coming_soon", "Coming soon"),
                     ("new_releases", "New release"),
                     ("top_sellers", "Top seller"),
                 ] {
@@ -311,7 +318,12 @@ impl View {
                         let price = price(item).unwrap_or_else(|| label.into());
                         rows.push(Row {
                             title: name.chars().take(100).collect(),
-                            detail: if discount > 0 { format!("-{discount}%  ·  {price}") } else { price },
+                            // a sale keeps the price before it too: the web store shows it struck out
+                            detail: match (discount, was(item)) {
+                                (0, _) => price,
+                                (_, Some(was)) => format!("-{discount}%  ·  {price}  ·  {was}"),
+                                _ => format!("-{discount}%  ·  {price}"),
+                            },
                             key: file,
                             active: discount > 0,
                             saved: label.into(),

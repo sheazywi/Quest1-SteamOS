@@ -20,17 +20,58 @@ impl Panel {
         let Some(top) = rows.first() else {
             return self.empty(p, area, Icon::Store, "The store is not answering");
         };
+        // 2026-12-15, after Pier's screenshots of the web copy's store: under the featured game, "Coming Soon" three
+        // wide, "Popular Titles" two large then three a row, "New & Trending" as rows, then the specials. Every
+        // picture sits on a black strip with its price on the right: a sale is a lime box (#a1cd44, dark text) and
+        // the old price struck out above the new one.
         const HERO: i32 = 190;
-        const HEAD: i32 = 38;
-        const PITCH: i32 = 166;
-        let lists: Vec<(&str, Vec<&Row>)> =
-            [("Special", "Special Offers"), ("New release", "New Releases"), ("Top seller", "Top Sellers")]
-                .into_iter()
-                .map(|(key, name)| (name, rows[1..].iter().filter(|r| r.saved == key).collect::<Vec<_>>()))
-                .filter(|v| !v.1.is_empty())
-                .collect();
-        let height = HERO + lists.iter().map(|v| HEAD + v.1.len().div_ceil(4) as i32 * PITCH).sum::<i32>();
-        let scroll = self.set_scroll_max((height - area.3).max(0) as f32);
+        const HEAD: i32 = 40;
+        const GAP: i32 = 12;
+        const STRIP: i32 = 30;
+        const ROW: i32 = 92;
+        let pick = |key: &str| rows[1..].iter().filter(|r| r.saved == key).cloned().collect::<Vec<Row>>();
+        let (soon, popular, trending, specials) =
+            (pick("Coming soon"), pick("Top seller"), pick("New release"), pick("Special"));
+        let w3 = (area.2 - 2 * GAP) / 3;
+        let w2 = (area.2 - GAP) / 2;
+        let h = |w: i32| w * 215 / 460; // Steam's header pictures are 460x215
+        // (section, cards: x, y, w) laid out once, drawn below
+        let mut cards: Vec<(Rect, Row)> = vec![];
+        let mut heads: Vec<(i32, &str)> = vec![];
+        let mut lines: Vec<(Rect, Row)> = vec![];
+        let mut y = HERO;
+        let mut grid = |list: &[Row], name: &'static str, big: usize, y: &mut i32, heads: &mut Vec<(i32, &str)>| {
+            if list.is_empty() {
+                return;
+            }
+            heads.push((*y, name));
+            *y += HEAD;
+            let (first, rest) = list.split_at(big.min(list.len()));
+            for (i, row) in first.iter().enumerate() {
+                cards.push((Rect(LEFT + i as i32 * (w2 + GAP), *y, w2, h(w2)), row.clone()));
+            }
+            if !first.is_empty() {
+                *y += h(w2) + STRIP + GAP;
+            }
+            for (i, row) in rest.iter().take(9).enumerate() {
+                let i = i as i32;
+                cards.push((Rect(LEFT + i % 3 * (w3 + GAP), *y + i / 3 * (h(w3) + STRIP + GAP), w3, h(w3)), row.clone()));
+            }
+            *y += rest.len().min(9).div_ceil(3) as i32 * (h(w3) + STRIP + GAP) + GAP;
+        };
+        grid(&soon, "Coming Soon", 0, &mut y, &mut heads);
+        grid(&popular, "Popular Titles", 2, &mut y, &mut heads);
+        if !trending.is_empty() {
+            heads.push((y, "New & Trending"));
+            y += HEAD;
+            for row in trending.iter().take(8) {
+                lines.push((Rect(LEFT, y, area.2, ROW - 8), row.clone()));
+                y += ROW;
+            }
+            y += GAP;
+        }
+        grid(&specials, "Special Offers", 0, &mut y, &mut heads);
+        let scroll = self.set_scroll_max((y - area.3).max(0) as f32);
         let clip = Rect(area.0 - 4, area.1 - 4, area.2 + 8, area.3 + 4);
         // a game you own opens its page; another, its page in Steam
         let owned: std::collections::HashSet<u32> = self.catalog.iter().map(|g| g.id).collect();
@@ -39,11 +80,12 @@ impl Panel {
             id if owned.contains(&id) => Go(View::Game(id)),
             id => Go(View::StoreItem(id)),
         };
+        let top = top.clone();
         self.with_clip(p, clip, |this| {
-            let mut y = area.1 - scroll;
-            if y + HERO > area.1 {
-                let r = Rect(LEFT, y, area.2, HERO - 18);
-                let cmd = to(top);
+            let y0 = area.1 - scroll;
+            if y0 + HERO > area.1 {
+                let r = Rect(LEFT, y0, area.2, HERO - 18);
+                let cmd = to(&top);
                 let on = (cmd != Steam || this.steam) && this.zone(r, cmd);
                 p.block(r, 0x1b2838);
                 let picture = Rect(r.0, r.1, 368, r.3);
@@ -52,27 +94,30 @@ impl Panel {
                 }
                 let x = picture.right() + 28;
                 let w = r.right() - x - 16;
-                p.title(Rect(x, y + 22, w, 20), 13, BLUE, "FEATURED TODAY");
-                p.title(Rect(x, y + 46, w, 40), 26, LIGHT, &top.title);
-                this.sale_tag(p, x, y + 98, w, 17, top);
+                p.title(Rect(x, y0 + 22, w, 20), 13, BLUE, "FEATURED TODAY");
+                p.title(Rect(x, y0 + 46, w, 40), 26, LIGHT, &top.title);
+                this.sale_tag(p, x, y0 + 98, w, 17, &top);
                 if on {
                     this.ring(p, r);
                 }
             }
-            y += HERO;
-            for (name, list) in &lists {
-                if y + HEAD > clip.1 && y < clip.bottom() {
-                    p.title(Rect(LEFT, y, area.2, 24), 18, LIGHT, name);
+            for (at, name) in &heads {
+                let r = Rect(LEFT, y0 + at, area.2, 24);
+                if r.bottom() > clip.1 && r.1 < clip.bottom() {
+                    p.title(r, 18, LIGHT, name);
                 }
-                y += HEAD;
-                for (i, row) in list.iter().enumerate() {
-                    let i = i as i32;
-                    let r = Rect(LEFT + i % 4 * COL, y + i / 4 * PITCH, COL - 12, 100);
-                    if r.1 < clip.bottom() && r.1 + PITCH > clip.1 {
-                        this.store_card(p, r, row, to(row));
-                    }
+            }
+            for (r, row) in &cards {
+                let r = Rect(r.0, y0 + r.1, r.2, r.3);
+                if r.1 < clip.bottom() && r.bottom() + STRIP > clip.1 {
+                    this.store_card(p, r, row, to(row));
                 }
-                y += list.len().div_ceil(4) as i32 * PITCH;
+            }
+            for (r, row) in &lines {
+                let r = Rect(r.0, y0 + r.1, r.2, r.3);
+                if r.1 < clip.bottom() && r.bottom() > clip.1 {
+                    this.store_line(p, r, row, to(row));
+                }
             }
         });
         p.scrollbar(Rect(RIGHT + 5, area.1, 4, area.3 - 12), self.scroll, self.scroll_max);
