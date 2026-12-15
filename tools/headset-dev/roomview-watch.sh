@@ -2,7 +2,8 @@
 # roomview-watch.sh: one timed, read-only log of every source of room view state, for issue #9 (the room view
 # flapping on and off at each head turn after it was toggled during a stream freeze; specs/009-room-view-flapping).
 #
-#   timeout $((SECONDS + 15)) sh roomview-watch.sh SECONDS OUT     (as root on the headset; OUT on /userdata)
+#   timeout 135 sh roomview-watch.sh 120 OUT     (as root on the headset; OUT on /userdata; the outer timeout is the
+#                                                 collection time plus 15 s)
 #
 # Each line starts with the time of day and a tag:
 #   vrlink   vrlink's own log, only its "Room view ..." lines ("Room view %s, telling host")
