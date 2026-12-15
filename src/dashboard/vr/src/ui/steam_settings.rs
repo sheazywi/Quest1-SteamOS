@@ -219,17 +219,19 @@ fn now(page: u8, name: &str, values: &[Row]) -> Option<Now> {
         (5, "Input Device") => return text("voice_mic_device_name"),
         (5 | 16, "Input volume/gain") => return level("voice_mic_input_gain"),
         (5 | 16, "Output volume/gain") => return level("voice_speaker_output_gain"),
-        (5, "Open Microphone") => return is("voice_push_to_talk_setting", "0"),
-        (5, "Push-to-Talk") => return is("voice_push_to_talk_setting", "1"),
-        (5, "Push-to-Mute") => return is("voice_push_to_talk_setting", "2"),
         (7, _) => {
             let n: u8 = name.strip_prefix("Option ")?.parse().ok()?;
             return text(&format!("controller_chat_radial_menu_option_{}", n.checked_sub(1)?));
         }
-        (8, "UI Scale") => return level("accessibility_desktop_ui_scale"),
+        // Steam's own slider for it goes from 0.5 to 2
+        (8, "UI Scale") => {
+            let scale = get("accessibility_desktop_ui_scale")?.parse::<f32>().ok()?;
+            return Some(Now::At(((scale - 0.5) / 1.5).clamp(0., 1.)));
+        }
         (9, "Show Notification Toasts") => {
             let (all, game) = (get("disable_all_toasts")?, get("disable_toasts_in_game")?);
-            let word = if all == "1" { "Never" } else if game == "1" { "Outside games" } else { "Always" };
+            // Steam's words for its three choices
+            let word = if all == "1" { "Never" } else if game == "1" { "When I'm not in-game" } else { "Anytime" };
             return Some(Now::Text(word.into()));
         }
         (9, "Play a sound when a notification toast is displayed") => "play_sound_on_toast",
@@ -241,9 +243,6 @@ fn now(page: u8, name: &str, values: &[Row]) -> Option<Now> {
         (9, "When a friend comes online") => "bNotifications_ShowOnline",
         (9, "When I receive a direct chat message") => "bNotifications_ShowMessage",
         (9, "When I receive a chat room notification") => "bNotifications_ShowChatRoomNotification",
-        (9, "Always") => return is("nChatFlashMode", "0"),
-        (9, "Only when minimized") => return is("nChatFlashMode", "1"),
-        (9, "Never") => return is("nChatFlashMode", "2"),
         (10, "Group friends together by game") => "bCategorizeInGameFriendsByGame",
         (10, "Hide offline friends in custom categories") => "bHideOfflineFriendsInTagGroups",
         (10, "Hide categorized friends in Online/Offline Friends") => "bHideCategorizedFriends",
@@ -260,8 +259,14 @@ fn now(page: u8, name: &str, values: &[Row]) -> Option<Now> {
         (10, "Default") => return is("nChatFontSize", "2"),
         (10, "Large") => return is("nChatFontSize", "3"),
         (11, "Limit download speed") => {
-            let kbps = get("download_throttle_rate")?;
-            return Some(Now::Text(if kbps == "0" { "No limit".into() } else { format!("{kbps} KB/s") }));
+            // kept in kilobits a second; Steam shows bytes unless rates are asked for in bits
+            let kbit = get("download_throttle_rate")?.parse::<u64>().ok()?;
+            let rate = match get("download_rate_bits_per_s") {
+                _ if kbit == 0 => "No limit".into(),
+                Some("1") => format!("{kbit} Kbit/s"),
+                _ => format!("{} KB/s", kbit / 8),
+            };
+            return Some(Now::Text(rate));
         }
         (11, "Display download rates in bits per second") => "download_rate_bits_per_s",
         (11, "Allow downloads during gameplay") => "download_while_app_running",
@@ -274,22 +279,13 @@ fn now(page: u8, name: &str, values: &[Row]) -> Option<Now> {
         (13, "Scale Overlay text and icons") => "overlay_scale_interface",
         (13, "Web browser home page") => return text("web_browser_home"),
         (13, "Show performance monitor") => {
-            let word = match get("overlay_fps_counter_corner")? {
-                "0" => "Off",
-                "1" => "Top left",
-                "2" => "Top right",
-                "3" => "Bottom right",
-                "4" => "Bottom left",
-                _ => return None,
-            };
+            // 0 is off; which corner the others are is not known
+            let word = if get("overlay_fps_counter_corner")? == "0" { "Off" } else { "On" };
             return Some(Now::Text(word.into()));
         }
         (13, "When a screenshot is taken, display a notification") => "enable_screenshot_notification",
         (13, "When a screenshot is taken, play a sound") => "enable_screenshot_sound",
         (13, "Save an external copy of my screenshots") => "save_uncompressed_screenshots",
-        (17, "Recording Off") => return is("gamerecording_background_mode", "0"),
-        (17, "Record in Background") => return is("gamerecording_background_mode", "1"),
-        (17, "Record Manually") => return is("gamerecording_background_mode", "2"),
         (18, "Big Art Mode") => "library_home_big_art",
         (18, "Show personalized store content on my Home") => "show_store_content_on_home",
         (18, "Only show product updates in What's New") => "library_whats_new_show_only_product_updates",

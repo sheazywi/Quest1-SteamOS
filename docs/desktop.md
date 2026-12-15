@@ -9,11 +9,13 @@ None of these four has a reference render (the web dashboard only spins on them)
   Steam's mini profile, the data of that card. Steam's full profile page is a web page.
 - **Store**: Steam's is a web browser, and over Steam Link the headset shows "Store Not Available" instead. The panel
   keeps its own front under Steam's four-button browser bar: today's offer, Special Offers, New Releases, Top Sellers,
-  still from `store.steampowered.com/api/featuredcategories` (Steam's store services answer in protobuf; not moved).
+  still from `store.steampowered.com/api/featuredcategories` (the brief asks for Steam's client
+  instead; its store services are there in its page and have not been tried yet).
   Buying is Steam's.
 - **A game's page**: art edge to edge, a bar with the play buttons, last played and play time, then the other actions.
 - **Steam's settings pages** show the values Steam holds (`q1-ui settings`, read only). Voice output device, download
-  region, update timing and the store and keyboard rows with no key found stay empty.
+  region, update timing, the voice transmission, chat flashing and recording choices and the rows with no key found stay
+  empty: their numbers' meaning was not confirmed in Steam's page.
 
 Checked with `cargo test --lib` (53 passed, 2 ignored), `ui-services` tests and preview renders; the Steam reads were run
 read-only on the headset.
