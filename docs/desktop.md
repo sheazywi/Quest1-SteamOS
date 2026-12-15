@@ -1369,3 +1369,13 @@ Not done: System's About and Steam version rows, Internet's advanced settings an
 headset's own controls here), Controller (the web copy has only "Add Controller"), and the menu's icons for Cloud,
 In Game, Family and Remote Play. Checked on the previews; not seen on the lenses.
 
+## The rest of Steam's own settings after the web copy (2026-12-15)
+
+Fourteen more of Pier's screenshots: Friends & Chat, Downloads, Cloud, In Game, Family, In-Game Voice, Game Recording,
+Home, Library, Store and Interface now carry the web copy's names and notes word for word ("... (requires restart)"
+in the name, "Game File Transfer over Local Network" as a switch, "Limit download speed" as a switch, Chat Font Size
+as a bar, the shortcut keys' own words, Family's full-width button, the In-Game Voice mic card with its "Select Device"
+button, the recording modes' sentences, Home's info card). Long notes wrap on two lines. Not drawn: the nickname preview
+under "Append nicknames", the red low-disk warning of Game Recording (it depends on the disk), the Remote Play page
+(the headset's own stream options here). Checked on the previews; not seen on the lenses.
+

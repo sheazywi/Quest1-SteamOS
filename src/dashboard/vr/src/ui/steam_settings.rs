@@ -29,8 +29,14 @@ enum Item {
     Info(&'static str, &'static str),
     /// A line of small text under a heading.
     Note(&'static str),
+    /// A button across the page, with no card.
+    Full(&'static str),
+    /// A card with a name and a button across it.
+    Pick(&'static str, &'static str),
+    /// A card with an info mark and a line of text.
+    Hint(&'static str),
 }
-use Item::{Bar, Button, Cols, Field, Head, Info, Menu, Note, Radio, Slider, Switch, Two, Wide};
+use Item::{Bar, Button, Cols, Field, Full, Head, Hint, Info, Menu, Note, Pick, Radio, Slider, Switch, Two, Wide};
 
 /// The notification kinds whose menu says where they arrive; Steam's default is the email.
 const EMAILED: &[&str] = &[
@@ -134,104 +140,104 @@ fn rows(page: u8) -> &'static [Item] {
             Switch("Hide offline friends in custom categories", ""),
             Switch("Hide categorized friends in Online/Offline Friends", ""),
             Switch("Ignore 'Away' status when sorting friends", ""),
-            Switch("Sign in to friends when Steam starts", ""),
-            Switch("Enable Animated Avatars & Avatar Frames", "In your Friends List and Chat"),
+            Switch("Sign in to friends when Steam Client starts", ""),
+            Switch("Enable Animated Avatars & Animated Avatar Frames in your Friends List and Chat", ""),
             Switch("Compact friends list & chat view", ""),
             Switch("Compact favorite friends area", ""),
             Head("Chat"),
             Switch("Dock chats to the friends list", ""),
-            Switch("Open a new window for new chats", "Rather than a tab"),
+            Switch("Open a new window for new chats (rather than a tab)", ""),
             Switch("Don't embed images and other media in-line", ""),
-            Switch("Remember my open chats", "Restores the tabs that were open"),
+            Switch("Remember my open chats", "Restores tabs for chats that were previously open when you launch Steam. This option does not apply if Steam starts when your computer starts."),
             Switch("Disable spellcheck in chat message entry", ""),
             Switch("Disable animated room effects", ""),
             Button("Chat Filtering", "", "Manage"),
-            Head("Chat Font Size"),
-            Radio("Small", ""),
-            Radio("Default", ""),
-            Radio("Large", ""),
+            Bar("Chat Font Size", "", &["Small", "Default", "Large"]),
         ],
         11 => &[
             Menu("Download region", ""),
-            Menu("Limit download speed", ""),
+            Switch("Limit download speed", ""),
             Switch("Display download rates in bits per second", ""),
             Head("Game Updates"),
-            Menu("Game update timing", ""),
-            Switch("Allow downloads during gameplay", "Can severely impact game performance"),
-            Switch("Throttle downloads while streaming", "Keeps Steam Remote Play smooth"),
-            Head("Game File Transfer over Local Network"),
+            Menu("Game update timing", "To set exceptions for individual games (for example: The Witcher 3: Wild Hunt \u{2014} Remastered), go to your Library > Game > Properties (from the gear icon.)"),
+            Switch("Allow downloads during gameplay", "If this is enabled, Steam may initiate or continue downloading updates while you have a game or other Steam application running. You can also override this on a per-game basis in your library. Please note - downloading during gameplay can severely impact game performance on this device."),
+            Switch("Throttle downloads while streaming", "If this is enabled, Steam will limit download speed to maintain a high quality Steam Remote Play experience."),
+            Switch("Game File Transfer over Local Network", "If this is enabled, Steam allows to transfer game files from other PCs on your local network, reducing your Internet traffic while downloading or updating a game"),
             Menu("Allow transfers from this device to", ""),
         ],
-        12 => &[
-            Head("Screenshot Management"),
-            Switch("Open the Screenshot Manager after closing a game", "If screenshots were taken"),
-        ],
+        12 => &[Switch("Screenshot Management", "Open the Screenshot Manager after closing a game if screenshots were taken")],
         13 => &[
             Head("The Steam Overlay"),
             Switch("Enable the Steam Overlay while in-game", ""),
             Switch("Show toolbar as list view", ""),
-            Switch("Restore my previous browser tabs", "When starting a game"),
-            Switch("Use the Big Picture Overlay with a controller", ""),
-            Switch("Scale Overlay text and icons", "To match monitor settings"),
-            Button("Overlay shortcut key(s)", "", "Set"),
+            Switch("Restore my previous browser tabs when starting a game", ""),
+            Switch("Use the Big Picture Overlay when using a controller", ""),
+            Switch("Scale Steam Overlay text and icons to match monitor settings", ""),
+            Button("Overlay shortcut key(s)", "", "Shift+Tab"),
             Field("Web browser home page"),
-            Button("Delete Web Browser Data", "Cached files, cookies and history", "Delete"),
-            Button("Toolbar Preferences", "", "Open"),
+            Button("Delete Web Browser Data", "Delete all Steam browser cached files, cookies, and history?", "Delete"),
+            Button("Toolbar Preferences", "", "Toolbar Preferences"),
             Head("Overlay Performance Monitor"),
+            Note("The In-Game overlay is designed to help you understand your game and PC performance. It can render a variety of game and hardware performance information over a running game. Learn about the performance monitor numbers here."),
             Menu("Show performance monitor", ""),
-            Button("Toggle performance monitor key(s)", "", "Set"),
+            Button("Toggle performance monitor key(s)", "", "F9"),
             Head("Screenshots"),
-            Button("Take a screenshot", "", "Set"),
+            Button("Take a screenshot", "", "F7"),
             Switch("When a screenshot is taken, display a notification", ""),
             Switch("When a screenshot is taken, play a sound", ""),
             Switch("Save an external copy of my screenshots", ""),
             Head("More"),
-            Menu("Server browser pings/minute", "Lower it if game servers give connection problems"),
-            Menu("Steam Networking", "Share my IP address for a faster connection"),
+            Menu("Server browser pings/minute", "Connection problems while browsing game servers? Try lowering this value."),
+            Menu("Steam Networking", "Allow games using Steam Networking to share my IP address for a faster connection"),
         ],
-        14 => &[Button("Steam Families", "Library sharing and parental controls", "Create or Join")],
+        14 => &[
+            Note("Use the Steam Families feature to enable library sharing, parental controls, and purchase requests for your family."),
+            Full("Create or Join a Steam Family"),
+        ],
         16 => &[
             Head("Steam In-Game Voice Settings"),
-            Button("Microphone", "", "Select Device"),
-            Button("Start Microphone Test", "", "Start"),
-            Slider("Input volume/gain", "My microphone"),
-            Slider("Output volume/gain", "My friends"),
+            Pick("Current Mic Name", "Select Device"),
+            Button("", "", "Start Microphone Test"),
+            Slider("Input volume/gain", "(My microphone)"),
+            Slider("Output volume/gain", "(My friends)"),
         ],
         17 => &[
-            Radio("Recording Off", "Steam will not record your gameplay"),
-            Radio("Record in Background", "Steam records when you start playing"),
-            Radio("Record Manually", "Only after you press the bound key"),
+            Note("Select your recording mode:"),
+            Radio("Recording Off", "Steam will not record your gameplay."),
+            Radio("Record in Background", "Steam will automatically record your gameplay when you start playing, so you don't miss those unexpected moments."),
+            Radio("Record Manually", "Steam will record video only after you press the bound key below."),
             Button("Learn More about Game Recording", "", "View FAQ"),
         ],
         18 => &[
-            Switch("Big Art Mode", "Highlights the chosen recent game's background art"),
+            Switch("Big Art Mode", "Turns on an alternate layout for the home screen that highlights background art for the selected title in Recent Games."),
             Switch("Show personalized store content on my Home", ""),
             Head("What's New Settings"),
             Switch("Only show product updates in What's New", ""),
+            Hint("You can select Options on an entry in the What's New carousel to show more or less from that game"),
         ],
         19 => &[
             Head("Activate a product on Steam"),
             Button("Add to Library", "Use a product code or CD Key to add a game", "Add game"),
         ],
         20 => &[
-            Button("Mature Content", "On the Store and Community", "Manage"),
-            Button("Exclude from My Store", "Product types, tags and titles", "Manage"),
-            Button("Discovery Queue Content", "Exclude some products", "Manage"),
-            Button("New On Steam Queue Content", "Exclude some products", "Manage"),
-            Button("Platform Preference", "Hide games you can't play", "Manage"),
-            Button("Steam Deck Feedback", "Steam may ask how games play on the Deck", "Manage"),
-            Button("Live Broadcasts", "Developer broadcasts on store pages", "Manage"),
+            Button("Mature Content", "Manage the mature content you might view on the Store and Community", "Manage"),
+            Button("Exclude from My Store", "Manage the types of products, tags, and specific titles you don't want to appear in your Store", "Manage"),
+            Button("Discovery Queue Content", "Customize your Discovery Queue by excluding some products", "Manage"),
+            Button("New On Steam Queue Content", "Customize your New On Steam Queue by excluding some products", "Manage"),
+            Button("Platform Preference", "Select your operating system(s) to exclude games you can't play from appearing in your Store", "Manage"),
+            Button("Steam Deck Feedback", "Allow Steam to occasionally ask about your experience playing games on the Steam Deck", "Manage"),
+            Button("Live Broadcasts", "Manage the visibility of developer broadcasts on their store pages", "Manage"),
         ],
         21 => &[
-            Switch("Scale text and icons to match monitor settings", "Requires restart"),
+            Switch("Scale text and icons to match monitor settings (requires restart)", ""),
             Switch("Run Steam when my computer starts", ""),
             Switch("Start Steam in Big Picture Mode", ""),
             Switch("Ask which account to use each time Steam starts", ""),
-            Switch("Notify me about additions or changes to my games", ""),
+            Switch("Notify me about additions or changes to my games, new releases, and upcoming releases", ""),
             Head("Advanced"),
-            Switch("Enable smooth scrolling in web views", "Requires restart"),
-            Switch("Enable GPU accelerated rendering in web views", "Requires restart"),
-            Switch("Enable hardware video decoding, if supported", "Requires restart"),
+            Switch("Enable smooth scrolling in web views (requires restart)", ""),
+            Switch("Enable GPU accelerated rendering in web views (requires restart)", ""),
+            Switch("Enable hardware video decoding, if supported (requires restart)", ""),
         ],
         // Storage (2) lists drives, which only Steam knows.
         _ => &[],
@@ -285,11 +291,11 @@ fn now(page: u8, name: &str, values: &[Row]) -> Option<Now> {
         (10, "Group friends together by game") => "bCategorizeInGameFriendsByGame",
         (10, "Hide offline friends in custom categories") => "bHideOfflineFriendsInTagGroups",
         (10, "Hide categorized friends in Online/Offline Friends") => "bHideCategorizedFriends",
-        (10, "Sign in to friends when Steam starts") => "bSignIntoFriends",
-        (10, "Enable Animated Avatars & Avatar Frames") => "bAnimatedAvatars",
+        (10, "Sign in to friends when Steam Client starts") => "bSignIntoFriends",
+        (10, "Enable Animated Avatars & Animated Avatar Frames in your Friends List and Chat") => "bAnimatedAvatars",
         (10, "Compact friends list & chat view") => "bCompactFriendsList",
         (10, "Compact favorite friends area") => "bCompactQuickAccess",
-        (10, "Open a new window for new chats") => "bAlwaysNewChatWindow",
+        (10, "Open a new window for new chats (rather than a tab)") => "bAlwaysNewChatWindow",
         (10, "Don't embed images and other media in-line") => "bDisableEmbedInlining",
         (10, "Remember my open chats") => "bRememberOpenChats",
         (10, "Disable spellcheck in chat message entry") => "bDisableSpellcheck",
@@ -298,24 +304,19 @@ fn now(page: u8, name: &str, values: &[Row]) -> Option<Now> {
         (10, "Default") => return is("nChatFontSize", "2"),
         (10, "Large") => return is("nChatFontSize", "3"),
         (11, "Limit download speed") => {
-            // kept in kilobits a second; Steam shows bytes unless rates are asked for in bits
+            // kept in kilobits a second: 0 is no limit
             let kbit = get("download_throttle_rate")?.parse::<u64>().ok()?;
-            let rate = match get("download_rate_bits_per_s") {
-                _ if kbit == 0 => "No limit".into(),
-                Some("1") => format!("{kbit} Kbit/s"),
-                _ => format!("{} KB/s", kbit / 8),
-            };
-            return Some(Now::Text(rate));
+            return Some(Now::On(kbit > 0));
         }
         (11, "Display download rates in bits per second") => "download_rate_bits_per_s",
         (11, "Allow downloads during gameplay") => "download_while_app_running",
         (11, "Throttle downloads while streaming") => "download_throttle_while_streaming",
-        (12, "Open the Screenshot Manager after closing a game") => "show_screenshot_manager",
+        (12, "Screenshot Management") => "show_screenshot_manager",
         (13, "Enable the Steam Overlay while in-game") => "enable_overlay",
         (13, "Show toolbar as list view") => "overlay_toolbar_list_view",
-        (13, "Restore my previous browser tabs") => "overlay_restore_browser_tabs",
-        (13, "Use the Big Picture Overlay with a controller") => "always_use_gamepadui_overlay",
-        (13, "Scale Overlay text and icons") => "overlay_scale_interface",
+        (13, "Restore my previous browser tabs when starting a game") => "overlay_restore_browser_tabs",
+        (13, "Use the Big Picture Overlay when using a controller") => "always_use_gamepadui_overlay",
+        (13, "Scale Steam Overlay text and icons to match monitor settings") => "overlay_scale_interface",
         (13, "Web browser home page") => return text("web_browser_home"),
         (13, "Show performance monitor") => {
             // 0 is off; which corner the others are is not known
@@ -328,14 +329,14 @@ fn now(page: u8, name: &str, values: &[Row]) -> Option<Now> {
         (18, "Big Art Mode") => "library_home_big_art",
         (18, "Show personalized store content on my Home") => "show_store_content_on_home",
         (18, "Only show product updates in What's New") => "library_whats_new_show_only_product_updates",
-        (21, "Scale text and icons to match monitor settings") => "enable_dpi_scaling",
+        (21, "Scale text and icons to match monitor settings (requires restart)") => "enable_dpi_scaling",
         (21, "Run Steam when my computer starts") => "run_at_startup",
         (21, "Start Steam in Big Picture Mode") => "start_in_big_picture_mode",
         (21, "Ask which account to use each time Steam starts") => "always_show_user_chooser",
-        (21, "Notify me about additions or changes to my games") => "enable_marketing_messages",
-        (21, "Enable smooth scrolling in web views") => "smooth_scroll_webviews",
-        (21, "Enable GPU accelerated rendering in web views") => "enable_gpu_accelerated_webviews",
-        (21, "Enable hardware video decoding, if supported") => "enable_hardware_video_decoding",
+        (21, "Notify me about additions or changes to my games, new releases, and upcoming releases") => "enable_marketing_messages",
+        (21, "Enable smooth scrolling in web views (requires restart)") => "smooth_scroll_webviews",
+        (21, "Enable GPU accelerated rendering in web views (requires restart)") => "enable_gpu_accelerated_webviews",
+        (21, "Enable hardware video decoding, if supported (requires restart)") => "enable_hardware_video_decoding",
         _ => return None,
     };
     flag(key)
@@ -345,7 +346,11 @@ fn now(page: u8, name: &str, values: &[Row]) -> Option<Now> {
 fn tall(row: Item) -> i32 {
     match row {
         Head(_) | Cols(_) => 48,
+        Note(t) if t.len() > 110 => 48,
         Note(_) => 28,
+        Full(_) => 56,
+        Pick(..) => 110,
+        Hint(_) => 50,
         Switch(_, "") | Radio(_, "") | Two(_) | Info(..) => 50,
         Bar(_, "", _) => 94,
         Bar(..) => 124,
@@ -391,7 +396,24 @@ impl Panel {
                 return;
             }
             Note(text) => {
-                p.label(Rect(X, y + 2, WIDE, 20), 12, 0xdcdedf, text);
+                if p.width(12, false, text) > WIDE {
+                    p.wrap(Rect(X, y + 2, WIDE, 40), 12, 0xdcdedf, 16, 2, text);
+                } else {
+                    p.label(Rect(X, y + 2, WIDE, 20), 12, 0xdcdedf, text);
+                }
+                return;
+            }
+            Full(word) => {
+                let r = Rect(X, y + 4, WIDE, 40);
+                p.round(r, dim, 2);
+                p.put(r, 14, ink, false, Align::Center, word);
+                return;
+            }
+            Hint(text) => {
+                let r = Rect(X, y, WIDE, 44);
+                p.round(r, RAISED, 2);
+                p.icon_sized(r.0 + 22, r.1 + 22, 16, Icon::Help, 0xdcdedf, RAISED);
+                p.label(Rect(r.0 + 40, r.1 + 12, r.2 - 50, 20), 12, 0xdcdedf, text);
                 return;
             }
             _ => {}
@@ -400,13 +422,18 @@ impl Panel {
         p.round(Rect(X, y, WIDE, h), RAISED, 2);
         let (name, what) = match row {
             Switch(n, w) | Menu(n, w) | Button(n, w, _) | Slider(n, w) | Radio(n, w) | Bar(n, w, _) | Wide(n, w) => (n, w),
-            Field(n) | Two(n) | Info(n, _) => (n, ""),
-            Head(_) | Cols(_) | Note(_) => return,
+            Field(n) | Two(n) | Info(n, _) | Pick(n, _) => (n, ""),
+            Head(_) | Cols(_) | Note(_) | Full(_) | Hint(_) => return,
         };
         let lead = if matches!(row, Radio(..)) { 30 } else { 0 };
         let emailed = EMAILED.contains(&name);
-        let name_w = if emailed { right - X - 12 - 170 } else { 380 - lead };
-        let bar_card = matches!(row, Bar(..) | Wide(..));
+        let name_w = match row {
+            _ if emailed => right - X - 12 - 170,
+            Switch(..) => right - X - 12 - 60 - lead,
+            Button(_, _, word) => (right - X - 12 - (p.width(13, true, word) + 48).max(160) - 20).max(380 - lead),
+            _ => 380 - lead,
+        };
+        let bar_card = matches!(row, Bar(..) | Wide(..) | Pick(..));
         let name_y = if what.is_empty() && !bar_card { y + (h - 20) / 2 } else { y + 12 };
         if emailed && p.width(13, false, name) > name_w {
             p.wrap(Rect(X + 12, y + 8, name_w, 40), 13, 0xffffff, 18, 2, name);
@@ -414,8 +441,13 @@ impl Panel {
             p.label(Rect(X + 12 + lead, name_y, name_w, 20), 15, 0xffffff, name);
         }
         if !what.is_empty() && !matches!(row, Wide(..)) {
-            let w = if bar_card { WIDE - 24 } else { 380 - lead };
-            p.label(Rect(X + 12 + lead, y + if bar_card { 34 } else { 36 }, w, 16), 11, 0xb8bcbf, what);
+            let long = p.width(11, false, what) > 380 - lead;
+            let w = if bar_card || long { WIDE - 24 - 80 - lead } else { 380 - lead };
+            if long {
+                p.wrap(Rect(X + 12 + lead, y + 34, w, 30), 11, 0xb8bcbf, 14, 2, what);
+            } else {
+                p.label(Rect(X + 12 + lead, y + if bar_card { 34 } else { 36 }, w, 16), 11, 0xb8bcbf, what);
+            }
         }
         let mid = y + h / 2;
         let value = now(page, name, &self.rows);
@@ -489,6 +521,11 @@ impl Panel {
                     }
                 }
             }
+            Pick(_, word) => {
+                let r = Rect(X, y + h - 50, WIDE, 40);
+                p.round(r, dim, 2);
+                p.put(r, 14, ink, false, Align::Center, word);
+            }
             Info(_, text) => {
                 p.put(Rect(right - 300, mid - 10, 300, 20), 14, mix(RAISED, 0xffffff, 0.5), false, Align::Right, text);
             }
@@ -529,7 +566,7 @@ impl Panel {
                 p.round(r, dim, 2);
                 p.put(r, 13, ink, true, Align::Center, word);
             }
-            Head(_) | Cols(_) | Note(_) => {}
+            Head(_) | Cols(_) | Note(_) | Full(_) | Hint(_) => {}
         }
     }
 }
