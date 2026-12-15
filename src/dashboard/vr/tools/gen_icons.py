@@ -24,6 +24,11 @@ ICONS = [  # Rust name, pack, file
     ("LEAVE", MATERIAL, "logout"), ("PAD", MATERIAL, "sports_esports"), ("CART", MATERIAL, "shopping_cart"),
     ("KEYBOARD", MATERIAL, "keyboard"), ("SHARE", MATERIAL, "open_in_new"), ("CAST", MATERIAL, "present_to_all"),
     ("DOTS", MATERIAL, "more_vert"), ("PERSON", MATERIAL, "accessibility_new"),
+    # the settings menu, after the web copy's list (2026-12-15)
+    ("CLOUD", MATERIAL, "cloud"), ("MIC", MATERIAL, "mic"), ("RSS", MATERIAL, "rss_feed"),
+    ("DRIVE", MATERIAL, "storage"), ("ACCESS", MATERIAL, "accessibility"), ("ALERT", MATERIAL, "error"),
+    ("OVERLAY", MATERIAL, "picture_in_picture_alt"), ("FAMILY", MATERIAL, "groups"), ("REMOTE", MATERIAL, "cast"),
+    ("REC", MATERIAL, "fiber_dvr"),
 ]
 
 def arc(x0, y0, rx, ry, phi, fa, fs, x, y):

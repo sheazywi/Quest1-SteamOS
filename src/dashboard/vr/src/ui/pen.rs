@@ -670,6 +670,8 @@ impl Pen {
                 self.circle(x, y, 2, n);
                 self.circle(x, y + 7, 2, n);
             }
+            // the settings menu's icons come from the pack (material()); nothing by hand
+            Icon::Cloud | Icon::Mic | Icon::Rss | Icon::Drive | Icon::Access | Icon::Alert | Icon::Overlay | Icon::Family | Icon::Remote | Icon::Rec => {}
             // SteamVR's "bring the dashboard here": a person standing on a ring on the floor.
             Icon::Person => {
                 self.circle(x, y - 7, 3, n);
@@ -718,6 +720,7 @@ pub enum Icon {
     Close, Back, Prev, Next, Plus, Minus, Refresh, Sort, Play, Headset, Bluetooth, Chart, News,
     Down, Sun, Pointer, Help, Globe,
     Card, Hidden, Pencil, Leave, Pad, Cart, Keyboard, Share, Cast, Dots, Person, Wand,
+    Cloud, Mic, Rss, Drive, Access, Alert, Overlay, Family, Remote, Rec,
 }
 
 #[derive(Clone, Copy)]
@@ -775,6 +778,16 @@ fn material(icon: Icon) -> Option<&'static [Op]> {
         Icon::Share => M_SHARE,
         Icon::Cast => M_CAST,
         Icon::Dots => M_DOTS,
+        Icon::Cloud => M_CLOUD,
+        Icon::Mic => M_MIC,
+        Icon::Rss => M_RSS,
+        Icon::Drive => M_DRIVE,
+        Icon::Access => M_ACCESS,
+        Icon::Alert => M_ALERT,
+        Icon::Overlay => M_OVERLAY,
+        Icon::Family => M_FAMILY,
+        Icon::Remote => M_REMOTE,
+        Icon::Rec => M_REC,
         // SteamVR draws these three as outlines or its own marks, not as Material's filled glyphs.
         Icon::Steam | Icon::Wand | Icon::Person | Icon::Screen => return None,
     })

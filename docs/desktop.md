@@ -1379,3 +1379,11 @@ button, the recording modes' sentences, Home's info card). Long notes wrap on tw
 under "Append nicknames", the red low-disk warning of Game Recording (it depends on the disk), the Remote Play page
 (the headset's own stream options here). Checked on the previews; not seen on the lenses.
 
+## The settings menu's icons after the web copy (2026-12-15)
+
+The menu beside Steam's settings now uses the web copy's marks, from the same open pack as the rest (Material Icons,
+`tools/gen_icons.py`): RSS for Internet, a drive for Storage, a microphone for Voice and In-Game Voice, a gamepad for
+Controller, a keyboard, accessibility, an alert circle for Notifications, a cloud, picture-in-picture for In Game,
+people for Family, cast for Remote Play and a REC mark for Game Recording. A name too long for its row is set at 13 px
+instead of being cut. The taskbar's menu and bell take the web copy's bar grey (#8b929a, 20 px).
+

@@ -438,7 +438,8 @@ impl Panel {
         if emailed && p.width(13, false, name) > name_w {
             p.wrap(Rect(X + 12, y + 8, name_w, 40), 13, 0xffffff, 18, 2, name);
         } else {
-            p.label(Rect(X + 12 + lead, name_y, name_w, 20), 15, 0xffffff, name);
+            let size = if p.width(15, false, name) > name_w { 13 } else { 15 };
+            p.label(Rect(X + 12 + lead, name_y, name_w, 20), size, 0xffffff, name);
         }
         if !what.is_empty() && !matches!(row, Wide(..)) {
             let long = p.width(11, false, what) > 380 - lead;
