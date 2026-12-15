@@ -71,6 +71,30 @@ pub fn page(kind: &str) -> Result<()> {
           Number(mini.player_level) || 0,
           String(badge.name || '').slice(0, 80), String(badge.xp || '').slice(0, 40), Number(badge.level) || 0];"#
         }
+        // Steam's settings as its own pages show them; the panel only reads them.
+        "settings" => {
+            r#"const c = settingsStore.m_ClientSettings ?? {}, f = settingsStore.m_FriendSettings ?? {};
+        const mine = ['voice_mic_device_name','voice_mic_input_gain','voice_speaker_output_gain','voice_push_to_talk_setting',
+          ...[0,1,2,3,4,5,6,7].map(i => 'controller_chat_radial_menu_option_' + i), 'accessibility_desktop_ui_scale',
+          'disable_all_toasts','disable_toasts_in_game','play_sound_on_toast','achievement_notification_toast',
+          'controllerconnect_notification_toast','controller_low_battery_notification_toast','logged_in_as_user_notification_toast',
+          'download_rate_bits_per_s','download_throttle_rate','download_while_app_running','download_throttle_while_streaming',
+          'show_screenshot_manager','enable_overlay','overlay_toolbar_list_view','overlay_restore_browser_tabs',
+          'always_use_gamepadui_overlay','overlay_scale_interface','web_browser_home','overlay_fps_counter_corner',
+          'enable_screenshot_notification','enable_screenshot_sound','save_uncompressed_screenshots','default_ping_rate',
+          'steam_networking_share_ip','gamerecording_background_mode','library_home_big_art','show_store_content_on_home',
+          'library_whats_new_show_only_product_updates','enable_dpi_scaling','run_at_startup','start_in_big_picture_mode',
+          'always_show_user_chooser','enable_marketing_messages','smooth_scroll_webviews','enable_gpu_accelerated_webviews',
+          'enable_hardware_video_decoding'];
+        const friends = ['bNotifications_ShowIngame','bNotifications_ShowOnline','bNotifications_ShowMessage',
+          'bNotifications_ShowChatRoomNotification','nChatFlashMode','nChatFontSize','bCategorizeInGameFriendsByGame',
+          'bHideOfflineFriendsInTagGroups','bHideCategorizedFriends','bSignIntoFriends','bAnimatedAvatars','bCompactFriendsList',
+          'bCompactQuickAccess','bAlwaysNewChatWindow','bDisableEmbedInlining','bRememberOpenChats','bDisableSpellcheck',
+          'bDisableRoomEffects'];
+        return [...mine.map(k => [k, c[k]]), ...friends.map(k => [k, f[k]])]
+          .filter(v => ['boolean','number','string'].includes(typeof v[1]))
+          .map(([k, v]) => [k, String(typeof v === 'boolean' ? +v : v).slice(0, 120)]);"#
+        }
         "downloads" => {
             r#"const now = downloadsStore.LocalDownloadOverview ?? {};
         const row = (d, state) => {

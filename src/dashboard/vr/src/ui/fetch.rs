@@ -256,6 +256,7 @@ impl View {
                 | Self::Friends
                 | Self::Profile
                 | Self::Notifications
+                | Self::SteamSettings(_)
                 | Self::Wifi
                 | Self::Blue
         )
@@ -374,6 +375,11 @@ impl View {
                 let mut rows = rows;
                 rows[0].key = if valid_avatar_hash(&hash) { cached(&dir, &name) } else { String::new() };
                 Some(rows)
+            }
+            Self::SteamSettings(_) => {
+                let data = output("/usr/local/bin/q1-ui", &["settings"])?;
+                let list: Vec<(String, String)> = serde_json::from_slice(&data).ok()?;
+                Some(list.into_iter().map(|(key, detail)| Row { key, detail, ..Default::default() }).collect())
             }
             Self::Wifi => {
                 let known = known_wifi();

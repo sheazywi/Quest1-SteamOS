@@ -119,7 +119,10 @@ fn pages(ui: &Panel) -> Vec<(&'static str, View, Setup)> {
         ("set-stream", View::Options(options::Tab::Stream), none),
         ("set-system", View::Options(options::Tab::System), none),
         ("set-menu", View::Controls, |ui| ui.sheet = Some(2)),
-        ("set-steam", View::SteamSettings(9), none),
+        ("set-steam", View::SteamSettings(9), |ui| {
+            let row = |k: &str| Row { key: k.into(), detail: "1".into(), ..Default::default() };
+            ui.rows = vec![row("play_sound_on_toast"), row("achievement_notification_toast")];
+        }),
         ("set-steam-voice", View::SteamSettings(5), none),
         ("store", View::Store, |ui| {
             ui.rows = ui.home_recommended.clone();
