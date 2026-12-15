@@ -215,37 +215,57 @@ impl Panel {
         let Some(g) = self.catalog.iter().find(|g| g.id == id).cloned() else {
             return self.empty(p, Rect(LEFT, 64, RIGHT - LEFT, 400), Icon::Library, "This game is not in the library");
         };
-        let r = Rect(LEFT, 62, RIGHT - LEFT, 264);
+        // Steam's order: the art edge to edge, the bar that plays it with what you have done in it, then the rest.
+        let r = Rect(MAIN_X, TOPBAR_H, MAIN_W, 252);
         let art = self.covers.game(id, r.2, r.3);
         self.glow(p, &art);
         self.game_art(p, r, id, &g.title);
-        p.title(Rect(LEFT, 340, RIGHT - LEFT, 36), 26, LIGHT, &g.title);
-        p.circle(LEFT + 5, 391, 4, if g.installed || g.pc { GREEN } else { DIM });
-        let mut line = format!("{}  ·  {}", place(&g), played(g.minutes));
-        if g.recent > 0 {
-            line += &format!("  ·  {:.1} h in the last two weeks", g.recent as f64 / 60.);
+        p.shade(Rect(MAIN_X, r.bottom() - 48, MAIN_W, 48), 0, 0.6, 0);
+        p.title(Rect(LEFT, r.bottom() - 40, RIGHT - LEFT, 32), 24, 0xffffff, &g.title);
+        p.block(Rect(MAIN_X, r.bottom(), MAIN_W, 80), 0x23262e);
+
+        let mut x = LEFT;
+        for (look, icon, text, action) in ways(&g) {
+            self.button(p, Rect(x, 308, 178, 48), look, Some(icon), text, Run(action));
+            x += 188;
         }
+        if x == LEFT {
+            self.button(p, Rect(x, 308, 178, 48), Look::Primary, Some(Icon::Downloads), "Install here", Install(id));
+            x += 188;
+        }
+        let last = if g.last == 0 { "Never".into() } else { home::ago(g.last, home::now()) };
+        let recent = format!("{:.1} h", g.recent as f64 / 60.);
+        x += 12;
+        for (name, value) in [("LAST PLAYED", last), ("PLAY TIME", home::played(g.minutes)), ("LAST TWO WEEKS", recent)] {
+            let w = (p.width(14, false, &value).max(p.width(11, true, name)) + 4).min(RIGHT - x);
+            if w < 60 {
+                break;
+            }
+            p.title(Rect(x, 312, w, 16), 11, SUB, name);
+            p.label(Rect(x, 333, w, 20), 14, LIGHT, &value);
+            x += w + 24;
+        }
+
+        let mut x = LEFT;
+        let mut add = |this: &mut Self, icon, text: &str, cmd| {
+            this.button(p, Rect(x, 390, 180, 40), Look::Plain, Some(icon), text, cmd);
+            x += 190;
+        };
+        if g.installed {
+            add(self, Icon::Close, "Uninstall", Uninstall(id));
+        } else if !ways(&g).is_empty() {
+            add(self, Icon::Downloads, "Install here", Install(id));
+        }
+        if let Some(gid) = self.posts.iter().find(|post| post.id == id).map(|post| post.gid) {
+            add(self, Icon::News, "Latest news", Go(View::Article(gid)));
+        }
+        p.title(Rect(LEFT, 448, RIGHT - LEFT, 22), 16, LIGHT, "Game Info");
+        p.circle(LEFT + 5, 485, 4, if g.installed || g.pc { GREEN } else { DIM });
+        let mut line = place(&g).to_string();
         if g.vr {
             line += "  ·  VR";
         }
-        p.label(Rect(LEFT + 18, 380, RIGHT - LEFT, 22), 15, SUB, &line);
-
-        let mut x = LEFT;
-        let mut add = |this: &mut Self, look, icon, text: &str, cmd| {
-            this.button(p, Rect(x, 420, 216, 56), look, Some(icon), text, cmd);
-            x += 228;
-        };
-        for (look, icon, text, action) in ways(&g) {
-            add(self, look, icon, text, Run(action));
-        }
-        if g.installed {
-            add(self, Look::Plain, Icon::Close, "Uninstall", Uninstall(id));
-        } else {
-            add(self, Look::Plain, Icon::Downloads, "Install here", Install(id));
-        }
-        if let Some(gid) = self.posts.iter().find(|post| post.id == id).map(|post| post.gid) {
-            add(self, Look::Plain, Icon::News, "Latest news", Go(View::Article(gid)));
-        }
+        p.label(Rect(LEFT + 18, 475, RIGHT - LEFT, 20), 13, SUB, &line);
         let note = match (g.pc, g.installed) {
             (true, _) if g.vr && !g.vr_only => {
                 "VR: you are in the game, through SteamVR on your PC. Theater: a big screen, your controllers are a gamepad."
@@ -255,7 +275,7 @@ impl Panel {
             (_, true) => "This game runs on the headset itself.",
             _ => "Install it on your PC to play it here through Steam Link, or on the headset itself if it can run there.",
         };
-        p.label(Rect(LEFT, 488, RIGHT - LEFT, 22), 14, DIM, note);
+        p.label(Rect(LEFT, 500, RIGHT - LEFT, 20), 13, DIM, note);
         if matches!(art, Art::Missing) {
             self.tint = 0;
         }

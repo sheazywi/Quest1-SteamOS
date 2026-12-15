@@ -585,7 +585,7 @@ mod tests {
     fn play_buttons() {
         let mut ui = Panel::default();
         ui.catalog.push(Game { id: 42, pc: true, title: "Example".into(), ..Default::default() });
-        for (view, x, y) in [(View::Home, 917., 330.), (View::Game(42), 190., 448.)] {
+        for (view, x, y) in [(View::Home, 917., 330.), (View::Game(42), 190., 332.)] {
             ui.view = view;
             paint(&mut ui);
             let cmd = at(&ui, x, y).unwrap();
