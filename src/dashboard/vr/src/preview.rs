@@ -159,6 +159,10 @@ fn pages(ui: &Panel) -> Vec<(&'static str, View, Setup)> {
             ui.rows = vec![row("play_sound_on_toast"), row("achievement_notification_toast")];
         }),
         ("set-steam-voice", View::SteamSettings(5), none),
+        ("set-steam-voice-end", View::SteamSettings(5), |ui| ui.scroll_target = 9999.),
+        ("set-steam-keyboard", View::SteamSettings(7), none),
+        ("set-steam-access", View::SteamSettings(8), none),
+        ("set-steam-notify-end", View::SteamSettings(9), |ui| ui.scroll_target = 9999.),
         ("store", View::Store, |ui| {
             ui.rows = (0..20)
                 .map(|i| Row {

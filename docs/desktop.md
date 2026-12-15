@@ -1350,3 +1350,22 @@ buttons. `q1-ui downloads` now also reports each game's bytes done and total, th
 a download finished; `q1-ui download clear` takes every finished game off the list. Checked on the preview and the
 unit tests; not seen on the lenses.
 
+## Steam's own settings pages after the web copy (2026-12-15)
+
+Pier's twelve screenshots of the web copy's Settings, compared with the pages `steam_settings.rs` draws:
+
+- No card saying "These are Steam's settings, as they are now" at the top of a page: the web copy has none.
+- Voice: "Voice Input Device" / "Voice Output Device" (default "Default"), the microphone test with its level bar, the
+  gains with "(My microphone)" / "(My friends)" under them, the transmission type and the threshold as bars of choices
+  (the chosen one blue; Steam's default shown while its key is unknown), "Mute toggle hotkey assigned as" with "None",
+  and the Advanced Settings (echo, noise, automatic gain, "Copy Voice Logs To Clipboard").
+- Keyboard: the theme card with its note, "Visit the Points Shop", Haptics and both locations, Active Keyboards with
+  "English QWERTY / Current Layout", and the eight quick chat options with Steam's default words.
+- Accessibility: the UI Scale slider across its card with "SMALLER TEXT" and "LARGER TEXT" under its ends.
+- Notifications: SHOW TOAST / PLAY SOUND columns of two switches per row, the flash-window bar, and every group of the
+  web copy (Store News, Personal Activity, Wishlist Activity, Developer / Game News) with "Email" menus.
+
+Not done: System's About and Steam version rows, Internet's advanced settings and the Audio page (those pages are the
+headset's own controls here), Controller (the web copy has only "Add Controller"), and the menu's icons for Cloud,
+In Game, Family and Remote Play. Checked on the previews; not seen on the lenses.
+

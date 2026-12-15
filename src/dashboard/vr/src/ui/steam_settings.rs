@@ -2,7 +2,6 @@
 //! (read from its web dashboard, 2026-12-14). A control whose value Steam's client gives (q1-ui settings) shows it;
 //! the others are empty. All are drawn dim, as Steam draws what cannot be worked.
 use super::*;
-use kit::Look;
 use settings::{TOP, WIDE, X};
 
 #[derive(Clone, Copy)]
@@ -18,37 +17,73 @@ enum Item {
     Radio(&'static str, &'static str),
     /// A line of text the user types.
     Field(&'static str),
+    /// A card with its name, a note under it and a bar of choices, of which one is chosen.
+    Bar(&'static str, &'static str, &'static [&'static str]),
+    /// A heading with the names of its two columns of switches at the right.
+    Cols(&'static str),
+    /// A row with two switches: show a toast, play a sound.
+    Two(&'static str),
+    /// A card with a slider across it and the words at its two ends.
+    Wide(&'static str, &'static str),
+    /// A name with its value as plain text at the right, no control.
+    Info(&'static str, &'static str),
+    /// A line of small text under a heading.
+    Note(&'static str),
 }
-use Item::{Button, Field, Head, Menu, Radio, Slider, Switch};
+use Item::{Bar, Button, Cols, Field, Head, Info, Menu, Note, Radio, Slider, Switch, Two, Wide};
+
+/// The notification kinds whose menu says where they arrive; Steam's default is the email.
+const EMAILED: &[&str] = &[
+    "A seasonal promotion is beginning",
+    "A developer on Steam sends a review copy of a game or application to a Steam Curator group that I'm a part of",
+    "I receive Steam Community Awards",
+    "My annual Steam Replay is now available",
+    "A discount is applied to an item on my wishlist",
+    "An item on my wishlist has released (including full release or Early Access), or has transitioned from Early Access to full release",
+    "A demo for an item on my wishlist has released",
+    "A publisher or developer I followed has released (including full release or Early Access), or has transitioned from Early Access to full release",
+    "A publisher or developer I followed has released a demo",
+    "Game-specific event notifications",
+    "A season pass I own ships new content",
+    "A game I follow has shipped new content from their roadmap",
+];
+/// Steam's quick chat options as they come.
+const QUICK: [&str; 8] = ["Yo!!", "Yes", "No", "Want to play?", "Need a few min", "Ready up", "Invite me", "Can't pause right now"];
 
 /// By the page's place in Steam's list (settings.rs).
 fn rows(page: u8) -> &'static [Item] {
     match page {
+        // 2026-12-15, after Pier's screenshots of the web copy's Settings (rows in its order and words)
         5 => &[
-            Menu("Input Device", ""),
-            Button("Start Microphone Test", "", "Start"),
+            Menu("Voice Input Device", ""),
+            Button("", "", "Start Microphone Test"),
             Menu("Voice Output Device", ""),
-            Slider("Input volume/gain", "My microphone"),
-            Slider("Output volume/gain", "My friends"),
-            Head("Voice Transmission Type"),
-            Radio("Open Microphone", ""),
-            Radio("Push-to-Talk", ""),
-            Radio("Push-to-Mute", ""),
-            Button("Mute toggle hotkey", "", "Set"),
+            Slider("Input volume/gain", "(My microphone)"),
+            Slider("Output volume/gain", "(My friends)"),
+            Bar("Voice Transmission Type", "", &["Open Microphone", "Push-to-Talk", "Push-to-Mute"]),
+            Button("Mute toggle hotkey assigned as", "", "None"),
             Switch("Play a short sound on microphone toggle", ""),
-            Head("Voice Transmission Threshold"),
-            Radio("Off", ""),
-            Radio("Medium (Recommended)", ""),
-            Radio("High", ""),
-            Button("Advanced Options", "", "Show"),
+            Bar(
+                "Voice Transmission Threshold",
+                "When your microphone is on, we won't transmit noise below this threshold:",
+                &["Off", "Medium (Recommended)", "High"],
+            ),
+            Head("Advanced Settings"),
+            Note("(These are microphone settings handled by your platform or browser.)"),
+            Switch("Echo cancellation", ""),
+            Switch("Noise cancellation", ""),
+            Switch("Automatic volume/gain control", ""),
+            Button("Copy Voice Logs To Clipboard", "", "Copy"),
         ],
         7 => &[
-            Menu("Current Keyboard Theme", ""),
-            Button("Find More Keyboard Themes", "Use your Steam Points", "Visit"),
+            Menu("Current Keyboard Theme", "Go to your Account Profile to claim your free keyboard themes!"),
+            Button("Find More Keyboard Themes", "Use your Steam Points to acquire more Keyboard Themes to customize your Steam experience.", "Visit the Points Shop"),
             Menu("Haptics", ""),
             Menu("Initial Location (Desktop)", ""),
             Menu("Initial Location (Overlay)", ""),
-            Button("Active Keyboards", "Select Available Keyboards", "Edit"),
+            Head("Active Keyboards"),
+            Button("Select Available Keyboards", "", "Edit"),
+            Info("English QWERTY", "Current Layout"),
             Head("Quick Chat Options"),
             Field("Option 1"),
             Field("Option 2"),
@@ -59,35 +94,39 @@ fn rows(page: u8) -> &'static [Item] {
             Field("Option 7"),
             Field("Option 8"),
         ],
-        8 => &[Slider("UI Scale", "Smaller text / Larger text")],
+        8 => &[Wide("UI Scale", "SMALLER TEXT|LARGER TEXT")],
         9 => &[
-            Menu("Show Notification Toasts", "You can customize individual types below"),
+            Menu("Show Notification Toasts...", "Notifications will be displayed as they arrive. You can customize individual types below."),
             Switch("Play a sound when a notification toast is displayed", ""),
-            Head("Client Notifications"),
-            Switch("When I unlock an achievement", ""),
-            Switch("When I connect or disconnect a controller", ""),
-            Switch("When a controller's battery is low", ""),
-            Switch("On wake when multiple users are signed in", ""),
-            Head("Friend Notifications"),
-            Switch("When a friend joins a game", ""),
-            Switch("When a friend comes online", ""),
-            Switch("When I receive a direct chat message", ""),
-            Switch("When I receive a chat room notification", ""),
-            Head("Flash window when I receive a chat message"),
-            Radio("Always", ""),
-            Radio("Only when minimized", ""),
-            Radio("Never", ""),
+            Cols("Client Notifications"),
+            Two("When I unlock an achievement"),
+            Two("When I connect or disconnect a controller"),
+            Two("When a controller's battery is low"),
+            Two("On wake when multiple users are signed in"),
+            Cols("Friend Notifications"),
+            Two("When a friend joins a game"),
+            Two("When a friend comes online"),
+            Two("When I receive a direct chat message"),
+            Two("When I receive a chat room notification"),
+            Bar("Flash window when I receive a chat message:", "", &["Always", "Only when minimized", "Never"]),
             Head("Store News"),
             Menu("A seasonal promotion is beginning", ""),
             Head("Personal Activity"),
+            Menu("A developer on Steam sends a review copy of a game or application to a Steam Curator group that I'm a part of", ""),
             Menu("I receive Steam Community Awards", ""),
             Menu("My annual Steam Replay is now available", ""),
             Head("Wishlist Activity"),
-            Menu("A discount is applied to a wishlist item", ""),
-            Menu("A wishlist item has released", ""),
-            Menu("A demo for a wishlist item has released", ""),
+            Menu("A discount is applied to an item on my wishlist", ""),
+            Menu("An item on my wishlist has released (including full release or Early Access), or has transitioned from Early Access to full release", ""),
+            Menu("A demo for an item on my wishlist has released", ""),
+            Head("Developer / Game News"),
+            Menu("A publisher or developer I followed has released (including full release or Early Access), or has transitioned from Early Access to full release", ""),
+            Menu("A publisher or developer I followed has released a demo", ""),
+            Menu("Game-specific event notifications", ""),
+            Menu("A season pass I own ships new content", ""),
+            Menu("A game I follow has shipped new content from their roadmap", ""),
             Head("Email Opt-out"),
-            Switch("Opt out from all email marketing", "You will still receive purchase receipts and codes"),
+            Switch("Opt out from all email marketing communications", "You will still receive purchase receipts, Steam Guard access codes, and other account-related notifications."),
         ],
         10 => &[
             Switch("Append nicknames to friends' names", ""),
@@ -228,7 +267,7 @@ fn now(page: u8, name: &str, values: &[Row]) -> Option<Now> {
             let scale = get("accessibility_desktop_ui_scale")?.parse::<f32>().ok()?;
             return Some(Now::At(((scale - 0.5) / 1.5).clamp(0., 1.)));
         }
-        (9, "Show Notification Toasts") => {
+        (9, "Show Notification Toasts...") => {
             let (all, game) = (get("disable_all_toasts")?, get("disable_toasts_in_game")?);
             // Steam's words for its three choices
             let word = if all == "1" { "Never" } else if game == "1" { "When I'm not in-game" } else { "Anytime" };
@@ -305,8 +344,13 @@ fn now(page: u8, name: &str, values: &[Row]) -> Option<Now> {
 /// A heading takes 48 px; a card 64, or 44 when it is one line with a small control, and 6 under it.
 fn tall(row: Item) -> i32 {
     match row {
-        Head(_) => 48,
-        Switch(_, "") | Radio(_, "") => 50,
+        Head(_) | Cols(_) => 48,
+        Note(_) => 28,
+        Switch(_, "") | Radio(_, "") | Two(_) | Info(..) => 50,
+        Bar(_, "", _) => 94,
+        Bar(..) => 124,
+        Wide(..) => 98,
+        Button("", ..) => 70,
         _ => 70,
     }
 }
@@ -315,17 +359,12 @@ impl Panel {
     /// The page of Steam's at this place in its list.
     pub(super) fn steams_own(&mut self, p: &Pen, page: u8) {
         let rows = rows(page);
-        let lead = 70; // the card that says where these are changed
+        let lead = 0; // the web copy's pages have no card saying where they are changed
         let height = lead + rows.iter().map(|&r| tall(r)).sum::<i32>() + 8;
         let area = Rect(X, TOP + 38, WIDE, SURFACE - TOP - 38);
         let scroll = self.set_scroll_max((height - area.3).max(0) as f32);
         self.with_clip(p, Rect(X - 4, area.1, WIDE + 8, area.3), |this| {
             let mut y = area.1 - scroll;
-            this.setting(p, y, "These are Steam's settings, as they are now", "Change them in Steam's own dashboard");
-            if this.steam {
-                let r = Rect(RIGHT - 154, y + 12, 142, 40);
-                this.button(p, r, Look::Plain, Some(Icon::Steam), "Open", Steam);
-            }
             y += lead;
             for &row in rows {
                 if y + tall(row) > area.1 && y < area.bottom() {
@@ -338,68 +377,159 @@ impl Panel {
     }
     /// One row and its control, showing its value when Steam gives it; nothing can be pressed.
     fn unread(&self, p: &Pen, page: u8, row: Item, y: i32) {
-        if let Head(name) = row {
-            return p.medium(Rect(X, y + 12, WIDE, 36), 15, 0xdcdedf, name);
+        // Steam dims a control it cannot work to 40 %.
+        let (dim, ink) = (mix(RAISED, CONTROL, 0.4), mix(RAISED, 0xffffff, 0.4));
+        let lit = mix(RAISED, BLUE, 0.6);
+        let right = RIGHT - 12;
+        match row {
+            Head(name) => return p.medium(Rect(X, y + 12, WIDE, 36), 15, 0xdcdedf, name),
+            Cols(name) => {
+                p.medium(Rect(X, y + 12, WIDE, 36), 15, 0xdcdedf, name);
+                for (cx, word) in [(right - 146, "SHOW TOAST"), (right - 24, "PLAY SOUND")] {
+                    p.spaced(Rect(cx - 60, y + 22, 120, 16), 9, 0xdcdedf, 0.4, Align::Center, word);
+                }
+                return;
+            }
+            Note(text) => {
+                p.label(Rect(X, y + 2, WIDE, 20), 12, 0xdcdedf, text);
+                return;
+            }
+            _ => {}
         }
         let h = tall(row) - 6;
         p.round(Rect(X, y, WIDE, h), RAISED, 2);
         let (name, what) = match row {
-            Switch(n, w) | Menu(n, w) | Button(n, w, _) | Slider(n, w) | Radio(n, w) => (n, w),
-            Field(n) => (n, ""),
-            Head(_) => return,
+            Switch(n, w) | Menu(n, w) | Button(n, w, _) | Slider(n, w) | Radio(n, w) | Bar(n, w, _) | Wide(n, w) => (n, w),
+            Field(n) | Two(n) | Info(n, _) => (n, ""),
+            Head(_) | Cols(_) | Note(_) => return,
         };
         let lead = if matches!(row, Radio(..)) { 30 } else { 0 };
-        let name_y = if what.is_empty() { y + (h - 20) / 2 } else { y + 12 };
-        p.label(Rect(X + 12 + lead, name_y, 380 - lead, 20), 15, 0xffffff, name);
-        if !what.is_empty() {
-            p.label(Rect(X + 12 + lead, y + 36, 380 - lead, 16), 11, 0xb8bcbf, what);
+        let emailed = EMAILED.contains(&name);
+        let name_w = if emailed { right - X - 12 - 170 } else { 380 - lead };
+        let bar_card = matches!(row, Bar(..) | Wide(..));
+        let name_y = if what.is_empty() && !bar_card { y + (h - 20) / 2 } else { y + 12 };
+        if emailed && p.width(13, false, name) > name_w {
+            p.wrap(Rect(X + 12, y + 8, name_w, 40), 13, 0xffffff, 18, 2, name);
+        } else {
+            p.label(Rect(X + 12 + lead, name_y, name_w, 20), 15, 0xffffff, name);
         }
-        // Steam dims a control it cannot work to 40 %.
-        let (dim, ink) = (mix(RAISED, CONTROL, 0.4), mix(RAISED, 0xffffff, 0.4));
-        let right = RIGHT - 12;
+        if !what.is_empty() && !matches!(row, Wide(..)) {
+            let w = if bar_card { WIDE - 24 } else { 380 - lead };
+            p.label(Rect(X + 12 + lead, y + if bar_card { 34 } else { 36 }, w, 16), 11, 0xb8bcbf, what);
+        }
         let mid = y + h / 2;
         let value = now(page, name, &self.rows);
         let on = value == Some(Now::On(true));
         match row {
             Switch(..) => {
-                p.round(Rect(right - 38, mid - 10, 38, 20), if on { mix(RAISED, BLUE, 0.6) } else { dim }, 10);
+                p.round(Rect(right - 38, mid - 10, 38, 20), if on { lit } else { dim }, 10);
                 if value.is_some() {
                     p.circle(right - if on { 10 } else { 28 }, mid, 8, ink);
+                }
+            }
+            Two(_) => {
+                for (cx, key) in [(right - 146, 0), (right - 24, 1)] {
+                    let live = key == 0 && on;
+                    p.round(Rect(cx - 19, mid - 10, 38, 20), if live { lit } else { dim }, 10);
+                    if value.is_some() {
+                        p.circle(cx + if live { 9 } else { -9 }, mid, 8, ink);
+                    }
                 }
             }
             Radio(..) => {
                 p.circle(X + 22, mid, 9, ink);
                 p.circle(X + 22, mid, 7, RAISED);
                 if on {
-                    p.circle(X + 22, mid, 4, mix(RAISED, BLUE, 0.6));
+                    p.circle(X + 22, mid, 4, lit);
                 }
             }
             Slider(..) => {
                 p.round(Rect(right - 250, mid - 3, 250, 6), dim, 3);
                 if let Some(Now::At(v)) = value {
                     let w = (250. * v) as i32;
-                    p.round(Rect(right - 250, mid - 3, w.max(6), 6), mix(RAISED, BLUE, 0.6), 3);
+                    p.round(Rect(right - 250, mid - 3, w.max(6), 6), lit, 3);
                     p.circle(right - 250 + w.clamp(10, 240), mid, 10, ink);
                 }
             }
+            Wide(_, ends) => {
+                let (from, to) = (X + 12, right);
+                p.round(Rect(from, y + 56, to - from, 6), dim, 3);
+                let v = match value {
+                    Some(Now::At(v)) => v,
+                    _ => 0.5,
+                };
+                let w = ((to - from) as f32 * v) as i32;
+                p.round(Rect(from, y + 56, w.max(6), 6), lit, 3);
+                p.circle(from + w.clamp(10, to - from - 10), y + 59, 10, ink);
+                let (left, far) = ends.split_once('|').unwrap_or((ends, ""));
+                p.spaced(Rect(from, y + 74, 200, 14), 9, 0xdcdedf, 0.4, Align::Left, left);
+                p.spaced(Rect(to - 200, y + 74, 200, 14), 9, 0xdcdedf, 0.4, Align::Right, far);
+            }
+            Bar(_, _, options) => {
+                let strip = Rect(X + 12, y + h - 46, WIDE - 24, 34);
+                p.round(strip, mix(RAISED, 0x000000, 0.12), 2);
+                // none is known to be chosen: show Steam's own default, as its page does
+                let known = options.iter().position(|o| now(page, o, &self.rows) == Some(Now::On(true)));
+                let chosen = known.unwrap_or(if options.len() == 3 && options[1].contains("Recommended") { 1 } else { 0 });
+                let w = strip.2 / options.len() as i32;
+                for (i, option) in options.iter().enumerate() {
+                    let cell = Rect(strip.0 + i as i32 * w, strip.1, w, strip.3);
+                    if i == chosen {
+                        p.round(Rect(cell.0 + 3, cell.1 + 3, cell.2 - 6, cell.3 - 6), lit, 1);
+                    }
+                    let ink = if i == chosen { 0xffffff } else { ink };
+                    match option.split_once(" (") {
+                        Some((a, b)) => {
+                            p.put(Rect(cell.0, cell.1 + 2, cell.2, 15), 11, ink, false, Align::Center, a);
+                            p.put(Rect(cell.0, cell.1 + 16, cell.2, 15), 11, ink, false, Align::Center, &format!("({b}"));
+                        }
+                        None => {
+                            p.put(cell, 12, ink, false, Align::Center, option);
+                        }
+                    }
+                }
+            }
+            Info(_, text) => {
+                p.put(Rect(right - 300, mid - 10, 300, 20), 14, mix(RAISED, 0xffffff, 0.5), false, Align::Right, text);
+            }
             Menu(..) | Field(_) => {
-                let r = Rect(right - 250, mid - 20, 250, 40);
+                let small = emailed;
+                let r = if small { Rect(right - 160, mid - 18, 160, 36) } else { Rect(right - 250, mid - 20, 250, 40) };
                 p.round(r, dim, 2);
-                let text = match &value {
-                    Some(Now::Text(text)) => text.as_str(),
+                let fallback = match (page, name) {
+                    (9, _) if emailed => "Email",
+                    (7, "Haptics") => "Medium",
+                    (7, "Initial Location (Desktop)" | "Initial Location (Overlay)") => "Center Bottom",
+                    (7, "Current Keyboard Theme") => "Default Theme",
+                    (5, "Voice Input Device" | "Voice Output Device") => "Default",
+                    (9, "Show Notification Toasts...") => "Anytime",
+                    (7, _) => name
+                        .strip_prefix("Option ")
+                        .and_then(|n| n.parse::<usize>().ok())
+                        .and_then(|n| QUICK.get(n.wrapping_sub(1)).copied())
+                        .unwrap_or("—"),
                     _ => "—",
                 };
-                p.label(Rect(r.0 + 16, r.1, 190, r.3), 15, ink, text);
+                let text = match &value {
+                    Some(Now::Text(text)) => text.as_str(),
+                    _ => fallback,
+                };
+                p.label(Rect(r.0 + 16, r.1, r.2 - 40, r.3), if small { 12 } else { 15 }, ink, text);
                 if matches!(row, Menu(..)) {
                     p.icon(r.right() - 22, mid, Icon::Down, ink, dim);
                 }
             }
-            Button(_, _, word) => {
-                let r = Rect(right - 160, mid - 20, 160, 40);
+            Button(label, _, word) => {
+                let w = (p.width(13, true, word) + 48).max(160);
+                let r = Rect(right - w, mid - 20, w, 40);
+                if label.is_empty() {
+                    // the microphone test: its level bar runs along the card
+                    p.round(Rect(X + 12, mid - 4, r.0 - X - 36, 8), dim, 4);
+                }
                 p.round(r, dim, 2);
                 p.put(r, 13, ink, true, Align::Center, word);
             }
-            Head(_) => {}
+            Head(_) | Cols(_) | Note(_) => {}
         }
     }
 }
