@@ -622,7 +622,8 @@ mod tests {
     fn play_buttons() {
         let mut ui = Panel::default();
         ui.catalog.push(Game { id: 42, pc: true, title: "Example".into(), ..Default::default() });
-        for (view, x, y) in [(View::Home, 917., 330.), (View::Game(42), 190., 294.)] {
+        // Home has no play buttons since 2026-12-15 (SteamVR's dashboard has none under its row): the game's page has them.
+        for (view, x, y) in [(View::Game(42), 190., 294.)] {
             ui.view = view;
             paint(&mut ui);
             let cmd = at(&ui, x, y).unwrap();
@@ -683,7 +684,6 @@ mod tests {
             ui.catalog.push(Game { id, pc: true, title: format!("Game {id}"), ..Default::default() });
         }
         paint(&mut ui);
-        assert!(has(&ui, Run(Action::Stream(7))));
         // Point at the second game's card, where the panel put it.
         let card = ui
             .targets
@@ -693,11 +693,11 @@ mod tests {
             .expect("the second card");
         ui.hover = ui.hit(card.0 as f32, H as f32 - 1. - card.1 as f32).map(|v| v.0);
         paint(&mut ui);
-        assert!(has(&ui, Run(Action::Stream(8))));
-        // it stays while the laser goes down to the button
+        assert_eq!(ui.chosen, 8);
+        // it stays when the laser leaves the row
         ui.hover = None;
         paint(&mut ui);
-        assert!(has(&ui, Run(Action::Stream(8))));
+        assert_eq!(ui.chosen, 8);
     }
     #[test]
     fn bar_surface() {

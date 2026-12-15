@@ -1,7 +1,6 @@
 //! The first page: the recent games, then what is new, the friends, and the store's picks.
 use super::*;
 use crate::{art::Art, library::Game};
-use games::ways;
 use kit::{Look, Tab, is_playing, presence};
 
 // Measured on Steam's own dashboard at 1024x608 (2026-12-14). Home is one page that goes up and down: the recent
@@ -56,6 +55,26 @@ pub(super) fn ago(then: u64, now: u64) -> String {
         d if d < 730 * 86_400 => s(d / (30 * 86_400), "month"),
         d => s(d / (365 * 86_400), "year"),
     }
+}
+/// "POSTED Mon, September 11", or the time ago for a post without a date (2026-12-15 pictures of SteamVR's dashboard).
+pub(super) fn posted(then: u64, now: u64) -> String {
+    if then == 0 {
+        return ago(then, now).to_uppercase();
+    }
+    const DAYS: [&str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
+    const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September",
+        "October", "November", "December"];
+    let days = (then / 86_400) as i64;
+    // days to a civil date (H. Hinnant's algorithm)
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    format!("POSTED {}, {} {day}", DAYS[days.rem_euclid(7) as usize], MONTHS[month as usize - 1])
 }
 pub(super) fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
@@ -165,6 +184,12 @@ impl Panel {
                     let art = Rect(r.0, r.1, r.2 - 12, 201);
                     let on = this.zone(r, Go(View::Game(g.id)));
                     this.game_art(p, art, g.id, &g.title);
+                    // a VR game carries a small dark "VR" tag in the art's bottom right corner, as in SteamVR's own
+                    if g.vr {
+                        let tag = Rect(art.right() - 34, art.bottom() - 24, 28, 18);
+                        p.round(tag, 0x0e141b, 3);
+                        p.put(tag, 11, 0xffffff, true, Align::Center, "VR");
+                    }
                     if on {
                         this.ring(p, art);
                     }
@@ -181,16 +206,12 @@ impl Panel {
                 } else {
                     place(&g).to_uppercase()
                 };
-                p.icon_sized(LEFT + 4, up(CARDS + 242), 14, Icon::Play, GREEN, SURFACE2);
+                // SteamVR's dashboard (2026-12-15 pictures): a green play mark before the playtime, a download mark
+                // before "NOT INSTALLED"; no buttons under the row (the game's page has them).
+                let (mark, ink) = if g.installed || g.pc { (Icon::Play, GREEN) } else { (Icon::Downloads, SUB) };
+                p.icon_sized(LEFT + 4, up(CARDS + 242), 14, mark, ink, SURFACE2);
                 let line = Rect(LEFT + 14, up(CARDS + 234), 620, 16);
                 p.spaced(line, 12, mix(0xffffff, SURFACE2, 0.45), 0.5, Align::Left, &meta);
-                let mut right = RIGHT;
-                for (look, icon, text, action) in ways(&g) {
-                    right -= 160;
-                    let r = Rect(right, up(CARDS + 203), 160, 34);
-                    this.button(p, r, look, Some(icon), text, Run(action));
-                    right -= 8;
-                }
             } else {
                 let text = if this.status.is_empty() {
                     "No games yet. Sign in to Steam to see your library."
@@ -236,7 +257,8 @@ impl Panel {
                 continue;
             }
             // SteamOS puts the date label ABOVE the card, then sharp 16:9 art, then an attached dark caption strip
-            p.label(Rect(x, y, 211, 16), 11, SUB, &ago(post.time, time));
+            // SteamVR's dashboard: the kind of post above the card in blue capitals, "POSTED" and the date under it.
+            p.spaced(Rect(x, y, 211, 16), 10, 0x4cb4ff, 0.5, Align::Left, "NEWS");
             let art_r = Rect(x, y + 18, 211, 119);
             let card_r = Rect(x, y + 18, 211, 161);
             let on = self.zone(card_r, Go(View::Article(post.gid)));
@@ -244,7 +266,8 @@ impl Panel {
             self.game_art(p, art_r, post.id, &game);
             let foot = Rect(x, art_r.bottom(), 211, 42);
             p.block(foot, CARD);
-            p.wrap(Rect(foot.0 + 8, foot.1 + 4, foot.2 - 16, 34), 12, LIGHT, 16, 2, &post.title);
+            p.title(Rect(foot.0 + 8, foot.1 + 4, foot.2 - 16, 18), 12, LIGHT, &post.title);
+            p.spaced(Rect(foot.0 + 8, foot.1 + 22, foot.2 - 16, 16), 10, SUB, 0.3, Align::Left, &posted(post.time, time));
             if on {
                 p.outline(card_r, FOCUS, 2, 2);
             }
@@ -406,6 +429,12 @@ impl Panel {
     }
 }
 
+#[test]
+fn posted_dates() {
+    // 2023-09-11 was a Monday
+    assert_eq!(posted(1_694_390_400, 1_800_000_000), "POSTED Mon, September 11");
+    assert_eq!(posted(0, 5), "STEAM NEWS");
+}
 #[test]
 fn dates_in_words() {
     let now = 1_700_000_000;

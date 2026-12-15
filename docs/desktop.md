@@ -1280,3 +1280,12 @@ pages end inside the page's height; the overlay is carried 3 cm nearer than the 
 12 cm and 12 px). Pointed at, it extends to the right over the page's edge with the names (190 px, 88 % opaque,
 drawn on the page's overlay; its zones are registered first, since the first target under the laser wins). It folds
 back when the laser leaves. Checked: tests 58/58, previews (`rail-peek`). Not checked: on the lenses.
+
+## Home after the pictures of SteamVR's dashboard (2026-12-15)
+
+Pier's two pictures of SteamVR's own dashboard are the reference ("this is how I exactly want the dashboard to be").
+Home now follows them: no Play buttons under the row of recent games (the game's page keeps them); a download mark
+before "NOT INSTALLED" and the green play mark before the playtime; a dark "VR" tag in the corner of a VR game's
+art; the news cards carry "NEWS" in blue capitals above them and "POSTED Mon, September 11" under the title. The
+dock (menu, profile, volume, white Steam block, screen, bell, Wi-Fi, batteries, clock), the side menu with the
+avatar first, and VR Settings were matched earlier the same day. Checked: tests 59/59, previews.
