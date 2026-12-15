@@ -69,11 +69,8 @@ if (shot) put('shot', at + shot);
 for (const o of (item.purchase_options ?? []).slice(0, 4))
     put('option', o.purchase_option_name, o.formatted_final_price + (o.formatted_original_price ? '|' + o.formatted_original_price : ''), o.discount_pct);
 if (!rows.some(v => v[0] === 'option') && item.is_free) put('option', item.name, 'Free');
-try {
-    const tags = await ask('Store', 'GetLocalizedNameForTags', 'CStore_GetLocalizedNameForTags_Request',
-        { language: 'english', tagids: (item.tags ?? []).map(t => t.tagid) });
-    for (const t of tags.tags ?? []) put('tag', t.name || t.english_name);
-} catch {}
+// the names Steam's library filters by
+for (const t of item.tags ?? []) put('tag', appStore.m_mapStoreTagLocalization?.[t.tagid]);
 return rows;
 "#;
 
