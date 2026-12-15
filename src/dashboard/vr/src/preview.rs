@@ -106,6 +106,7 @@ fn pages(ui: &Panel) -> Vec<(&'static str, View, Setup)> {
             (ui.scroll, ui.scroll_target) = (9999., 9999.)
         }),
         ("library", View::Library, none),
+        ("library-scrolled", View::Library, |ui| (ui.scroll, ui.scroll_target) = (120., 120.)),
         ("pc", View::Pc, none),
         ("search", View::Search, none),
         ("game", View::Game(ui.catalog[0].id), none),

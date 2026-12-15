@@ -2,11 +2,15 @@
 use super::*;
 use crate::{art::Art, device::Action, library::Game};
 use home::{place, played};
-use kit::Look;
+use kit::{Look, Tab};
 
-const COLS: i32 = 6;
-const COVER: Rect = Rect(0, 0, 143, 214); // Steam's 2:3 portrait
-const GAP: i32 = 12;
+// Measured on Steam's Library at 1024x608 (2026-12-14): the strip docked under the top bar, the radio row at y 98,
+// then a grid from y 162: 134x201 covers, 5 columns 186.2 apart from x 111, rows 243 apart, the first at y 170.
+const COLS: i32 = 5;
+const COVER_W: i32 = 134;
+const COVER_H: i32 = 201;
+const ROW: i32 = 243;
+const GRID_Y: i32 = 162;
 
 /// How a game can be played, the best way first.
 pub(super) fn ways(g: &Game) -> Vec<(Look, Icon, &'static str, Action)> {
@@ -31,69 +35,47 @@ impl Panel {
         let vr = self.catalog.iter().any(|g| g.id == id && g.vr_only);
         Run(if vr { Action::StreamVr(id) } else { Action::Stream(id) })
     }
-    /// Covers side by side; pointing at one shows its name over its foot.
+    /// Covers in Steam's grid; pointing at one shows its name over its foot.
     pub(super) fn grid(&mut self, p: &Pen, area: Rect, games: &[usize], open: impl Fn(u32) -> Command) {
         let rows = games.len().div_ceil(COLS as usize);
-        self.list(p, area, COVER.3 + GAP, rows, |this, row, y| {
+        self.list(p, area, ROW, rows, |this, row, y| {
             for (col, &at) in games.iter().skip(row * COLS as usize).take(COLS as usize).enumerate() {
-                let r = Rect(area.0 + col as i32 * (COVER.2 + GAP), y, COVER.2, COVER.3);
+                let x = area.0 + 8 + (col as f64 * 186.2) as i32;
+                let r = Rect(x, y + 8, COVER_W, COVER_H);
                 let g = this.catalog[at].clone();
+                p.shade(Rect(r.0, r.1 + 4, r.2 + 2, r.3 + 2), 0, 0.25, 4);
                 if this.cover(p, r, &g, open(g.id)) {
-                    let foot = Rect(r.0, r.bottom() - 40, r.2, 40);
-                    p.round(foot, FOCUS, 10);
-                    p.block(Rect(foot.0, foot.1, foot.2, 12), FOCUS);
-                    p.put(Rect(foot.0 + 8, foot.1, foot.2 - 16, 40), 13, INK, true, Align::Center, &g.title);
+                    let foot = Rect(r.0, r.bottom() - 41, r.2, 41);
+                    p.shade(foot, 0x0e141b, 0.92, 0);
+                    p.put(Rect(foot.0 + 4, foot.1, foot.2 - 8, 41), 14, LIGHT, false, Align::Center, &g.title);
                 }
             }
         });
     }
     pub(super) fn library_page(&mut self, p: &Pen) {
-        // Matches Screenshot_5.png: centered uppercase category tabs with < >, centered white-active ALL|VR|NON-VR
-        // segmented bar, 6-column sharp portrait cover grid, and floating bottom-right sort/filter pill.
         let count = |f: fn(&Game) -> bool| self.catalog.iter().filter(|g| f(g)).count();
-        let mut entries: Vec<(String, String, Command, bool)> = vec![
-            ("ALL GAMES".into(), self.catalog.len().to_string(), LibraryTab(0), self.library_tab == 0 && self.library_set == 0),
-            ("INSTALLED".into(), count(|g| g.installed).to_string(), LibraryTab(1), self.library_tab == 1 && self.library_set == 0),
-            ("PC GAMES".into(), count(|g| g.pc).to_string(), LibraryTab(2), self.library_tab == 2 && self.library_set == 0),
-            ("RECENT".into(), count(|g| g.recent > 0).to_string(), LibraryTab(3), self.library_tab == 3 && self.library_set == 0),
-        ];
-        if !self.collections.is_empty() {
-            entries.push((
-                "COLLECTIONS".into(),
-                self.collections.len().to_string(),
-                LibrarySets(true),
-                self.library_set > 0,
-            ));
-        }
-        p.icon(LEFT + 10, 60, Icon::Prev, SUB, BG);
-        p.icon(RIGHT - 10, 60, Icon::Next, SUB, BG);
-        let widths: Vec<i32> = entries
-            .iter()
-            .map(|(t, c, _, _)| p.width(11, true, t) + p.width(11, false, c) + 30)
+        let counts = [self.catalog.len(), count(|g| g.installed), count(|g| g.pc), count(|g| g.recent > 0)];
+        let (tab, vr, set_at) = (self.library_tab, self.library_vr, self.library_set);
+        let mut tabs: Vec<Tab> = ["ALL GAMES", "INSTALLED", "PC GAMES", "RECENT"]
+            .into_iter()
+            .zip(counts)
+            .enumerate()
+            .map(|(i, (name, n))| {
+                let chosen = tab == i && set_at == 0;
+                Tab { name, width: 0, count: Some(n.to_string()), badge: None, chosen, cmd: LibraryTab(i) }
+            })
             .collect();
-        let total: i32 = widths.iter().sum::<i32>() + (entries.len().saturating_sub(1) as i32) * 8;
-        let mut tx = MAIN_X + (MAIN_W - total) / 2;
-        for ((title, cnt, cmd, active), w) in entries.into_iter().zip(widths) {
-            let r = Rect(tx, 46, w, 28);
-            let on = self.zone(r, cmd);
-            if on || active {
-                p.round(r, if on { FOCUS } else { PILL_ON }, 14);
-            }
-            let tw = p.width(11, true, &title);
-            let t_ink = if on { INK } else if active { LIGHT } else { 0xb8bcbf };
-            let c_ink = if on { 0x46525f } else { SUB };
-            p.put(Rect(r.0 + 12, r.1, tw + 2, r.3), 11, t_ink, true, Align::Left, &title);
-            p.put(Rect(r.0 + 18 + tw, r.1, w - tw - 22, r.3), 11, c_ink, false, Align::Left, &cnt);
-            tx += w + 8;
+        if !self.collections.is_empty() {
+            let count = Some(self.collections.len().to_string());
+            let cmd = LibrarySets(true);
+            tabs.push(Tab { name: "COLLECTIONS", width: 0, count, badge: None, chosen: set_at > 0, cmd });
         }
+        let step = (LibraryTab(tab.saturating_sub(1)), LibraryTab((tab + 1).min(3)));
+        self.tab_strip(p, TOPBAR_H, &tabs, step);
+        let kinds = [("ALL", 107, LibraryVr(0)), ("VR", 109, LibraryVr(1)), ("NON-VR", 107, LibraryVr(2))];
+        self.radio_bar(p, 98, &kinds, vr);
 
-        // Centered ALL | VR | NON-VR pill with solid white active segment (Screenshot_5.png)
-        let kinds = [("ALL", LibraryVr(0)), ("VR", LibraryVr(1)), ("NON-VR", LibraryVr(2))];
-        let seg_total = 78 * kinds.len() as i32;
-        self.white_choices(p, MAIN_X + (MAIN_W - seg_total) / 2, 82, 28, &kinds, self.library_vr);
-
-        let (tab, vr) = (self.library_tab, self.library_vr);
-        let set = self.library_set.checked_sub(1).and_then(|i| self.collections.get(i)).map(|s| &s.1);
+        let set = set_at.checked_sub(1).and_then(|i| self.collections.get(i)).map(|s| &s.1);
         let mut games: Vec<_> = (0..self.catalog.len())
             .filter(|&i| {
                 let g = &self.catalog[i];
@@ -112,37 +94,32 @@ impl Panel {
         if self.library_alpha {
             games.sort_by_cached_key(|&i| self.catalog[i].title.to_lowercase())
         }
-        let area = Rect(LEFT, 120, RIGHT - LEFT, SURFACE - 120);
+        let area = Rect(LEFT, GRID_Y, RIGHT - LEFT, SURFACE - GRID_Y);
         if games.is_empty() {
             return self.empty(p, area, Icon::Library, "No games here");
         }
-        self.grid(p, area, &games, |id| Go(View::Game(id)));
-
-        // Floating bottom-right sort/filter pill over the grid (Screenshot_5.png)
+        // Steam's floating sort and filter block, raised above our dock. Its targets come first: it is over the grid.
         let sort = if self.library_alpha { "ALPHABETICAL" } else { "LAST PLAYED" };
-        let sort_w = p.width(11, true, sort) + 38;
-        let has_sets = !self.collections.is_empty();
-        let filt_w = if has_sets { 74 } else { 0 };
-        let bar_w = sort_w + filt_w;
-        let bar = Rect(RIGHT - bar_w - 4, SURFACE - 40, bar_w, 32);
-        p.shade(bar, 0x161c24, 0.94, 2);
-        p.outline(bar, 0x323a46, 2, 1);
-        let sr = Rect(bar.0, bar.1, sort_w, bar.3);
+        let sort_w = p.width(12, true, sort) + 56;
+        let filter_w = if self.collections.is_empty() { 0 } else { 100 };
+        let bar = Rect(W as i32 - 8 - sort_w - filter_w - 16, SURFACE - 58, sort_w + filter_w + 16, 56);
+        let sr = Rect(bar.0 + 8, bar.1 + 8, sort_w, 40);
+        let fr = Rect(sr.right(), sr.1, filter_w, 40);
         let son = self.zone(sr, LibrarySort);
-        if son {
-            p.round(sr, FOCUS, 2);
-        }
-        let sink = if son { INK } else { LIGHT };
-        p.icon(sr.0 + 16, sr.1 + 16, Icon::Sort, sink, if son { FOCUS } else { 0x161c24 });
-        p.put(Rect(sr.0 + 30, sr.1, sr.2 - 34, sr.3), 11, sink, true, Align::Left, sort);
-        if has_sets {
-            p.block(Rect(bar.0 + sort_w, bar.1 + 6, 1, 20), 0x323a46);
-            let fr = Rect(bar.0 + sort_w + 1, bar.1, filt_w - 1, bar.3);
-            let fon = self.zone(fr, LibrarySets(true));
-            if fon {
-                p.round(fr, FOCUS, 2);
+        let fon = filter_w > 0 && self.zone(fr, LibrarySets(true));
+        self.grid(p, area, &games, |id| Go(View::Game(id)));
+        p.shade(bar, 0, 0.6, 4);
+        p.outline(bar, 0x2a2e33, 4, 1);
+        for (r, on, icon, text) in [(sr, son, Icon::Sort, sort), (fr, fon, Icon::Menu, "FILTER")] {
+            if r.2 == 0 {
+                continue;
             }
-            p.put(fr, 11, if fon { INK } else { LIGHT }, true, Align::Center, "FILTER");
+            if on {
+                p.round(r, FOCUS, 4);
+            }
+            let ink = if on { INK } else { LIGHT };
+            p.icon_sized(r.0 + 24, r.1 + 20, 18, icon, ink, BG);
+            p.spaced(Rect(r.0 + 41, r.1, r.2 - 41, r.3), 12, ink, 0.5, Align::Left, text);
         }
     }
     /// The user's collections, over the library.

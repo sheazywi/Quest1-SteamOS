@@ -2,7 +2,7 @@
 use super::*;
 use crate::{art::Art, library::Game};
 use games::ways;
-use kit::{Look, is_playing, presence};
+use kit::{Look, Tab, is_playing, presence};
 
 // Measured on Steam's own dashboard at 1024x608 (2026-12-14). Home is one page that goes up and down: the recent
 // games, then a strip of tabs that stays under the top bar once it gets there, then the tab's body. The row of
@@ -15,7 +15,7 @@ const STRIP_Y: i32 = 377; // the strip with the page at the top: 58 high, its 34
 const STRIP_H: i32 = 58;
 const BODY_Y: i32 = STRIP_H + 8; // the body's first line, from the strip's top
 const DOCKED: i32 = STRIP_Y - TOPBAR_H; // how far the page goes before the strip stays put
-const FOOT: i32 = DOCK_Y - 4; // the page is cut above our dock
+const FOOT: i32 = SURFACE; // the page is cut above our dock
 // Offsets in the body, from the DOM: a heading of 22 and 10 under it, sections 24 apart.
 const HEAD: i32 = 32;
 const GAP: i32 = 24;
@@ -210,36 +210,20 @@ impl Panel {
             }
         });
     }
-    /// The three tabs, centred, between the chevrons that step through them. Widths are Steam's: 16 px before the
-    /// word, 16 after it, or a 46x22 badge of the friends in a game.
+    /// Home's three tabs. Widths are Steam's: 16 px before the word, 16 after it, or a 46x22 badge of the friends
+    /// in a game.
     fn home_strip(&mut self, p: &Pen, y: i32, badge: bool, playing: usize) {
+        let now = self.home_tab;
         let tabs = [("WHAT'S NEW", 114), ("FRIENDS", if badge { 134 } else { 88 }), ("RECOMMENDED", 134)];
-        let total: i32 = tabs.iter().map(|t| t.1).sum::<i32>() + 4;
-        let mut x = MAIN_X + (MAIN_W - total) / 2;
-        for (i, (name, w)) in tabs.into_iter().enumerate() {
-            let r = Rect(x, y + 12, w, 34);
-            x += w + 2;
-            let on = self.zone(r, HomeTab(i));
-            let chosen = self.home_tab == i;
-            if on || chosen {
-                p.round(r, 0x31353a, 17);
-            }
-            let ink = if on || chosen { 0xffffff } else { 0xdcdedf };
-            p.spaced(Rect(r.0 + 16, r.1, r.2 - 16, r.3), 12, ink, 0.5, Align::Left, name);
-            if i == 1 && badge {
-                let b = Rect(r.0 + 80, r.1 + 6, 46, 22);
-                p.round(b, if chosen { GREEN } else { 0x236c39 }, 11);
-                p.icon_sized(b.0 + 17, b.1 + 11, 16, Icon::Friends, 0xffffff, GREEN);
-                p.put(Rect(b.0 + 27, b.1, 16, b.3), 12, 0xffffff, true, Align::Center, &playing.to_string());
-            }
-        }
-        // The chevrons are the pointer's LB and RB: a tab back, a tab on.
-        let tab = self.home_tab;
-        for (x, icon, to) in [(LEFT, Icon::Prev, tab.saturating_sub(1)), (965, Icon::Next, (tab + 1).min(2))] {
-            let r = Rect(x, y + 13, 32, 32);
-            let on = self.zone(r, HomeTab(to));
-            p.icon_sized(r.0 + 16, r.1 + 16, 32, icon, if on { LIGHT } else { MUTED }, BG);
-        }
+        let tabs: Vec<Tab> = tabs
+            .into_iter()
+            .enumerate()
+            .map(|(i, (name, width))| {
+                let badge = (i == 1 && badge).then_some(playing);
+                Tab { name, width, count: None, badge, chosen: i == now, cmd: HomeTab(i) }
+            })
+            .collect();
+        self.tab_strip(p, y, &tabs, (HomeTab(now.saturating_sub(1)), HomeTab((now + 1).min(2))));
     }
     /// A section's heading, Steam's h2: 18 px / 500 in a 22 px line. Noto at 17 runs as wide as Motiva at 18.
     fn heading(&self, p: &Pen, y: i32, text: &str) {

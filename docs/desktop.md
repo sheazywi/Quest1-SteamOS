@@ -1,5 +1,19 @@
 # Desktop mode
 
+## 2026-12-14 — The Library's strip, radio row and grid
+
+Same method as Home (below), on the web dashboard's Library, and the same tab strip in the code.
+
+| element | measured | checked in the preview against the web page |
+| --- | --- | --- |
+| tab strip | docked under the top bar, tabs at y 52; a count in `#8b929a` 8 px after each word | chevrons on the same pixels |
+| radio row | y 98, 40 high, 107 + 109 + 107 wide, radius 20, 2 px `#282c2f`; the chosen segment white, 14 px bold black | ink x 388-710, y 98-137 in both |
+| grid | from y 162; 134x201 covers, 5 columns 186.2 apart from x 111, rows 243 apart, first at y 170 | by eye |
+| sort and filter | a translucent block, 40 px buttons, 12 px bold uppercase; raised here above the panel's dock | by eye |
+
+Steam's Library has All games, Installed and Non-Steam; the panel keeps its own four (All games, Installed, PC games,
+Recent) and Collections, which its data can fill. `cargo test --lib`: 45 passed. Not checked on the headset.
+
 ## 2026-12-14 — Home's tabs: one page going up and down, as Steam's
 
 The first milestone of copying Steam's VR dashboard one to one. Measured on the web dashboard at 1024x608 (Chrome
