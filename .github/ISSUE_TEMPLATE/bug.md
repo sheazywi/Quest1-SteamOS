@@ -18,9 +18,18 @@ Stability, Installer... Priority: P1 (blocks use), P2 (gets in the way), P3 (min
 <!-- What happens, when, and how often. How to make it happen: the steps, worn or on the table, over USB or Wi-Fi.
      What was seen in the logs (docs/ and AGENTS.md section 6 say where they are). -->
 
+### Expected behavior
+<!-- What you expected to happen. -->
+
+### Screenshots or video
+<!-- If applicable. Never camera or passthrough images. -->
+
 ### Done when
 <!-- How to know it is fixed: a check on the headset, with a number when there is one. -->
 -
 
 ### Source
 <!-- The docs/ page of the area, a commit, or "User report, YYYY-MM-DD". -->
+
+### Additional context
+<!-- Headset build, SteamVR version, anything else about the problem. -->

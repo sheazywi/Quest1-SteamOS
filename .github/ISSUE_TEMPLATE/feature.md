@@ -15,9 +15,15 @@ Priority: P1 (needed soon), P2, P3, P4 (later).
 ### What
 <!-- What it should do, for whom, and how it should behave by default. -->
 
+### Alternatives considered
+<!-- Other solutions or features you thought about. -->
+
 ### Done when
 <!-- What must work, checked on the headset. -->
 -
 
 ### Source
 <!-- The docs/ page of the area, or "User request, YYYY-MM-DD". -->
+
+### Additional context
+<!-- Anything else, such as screenshots. -->

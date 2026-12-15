@@ -262,6 +262,10 @@ measurement, and say what you checked and what you didn't.
   `test`, `chore`, `refactor`), then a body with `**Area:** ... · **Type:** ... · **Priority:** P1-P4` and the sections
   `### What`, `### Done when` and `### Source` (the doc page with the measurements). Issues are public: the rules of
   section 3 apply. Keep each issue's status current as the work moves (Backlog, In progress, In review, Done).
+- **Pull requests** (`gh pr create` and the API do not fill the template in for you): the body follows
+  `.github/pull_request_template.md`: `## What changed`, `## Why` (`Fixes #N`), `## Required` (ticked only when true, with
+  what you did, or why not applicable) and `## Notes, screenshots, numbers`. Issues use the templates in
+  `.github/ISSUE_TEMPLATE/`.
 - **Commits**: small and frequent. Subject line `area: what changed`, then a body that explains the cause, the fix
   and what was checked on the headset (see `git log`). Don't commit build outputs (`.gitignore` lists them).
 - The repository is public: everything you commit is published. Re-read section 3 before each commit.
