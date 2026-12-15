@@ -303,14 +303,6 @@ impl Panel {
         }
         art
     }
-    pub(super) fn cover(&mut self, p: &Pen, r: Rect, g: &Game, cmd: Command) -> bool {
-        let on = self.zone(r, cmd);
-        self.cover_art(p, r, g);
-        if on {
-            self.ring(p, r);
-        }
-        on
-    }
     /// A game's cover, with where it can be played from.
     pub(super) fn cover_art(&mut self, p: &Pen, r: Rect, g: &Game) {
         self.game_art(p, r, g.id, &g.title);
