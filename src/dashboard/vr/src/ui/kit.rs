@@ -336,9 +336,8 @@ impl Panel {
             let first = row.title.chars().next().unwrap_or('?').to_uppercase().to_string();
             p.put(r, r.3 * 2 / 5, LIGHT, true, Align::Center, &first);
         }
-        let d = (r.2 / 9).clamp(4, 8);
-        p.circle(r.right() - 2, r.bottom() - 2, d + 2, PANEL);
-        p.circle(r.right() - 2, r.bottom() - 2, d, presence(row));
+        // Steam's status: a bar down the picture's right side, not a dot.
+        p.block(Rect(r.right(), r.1, 3, r.3), presence(row));
     }
     /// A page with nothing to list.
     pub(super) fn empty(&mut self, p: &Pen, r: Rect, icon: Icon, text: &str) {

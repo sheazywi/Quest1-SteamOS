@@ -311,7 +311,6 @@ impl Panel {
                 p.label(Rect(x, r.1 + 52, 248, 14), 12, GREEN, &count);
                 let face = Rect(x + 9, r.1 + 76, 31, 31);
                 self.avatar(p, face, &who[0]);
-                p.block(Rect(face.right(), face.1, 3, 31), GREEN);
                 p.label(Rect(x + 48, r.1 + 82, 184, 20), 13, 0xc2ffb3, &who[0].title);
                 if id != 0 {
                     p.label(Rect(x, r.1 + 122, 248, 14), 11, MUTED, "In library");

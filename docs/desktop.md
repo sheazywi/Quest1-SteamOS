@@ -13,6 +13,8 @@ button to press, which the Quest does not have; it also offers game recordings, 
 The Friends page drew a chat history it did not have: two fixed dates, an invitation and "is playing". It now says
 that messages are read in Steam's chat.
 
+Every avatar now carries Steam's status bar down its right side (3 px) instead of a dot.
+
 Store is a web page in Steam (and "not available" on the headset over Steam Link), and neither it nor the web
 dashboard's Friends page renders in the browser, so those two, News and Notifications keep their layout.
 
@@ -39,7 +41,7 @@ lower half, so one row and part of a second show at once; the rest scrolls. Stor
 the Store page) and Tools is always empty.
 
 A game's own page is not ported: the web page's never gets past its loading spinner in the browser, and none of the
-headset screenshots shows one.
+headset screenshots shows one. A second try, routing the browser's main window to a game, spins the same way.
 
 ## 2026-12-14 — The Library's strip, radio row and grid
 
