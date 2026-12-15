@@ -5,23 +5,18 @@ use kit::{Look, Tab, is_playing, presence};
 
 // Measured on Steam's own dashboard at 1024x608 (2026-12-14). Home is one page that goes up and down: the recent
 // games, then a strip of tabs that stays under the top bar once it gets there, then the tab's body. The row of
-// The web copy: recent games from y 108, 253 high, its first cover 442 wide (430x201 art), the others 146 (134x201).
-// 2026-12-15: Home's rows measured on Pier's picture of SteamVR's own dashboard (page column at its centre, scaled to
-// our 502 px under the bar): capsules 190 high from y 88, the pills centred on y 352, the news cards ending on the
-// page's bottom edge. The web copy's rows (cards from 108, 201 high, strip at 377) left the news cut by the dock.
-const CARDS: i32 = 88;
-const ART_H: i32 = 190;
-const CARD_H: i32 = ART_H + 50;
+// recent games starts at y 108, is 253 high, its first cover 442x253 (430x201 art), the others 146 wide (134x201).
+const CARDS: i32 = 108;
+const CARD_H: i32 = 253;
 const FIRST: i32 = 442;
 const NEXT: i32 = 146;
-const STRIP_Y: i32 = 323; // the strip with the page at the top: 58 high, its 34 px tabs 12 px down
+const STRIP_Y: i32 = 377; // the strip with the page at the top: 58 high, its 34 px tabs 12 px down
 const STRIP_H: i32 = 58;
-const BODY_Y: i32 = STRIP_H; // the body's first line, from the strip's top
+const BODY_Y: i32 = STRIP_H + 8; // the body's first line, from the strip's top
 const DOCKED: i32 = STRIP_Y - TOPBAR_H; // how far the page goes before the strip stays put
 const FOOT: i32 = SURFACE; // the page is cut above our dock
 // Offsets in the body, from the DOM: a heading of 22 and 10 under it, sections 24 apart.
 const HEAD: i32 = 32;
-const NEWS_H: i32 = 18 + 119 + 24; // label, art, "POSTED" strip
 const GAP: i32 = 24;
 const CHIPS: i32 = HEAD + 42 + GAP; // Favorites
 const FRIEND_W: i32 = 378;
@@ -125,7 +120,7 @@ impl Panel {
             2 if !self.home_recommended.is_empty() => {
                 BODY_Y + CALENDAR + QUEUE + if picks.is_empty() { 0 } else { PICKS }
             }
-            _ => BODY_Y + NEWS_H,
+            _ => BODY_Y + 179,
         };
         let scroll = self.set_scroll_max((DOCKED + (tall + 8 - (FOOT - TOPBAR_H)).max(0)) as f32);
         for shelf in &mut self.shelves {
@@ -179,14 +174,14 @@ impl Panel {
                 this.glow(p, &art);
             }
             // Steam's rule for the label: white at .7 while the row is in focus, about #b5b6b8 on the page.
-            p.title(Rect(LEFT, up(50), 420, 30), 22, LIGHT, "Recent Games");
+            p.title(Rect(LEFT, up(61), 420, 30), 22, 0xb5b6b8, "Recent Games");
             this.with_clip(p, clip, |this| {
                 for &(i, r) in &seen {
                     let g = this.catalog[i as usize].clone();
-                    // The art is 430x190 (small cards 134x190); the game's name and playtime sit under it, on the page.
+                    // The art is 430x201 (small cards 134x201); the game's name and playtime sit under it, on the page.
                     // The web page's blue bar across each cover is its download bar, full because the browser shim
                     // says so: the headset's covers have none (2026-12-14).
-                    let art = Rect(r.0, r.1, r.2 - 12, ART_H);
+                    let art = Rect(r.0, r.1, r.2 - 12, 201);
                     let on = this.zone(r, Go(View::Game(g.id)));
                     this.game_art(p, art, g.id, &g.title);
                     // a VR game carries a small dark "VR" tag in the art's bottom right corner, as in SteamVR's own
@@ -202,7 +197,7 @@ impl Panel {
             });
             if let Some((i, _)) = chosen {
                 let g = this.catalog[i as usize].clone();
-                p.title(Rect(LEFT, up(CARDS + ART_H + 7), 700, 22), 16, 0xffffff, &g.title);
+                p.title(Rect(LEFT, up(CARDS + 208), 700, 22), 16, 0xffffff, &g.title);
                 // SteamOS green ▶ play triangle + the playtime, white at 50 %, uppercase 12 px bold (measured).
                 let meta = if g.recent > 0 {
                     format!("LAST TWO WEEKS: {} MIN", g.recent)
@@ -214,8 +209,8 @@ impl Panel {
                 // SteamVR's dashboard (2026-12-15 pictures): a green play mark before the playtime, a download mark
                 // before "NOT INSTALLED"; no buttons under the row (the game's page has them).
                 let (mark, ink) = if g.installed || g.pc { (Icon::Play, GREEN) } else { (Icon::Downloads, SUB) };
-                p.icon_sized(LEFT + 4, up(CARDS + ART_H + 41), 14, mark, ink, SURFACE2);
-                let line = Rect(LEFT + 14, up(CARDS + ART_H + 33), 620, 16);
+                p.icon_sized(LEFT + 4, up(CARDS + 242), 14, mark, ink, SURFACE2);
+                let line = Rect(LEFT + 14, up(CARDS + 234), 620, 16);
                 p.spaced(line, 12, mix(0xffffff, SURFACE2, 0.45), 0.5, Align::Left, &meta);
             } else {
                 let text = if this.status.is_empty() {
@@ -243,8 +238,7 @@ impl Panel {
                 Tab { name, width, count: None, badge, chosen: i == now, cmd: HomeTab(i) }
             })
             .collect();
-        // SteamVR's dashboard has no arrows beside Home's three pills (both pictures).
-        self.tab_row(p, y, &tabs);
+        self.tab_strip(p, y, &tabs, (HomeTab(now.saturating_sub(1)), HomeTab((now + 1).min(2))));
     }
     /// A section's heading, Steam's h2: 18 px / 500 in a 22 px line. Noto at 17 runs as wide as Motiva at 18.
     fn heading(&self, p: &Pen, y: i32, text: &str) {
@@ -256,7 +250,7 @@ impl Panel {
             return self.home_none(p, y, Icon::News, "No news from your games yet");
         }
         let time = now();
-        let turn = self.shelf(1, (y, y + NEWS_H), posts.len().min(8) as i32 * 228 - 17 - WIDTH);
+        let turn = self.shelf(1, (y, y + 179), posts.len().min(8) as i32 * 228 - 17 - WIDTH);
         for (i, post) in posts.iter().take(8).enumerate() {
             let x = LEFT + i as i32 * 228 - turn;
             if x + 211 <= MAIN_X || x >= W as i32 {
@@ -264,17 +258,16 @@ impl Panel {
             }
             // SteamOS puts the date label ABOVE the card, then sharp 16:9 art, then an attached dark caption strip
             // SteamVR's dashboard: the kind of post above the card in blue capitals, "POSTED" and the date under it.
-            // (Blue is for "REGULAR UPDATE"; a plain "NEWS" is white. Steam's news feed does not say which.)
-            p.spaced(Rect(x, y, 211, 16), 10, LIGHT, 0.5, Align::Left, "NEWS");
+            p.spaced(Rect(x, y, 211, 16), 10, 0x4cb4ff, 0.5, Align::Left, "NEWS");
             let art_r = Rect(x, y + 18, 211, 119);
-            let card_r = Rect(x, y + 18, 211, 143);
+            let card_r = Rect(x, y + 18, 211, 161);
             let on = self.zone(card_r, Go(View::Article(post.gid)));
             let game = self.game_title(post.id);
             self.game_art(p, art_r, post.id, &game);
-            // Under the art only a thin dark strip with "POSTED" and the date: no title (both pictures).
-            let foot = Rect(x, art_r.bottom(), 211, 24);
-            p.block(foot, 0x222e3a);
-            p.spaced(Rect(foot.0 + 8, foot.1 + 4, foot.2 - 16, 16), 10, SUB, 0.3, Align::Left, &posted(post.time, time));
+            let foot = Rect(x, art_r.bottom(), 211, 42);
+            p.block(foot, CARD);
+            p.title(Rect(foot.0 + 8, foot.1 + 4, foot.2 - 16, 18), 12, LIGHT, &post.title);
+            p.spaced(Rect(foot.0 + 8, foot.1 + 22, foot.2 - 16, 16), 10, SUB, 0.3, Align::Left, &posted(post.time, time));
             if on {
                 p.outline(card_r, FOCUS, 2, 2);
             }

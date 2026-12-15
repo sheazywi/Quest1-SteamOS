@@ -36,7 +36,7 @@ impl Rect {
     }
 }
 /// The pill of the tab a page is on, or pointed at: white at 15 % over the page.
-const TAB_LIT: u32 = 0x4a5a71; // SteamVR's pill on the blue page (2026-12-15 picture: #46576b..#4e5e75)
+const TAB_LIT: u32 = 0x31353a;
 /// One tab of a strip. `width` 0: as wide as its words.
 pub(super) struct Tab<'a> {
     pub name: &'a str,
@@ -122,15 +122,6 @@ impl Panel {
     /// Steam's strip of tabs, `y` its top (58 high): the pills centred 2 apart, between the chevrons that step a tab
     /// back and on, as the controllers' LB and RB do (measured on Home and the Library, 2026-12-14).
     pub(super) fn tab_strip(&mut self, p: &Pen, y: i32, tabs: &[Tab], step: (Command, Command)) {
-        self.tab_row(p, y, tabs);
-        for (x, icon, cmd) in [(LEFT, Icon::Prev, step.0), (965, Icon::Next, step.1)] {
-            let r = Rect(x, y + 13, 32, 32);
-            let on = self.zone(r, cmd);
-            p.icon_sized(r.0 + 16, r.1 + 16, 32, icon, if on { LIGHT } else { MUTED }, BG);
-        }
-    }
-    /// The pills alone, centred on the page.
-    pub(super) fn tab_row(&mut self, p: &Pen, y: i32, tabs: &[Tab]) {
         let wide = |s: &str| p.width(12, true, s) + (s.chars().count() as i32 - 1) / 2;
         let widths: Vec<i32> = tabs
             .iter()
@@ -161,6 +152,11 @@ impl Panel {
                 p.icon_sized(b.0 + 17, b.1 + 11, 16, Icon::Friends, 0xffffff, GREEN);
                 p.put(Rect(b.0 + 27, b.1, 16, b.3), 12, 0xffffff, true, Align::Center, &playing.to_string());
             }
+        }
+        for (x, icon, cmd) in [(LEFT, Icon::Prev, step.0), (965, Icon::Next, step.1)] {
+            let r = Rect(x, y + 13, 32, 32);
+            let on = self.zone(r, cmd);
+            p.icon_sized(r.0 + 16, r.1 + 16, 32, icon, if on { LIGHT } else { MUTED }, BG);
         }
     }
     /// Steam's radio row: joined segments 40 high in a 2 px frame, the chosen one white with black text.
