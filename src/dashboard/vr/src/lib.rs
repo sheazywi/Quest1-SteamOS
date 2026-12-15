@@ -185,6 +185,16 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
             ui.library_vr = vr % 3;
             ui.reset_scroll()
         }
+        Command::SearchTab(tab) => {
+            ui.search_tab = tab;
+            ui.hover = None;
+            ui.reset_scroll()
+        }
+        Command::ClearQuery => {
+            ui.query.clear();
+            ui.hover = None;
+            ui.reset_scroll()
+        }
         Command::LibrarySort => {
             ui.library_alpha = !ui.library_alpha;
             ui.reset_scroll()

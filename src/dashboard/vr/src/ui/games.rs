@@ -135,49 +135,75 @@ impl Panel {
         games.sort_by_cached_key(|&i| self.catalog[i].title.to_lowercase());
         games
     }
+    /// Steam's search: the strip of what was found where, the games' wide art five across, and our keyboard under
+    /// them (measured 2026-12-14: 169x79 pictures every 181.4 px, rows 140 apart from y 104).
     pub(super) fn search_page(&mut self, p: &Pen) {
-        let field = Rect(MAIN_X + 98, 5, 520, 28);
-        p.round(field, 0x1d232c, 3);
-        p.icon(field.0 + 16, field.1 + 14, Icon::Search, LIGHT, 0x1d232c);
-        let hint = "Search for games or profiles...";
-        let (text, ink) = if self.query.is_empty() { (hint, SUB) } else { (self.query.as_str(), LIGHT) };
-        let w = p.label(Rect(field.0 + 34, field.1, field.2 - 44, 28), 14, ink, text);
-        if !self.query.is_empty() {
-            p.block(Rect(field.0 + 37 + w, field.1 + 6, 2, 16), BLUE);
-        }
-
         let q = self.query.to_lowercase();
-        let games: Vec<_> =
+        let games: Vec<usize> =
             (0..self.catalog.len()).filter(|&i| self.catalog[i].title.to_lowercase().contains(&q)).collect();
-        let area = Rect(LEFT, 66, RIGHT - LEFT, 178);
-        if games.is_empty() {
-            self.empty(p, area, Icon::Search, "No game with that name");
+        let friends: Vec<Row> =
+            self.home_friends.iter().filter(|r| r.title.to_lowercase().contains(&q)).cloned().collect();
+        let now = self.search_tab;
+        let counts = [Some(games.len() + friends.len()), Some(games.len()), Some(friends.len()), None, Some(0)];
+        let tabs: Vec<Tab> = ["ALL", "LIBRARY", "FRIENDS", "STORE", "TOOLS"]
+            .into_iter()
+            .zip(counts)
+            .enumerate()
+            .map(|(i, (name, n))| {
+                let count = n.map(|n| n.to_string());
+                Tab { name, width: 0, count, badge: None, chosen: i == now, cmd: SearchTab(i) }
+            })
+            .collect();
+        self.tab_strip(p, TOPBAR_H, &tabs, (SearchTab(now.saturating_sub(1)), SearchTab((now + 1).min(4))));
+
+        let games = if now <= 1 { games } else { vec![] };
+        let friends = if now == 0 || now == 2 { friends } else { vec![] };
+        let area = Rect(LEFT, 98, RIGHT - LEFT, 236);
+        if now == 3 {
+            self.set_scroll_max(0.0);
+            p.put(Rect(LEFT, 140, RIGHT - LEFT, 30), 16, SUB, false, Align::Center, "The store is searched on its page");
+            let r = Rect(448, 190, 188, 40);
+            self.button(p, r, Look::Plain, Some(Icon::Store), "Store", Go(View::Store));
+        } else if games.is_empty() && friends.is_empty() {
+            self.empty(p, area, Icon::Search, "Nothing with that name");
         } else {
-            const PITCH: i32 = 131;
-            let width = games.len() as i32 * PITCH - 12;
-            let scroll = self.set_scroll_max((width - area.2).max(0) as f32);
-            let clip = Rect(LEFT - 4, 62, W as i32 - LEFT + 4, 186);
-            let mut name = String::new();
-            self.with_clip(p, clip, |this| {
-                for (i, &at) in games.iter().enumerate() {
-                    let r = Rect(LEFT + i as i32 * PITCH - scroll, 66, 119, 178);
-                    if r.intersect(clip).is_none() {
+            let found = friends.len() + games.len();
+            let height = found.div_ceil(5) as i32 * 140;
+            let scroll = self.set_scroll_max((height - area.3 + 6).max(0) as f32);
+            self.with_clip(p, Rect(area.0 - 4, area.1, area.2 + 8, area.3), |this| {
+                for i in 0..found {
+                    let x = LEFT + ((i % 5) as f64 * 181.4) as i32;
+                    let y = 104 + (i / 5) as i32 * 140 - scroll;
+                    if y + 112 < area.1 || y >= area.bottom() {
                         continue;
                     }
-                    let g = this.catalog[at].clone();
-                    if this.cover(p, r, &g, Go(View::Game(g.id))) {
-                        name = g.title;
+                    let art = Rect(x, y, 169, 79);
+                    let (label, icon, cmd) = if i < games.len() {
+                        ("IN LIBRARY", Icon::Library, Go(View::Game(this.catalog[games[i]].id)))
+                    } else {
+                        ("FRIEND", Icon::Friends, Go(View::Friends))
+                    };
+                    let on = this.zone(Rect(x, y, 169, 108), cmd);
+                    if i < games.len() {
+                        let g = this.catalog[games[i]].clone();
+                        this.game_art(p, art, g.id, &g.title);
+                    } else {
+                        let row = &friends[i - games.len()];
+                        p.shade(art, 0xacb2c9, 0.14, 0);
+                        this.avatar(p, Rect(x + 12, y + 16, 46, 46), row);
+                        p.title(Rect(x + 66, y + 30, 97, 18), 13, LIGHT, &row.title);
+                    }
+                    p.icon_sized(x + 8, y + 95, 16, icon, MUTED, BG);
+                    p.spaced(Rect(x + 25, y + 85, 144, 22), 12, MUTED, 0.5, Align::Left, label);
+                    if on {
+                        p.outline(art, FOCUS, 2, 2);
                     }
                 }
             });
-            if name.is_empty() {
-                name = format!("{} game{}", games.len(), if games.len() == 1 { "" } else { "s" });
-            }
-            p.label(Rect(LEFT, 256, RIGHT - LEFT, 24), 15, SUB, &name);
         }
         for (row, chars) in ["1234567890", "QWERTYUIOP", "ASDFGHJKL\u{8}", "ZXCVBNM .-"].into_iter().enumerate() {
             for (col, ch) in chars.chars().enumerate() {
-                let r = Rect(LEFT + col as i32 * 93, 292 + row as i32 * 58, 83, 50);
+                let r = Rect(LEFT + col as i32 * 90, 340 + row as i32 * 50, 85, 44);
                 self.key(p, r, ch);
             }
         }

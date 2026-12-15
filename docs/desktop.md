@@ -1,5 +1,16 @@
 # Desktop mode
 
+## 2026-12-14 — Search
+
+The top bar's field turns white with what is typed and a black disc to clear it. Under it, Steam's strip (All,
+Library, Friends, Store, Tools, with counts) and the games' wide art, 169x79 every 181.4 px, rows 140 apart from
+y 104, "In library" under each: measured on the web dashboard's search for "de". The panel's own keyboard takes the
+lower half, so one row and part of a second show at once; the rest scrolls. Store has no search here (a button opens
+the Store page) and Tools is always empty.
+
+A game's own page is not ported: the web page's never gets past its loading spinner in the browser, and none of the
+headset screenshots shows one.
+
 ## 2026-12-14 — The Library's strip, radio row and grid
 
 Same method as Home (below), on the web dashboard's Library, and the same tab strip in the code.

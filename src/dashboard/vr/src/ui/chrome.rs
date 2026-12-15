@@ -134,6 +134,21 @@ impl Panel {
             p.icon_sized(field.0 + 24, TOPBAR_H / 2, 18, Icon::Search, sink, sback);
             p.ital(Rect(field.0 + 42, 0, field.2 - 72, TOPBAR_H), 16, sink, "Search for games or profiles...");
         }
+        if self.view == View::Search {
+            // Searching, the field is white with what is typed, and a black disc clears it (measured 2026-12-14).
+            p.block(field, 0xffffff);
+            p.icon_sized(field.0 + 24, TOPBAR_H / 2, 18, Icon::Search, MUTED, 0xffffff);
+            let (text, ink) = if self.query.is_empty() { ("Search", MUTED) } else { (self.query.as_str(), INK) };
+            let w = p.label(Rect(field.0 + 42, 0, field.2 - 90, TOPBAR_H), 16, ink, text);
+            if !self.query.is_empty() {
+                p.block(Rect(field.0 + 43 + w, 10, 1, 20), INK);
+                let clear = Rect(W as i32 - 36, 6, 28, 28);
+                let on = self.zone(clear, ClearQuery);
+                p.circle(clear.0 + 14, clear.1 + 14, 13, if on { BLUE } else { 0x000000 });
+                p.icon_sized(clear.0 + 14, clear.1 + 14, 14, Icon::Close, 0xffffff, 0x000000);
+            }
+            return;
+        }
         // Steam's clear button sits 26 px from the field's right end (a 18 px glyph at x=904 in the 948 px frame)
         // and only appears when there is text. Ours closes the panel; it rests hidden like Steam's and shows,
         // on the focused pill, when pointed at.

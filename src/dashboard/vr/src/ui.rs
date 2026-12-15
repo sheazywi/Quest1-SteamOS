@@ -148,6 +148,8 @@ pub enum Command {
     LibraryTab(usize),
     LibraryVr(usize),
     LibrarySort,
+    SearchTab(usize),
+    ClearQuery,
     HomeTab(usize),
     SelectFriend(usize),
     FriendsFilter(usize),
@@ -213,6 +215,8 @@ pub struct Panel {
     pub bar_targets: Vec<(Rect, Command)>,
     pub menu: bool,
     pub library_tab: usize,
+    /// All, Library, Friends, Store, Tools.
+    pub search_tab: usize,
     pub library_vr: usize,
     pub library_alpha: bool,
     pub home_tab: usize,
@@ -299,9 +303,6 @@ impl Panel {
         self.scroll_target = 0.0;
         self.scroll_max = 0.0;
     }
-    pub fn scroll_is_horizontal(&self) -> bool {
-        self.view == View::Search
-    }
     /// Home's row `i`, drawn from `top` to `bottom` and `max` px wider than the page: how far it is turned.
     pub(super) fn shelf(&mut self, i: usize, band: (i32, i32), max: i32) -> i32 {
         // Only what shows counts: a row gone under the docked strip is not one to turn.
@@ -333,13 +334,7 @@ impl Panel {
             }
             return;
         }
-        let delta = if self.scroll_is_horizontal() {
-            if x.abs() >= y.abs() { x } else { -y }
-        } else if y != 0.0 {
-            -y
-        } else {
-            x
-        };
+        let delta = if y != 0.0 { -y } else { x };
         if delta == 0.0 {
             return;
         }
@@ -709,6 +704,19 @@ mod tests {
         let page = |t: &&(Rect, Command)| matches!(t.1, Go(View::Friends)) && t.0.0 >= LEFT;
         assert!(ui.targets.iter().filter(page).any(|t| t.0.1 > TOPBAR_H + 58));
         assert!(!ui.targets.iter().any(|t| t.1 == Go(View::Game(1))), "the recent games are gone above");
+    }
+    #[test]
+    fn search_tabs_narrow_it_and_the_disc_clears_it() {
+        let mut ui = Panel { view: View::Search, query: "game".into(), ..Default::default() };
+        ui.catalog.push(Game { id: 7, title: "Game 7".into(), ..Default::default() });
+        paint(&mut ui);
+        assert!(has(&ui, Go(View::Game(7))) && has(&ui, ClearQuery));
+        activate(&mut ui, SearchTab(2));
+        paint(&mut ui);
+        assert!(!has(&ui, Go(View::Game(7))), "friends only");
+        activate(&mut ui, ClearQuery);
+        paint(&mut ui);
+        assert!(ui.query.is_empty() && !has(&ui, ClearQuery));
     }
     #[test]
     fn a_row_scrolled_away_does_not_turn() {
