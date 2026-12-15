@@ -91,6 +91,7 @@ static vr::TrackedDeviceIndex_t grabDevice = vr::k_unTrackedDeviceIndexInvalid;
 static float grabLocal[3];
 static bool grabPulled; // the trigger was seen down: seeing it up ends the drag
 static void sync_parts();
+static bool make_part(VROverlayHandle_t *o, const char *key, const char *name);
 
 static bool find_stream_overlay(IVROverlay *ov, VROverlayHandle_t *out)
 {
@@ -552,6 +553,9 @@ extern "C" bool submit(uint64_t instance, uint64_t gpu, uint64_t device, uint64_
         ok = VROverlay()->SetOverlayTexture(panel, &tex) == VROverlayError_None || ok;
     if (quickPanel)
         ok = VROverlay()->SetOverlayTexture(quickPanel, &tex) == VROverlayError_None || ok;
+    // the side menu and the dock are cuts of the same picture (without this they stay empty)
+    for (auto o : {railPanel, dockPanel})
+        if (o) VROverlay()->SetOverlayTexture(o, &tex);
     return ok;
 }
 
@@ -595,6 +599,10 @@ extern "C" bool show(uint32_t w, uint32_t h)
         ov->SetOverlayFlag(quickPanel, VROverlayFlags_SendVRSmoothScrollEvents, true);
         ov->SetOverlayFlag(quickPanel, VROverlayFlags_MakeOverlaysInteractiveIfVisible, true);
         ov->SetOverlayFlag(quickPanel, VROverlayFlags_VisibleInDashboard, true);
+        // made now, so that the first picture submitted reaches them too
+        make_part(&railPanel, "quest1.native.rail", "Quest Menu");
+        make_part(&dockPanel, "quest1.native.dock", "Quest Dock");
+        make_part(&grabBar, "quest1.native.grab", "Quest Grab Bar");
     }
     if (standalone) {
         if (!quickPanel) return false;
