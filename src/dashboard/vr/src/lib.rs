@@ -666,6 +666,9 @@ fn run() -> Result<()> {
     if !unsafe { show(W, H) } {
         return Err(ash::vk::Result::ERROR_INITIALIZATION_FAILED);
     }
+    // Again, now that every window exists: the side menu and the dock were made by show(), and only a submitted
+    // picture reaches them.
+    renderer.draw(|p| ui.paint(p))?;
     let mut last = Instant::now();
     let mut stats = last;
     let mut dock_time = last;

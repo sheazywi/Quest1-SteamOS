@@ -1156,6 +1156,10 @@ between and around them (an 85 % version was built and rejected).
 Asked for: the side menu and the dock close and curved round the user, and SteamOS's thin bar to move the dashboard.
 The one 1024x608 texture is cut into overlays with `SetOverlayTextureBounds` (`bridge.cpp`, `sync_parts`):
 
+Measured on the headset (2026-12-15): all four windows draw (a silhouette of a snapshot), and
+`ComputeOverlayIntersection` gives coordinates over the whole texture, not over the cut, so every window uses the
+texture's size as its mouse scale. New overlays stay empty until a picture is submitted after they are made.
+
 | window | place, from the page | curve |
 |---|---|---|
 | page (`quickPanel`) | where the panel was | the user's curvature setting |
@@ -1170,5 +1174,5 @@ Ours keeps the panel's own distance setting, so the offsets above are chosen, no
 The bar: the trigger takes hold, the dashboard's place is kept in the controller's frame and it keeps facing the head
 (0.8 to 4 m); haptics through `TriggerLaserMouseHapticVibration` when the laser comes onto it, on taking hold and on
 letting go. Opening the dashboard again centres it in front, as before. Only in our own dashboard: with Steam's host
-as the dashboard, SteamVR places and moves the panel. Not yet judged worn (drag feel, haptics, offsets).
+as the dashboard, SteamVR places and moves the panel. Not yet judged worn (clicks on each window, drag feel, haptics, offsets).
 

@@ -91,6 +91,7 @@ static vr::TrackedDeviceIndex_t grabDevice = vr::k_unTrackedDeviceIndexInvalid;
 static float grabLocal[3];
 static bool grabPulled; // the trigger was seen down: seeing it up ends the drag
 static void sync_parts();
+static bool device_pose(vr::TrackedDeviceIndex_t d, HmdMatrix34_t *m, HmdVector3_t *head);
 static bool make_part(VROverlayHandle_t *o, const char *key, const char *name);
 
 static bool find_stream_overlay(IVROverlay *ov, VROverlayHandle_t *out)
@@ -555,7 +556,11 @@ extern "C" bool submit(uint64_t instance, uint64_t gpu, uint64_t device, uint64_
         ok = VROverlay()->SetOverlayTexture(quickPanel, &tex) == VROverlayError_None || ok;
     // the side menu and the dock are cuts of the same picture (without this they stay empty)
     for (auto o : {railPanel, dockPanel})
-        if (o) VROverlay()->SetOverlayTexture(o, &tex);
+        if (o) {
+            static int failures;
+            const auto err = VROverlay()->SetOverlayTexture(o, &tex);
+            if (err != VROverlayError_None && failures++ < 4) fprintf(stderr, "q1-panel: window texture (err=%d)\n", (int)err);
+        }
     return ok;
 }
 
@@ -686,7 +691,9 @@ static void cut(VROverlayHandle_t o, const Part &p, float metres, float curve, c
 {
     auto ov = VROverlay();
     VRTextureBounds_t bounds = {p.x / 1024.f, p.y / 608.f, (p.x + p.w) / 1024.f, (p.y + p.h) / 608.f};
-    HmdVector2_t scale = {p.w, p.h};
+    // SteamVR's laser coordinates run over the whole texture, bounds or not (ComputeOverlayIntersection, probed on the
+    // headset 2026-12-15): with the texture's size as the scale they are the panel's own, in every window.
+    HmdVector2_t scale = {1024, 608};
     HmdMatrix34_t m = mul(anchorM, local);
     ov->SetOverlayTextureBounds(o, &bounds);
     ov->SetOverlayMouseScale(o, &scale);
@@ -711,9 +718,12 @@ static void grab_look(bool lit)
                 p[0] = p[1] = p[2] = 255;
                 p[3] = (uint8_t)(255 * (cover < 0 ? 0 : cover > 1 ? 1 : cover));
             }
-        drawn = ov->SetOverlayRaw(grabBar, px, 440, 40, 4) == VROverlayError_None;
+        const auto err = ov->SetOverlayRaw(grabBar, px, 440, 40, 4);
+        static int failures;
+        if (err != VROverlayError_None && failures++ < 4) fprintf(stderr, "q1-panel: grab bar picture (err=%d)\n", (int)err);
+        drawn = err == VROverlayError_None;
     }
-    ov->SetOverlayColor(grabBar, lit ? 1.f : 0.42f, lit ? 1.f : 0.45f, lit ? 1.f : 0.49f);
+    ov->SetOverlayColor(grabBar, lit ? 1.f : 0.2f, lit ? 1.f : 0.22f, lit ? 1.f : 0.26f);
     ov->SetOverlayWidthInMeters(grabBar, lit ? 0.55f : 0.5f);
 }
 
@@ -1475,18 +1485,16 @@ extern "C" int next_event(float *x, float *y)
             VRSystem()->AcknowledgeQuit_Exiting();
             return -1;
         }
-    // The three windows are cuts of the same 1024x608 texture as the dashboard overlay: their mouse coordinates are
-    // brought back to the texture's (y from its bottom), then the event numbers are the same.
-    const struct { VROverlayHandle_t o; const Part &part; } windows[] = {
-        {quickPanel, PAGE_PART}, {railPanel, RAIL_PART}, {dockPanel, DOCK_PART}};
-    for (const auto &[o, part] : windows)
+    // The three windows are cuts of the same 1024x608 texture as the dashboard overlay, and give its coordinates
+    // (see cut): same event numbers.
+    for (auto o : {quickPanel, railPanel, dockPanel})
         while (quickState == 2 && o && VROverlay()->PollNextOverlayEvent(o, &ev, sizeof(ev))) {
             if (ev.eventType == VREvent_Quit || ev.eventType == VREvent_OverlayClosed)
                 return -1;
             if (ev.eventType == VREvent_MouseMove || (ev.eventType == VREvent_MouseButtonDown &&
                 ev.data.mouse.button == VRMouseButton_Left)) {
-                *x = ev.data.mouse.x + part.x;
-                *y = ev.data.mouse.y + (608 - part.y - part.h);
+                *x = ev.data.mouse.x;
+                *y = ev.data.mouse.y;
                 // In standalone mode quickPanel is the main panel (1/2); otherwise 7/8 so
                 // Back returns to the dashboard.
                 if (standalone)
