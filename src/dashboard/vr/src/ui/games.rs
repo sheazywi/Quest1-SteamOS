@@ -35,7 +35,8 @@ impl Panel {
         let vr = self.catalog.iter().any(|g| g.id == id && g.vr_only);
         Run(if vr { Action::StreamVr(id) } else { Action::Stream(id) })
     }
-    /// Covers in Steam's grid; pointing at one shows its name over its foot.
+    /// Covers in Steam's grid, a little dim until pointed at: then 141x212, full, over a deeper shadow (measured with
+    /// the pointer over one, 2026-12-14).
     pub(super) fn grid(&mut self, p: &Pen, area: Rect, games: &[usize], open: impl Fn(u32) -> Command) {
         let rows = games.len().div_ceil(COLS as usize);
         self.list(p, area, ROW, rows, |this, row, y| {
@@ -43,11 +44,13 @@ impl Panel {
                 let x = area.0 + 8 + (col as f64 * 186.2) as i32;
                 let r = Rect(x, y + 8, COVER_W, COVER_H);
                 let g = this.catalog[at].clone();
-                p.shade(Rect(r.0, r.1 + 4, r.2 + 2, r.3 + 2), 0, 0.25, 4);
-                if this.cover(p, r, &g, open(g.id)) {
-                    let foot = Rect(r.0, r.bottom() - 41, r.2, 41);
-                    p.shade(foot, 0x0e141b, 0.92, 0);
-                    p.put(Rect(foot.0 + 4, foot.1, foot.2 - 8, 41), 14, LIGHT, false, Align::Center, &g.title);
+                let on = this.zone(r, open(g.id));
+                let r = if on { Rect(r.0 - 3, r.1 - 5, 141, 212) } else { r };
+                let (drop, a) = if on { (12, 0.5) } else { (4, 0.25) };
+                p.shade(Rect(r.0, r.1 + drop, r.2, r.3), 0, a, 5);
+                this.cover_art(p, r, &g);
+                if !on {
+                    p.shade(r, 0, 0.1, 2);
                 }
             }
         });
@@ -158,7 +161,7 @@ impl Panel {
 
         let games = if now <= 1 { games } else { vec![] };
         let friends = if now == 0 || now == 2 { friends } else { vec![] };
-        let area = Rect(LEFT, 98, RIGHT - LEFT, 236);
+        let area = Rect(LEFT, 98, RIGHT - LEFT, 228); // the second row's pictures whole, above the keys
         if now == 3 {
             self.set_scroll_max(0.0);
             p.put(Rect(LEFT, 140, RIGHT - LEFT, 30), 16, SUB, false, Align::Center, "The store is searched on its page");

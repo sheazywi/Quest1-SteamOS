@@ -719,6 +719,22 @@ mod tests {
         assert!(ui.query.is_empty() && !has(&ui, ClearQuery));
     }
     #[test]
+    fn library_filters_and_steps_through_its_tabs() {
+        let mut ui = Panel { view: View::Library, library_tab: 1, ..Default::default() };
+        paint(&mut ui);
+        assert!(has(&ui, LibraryVr(1)));
+        let at = |x: i32| ui.targets.iter().find(|t| t.0.0 == x && t.0.2 == 32).map(|t| t.1);
+        assert_eq!((at(LEFT), at(965)), (Some(LibraryTab(0)), Some(LibraryTab(2))));
+    }
+    #[test]
+    fn downloads_can_be_removed_and_started() {
+        let row = |key: &str, app| Row { key: key.into(), app, title: format!("G{app}"), ..Default::default() };
+        let mut ui = Panel { view: View::Downloads, ..Default::default() };
+        ui.rows = vec![row("active", 1), row("queued", 2)];
+        paint(&mut ui);
+        assert!(has(&ui, Transfer("remove", 1)) && has(&ui, Transfer("now", 2)));
+    }
+    #[test]
     fn a_row_scrolled_away_does_not_turn() {
         let mut ui = Panel { home_tab: 2, ..Default::default() };
         ui.home_recommended = vec![Row::default(); 12];

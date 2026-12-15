@@ -3,18 +3,32 @@
 ## 2026-12-14 — Downloads, Media and the chat
 
 Downloads is laid out as the web dashboard's (1024x608): the download under way in the top 240 px, a 1 px line
-(white at 10 %), then "Up Next" (20 px, the count in `#8b929a`, a 2 px rule, "Auto-updates enabled" at the right)
-and, as on the headset, "Scheduled" and "Completed" under their own headings. "Auto-updates enabled" is Steam's
-wording; the panel does not read the setting.
+(white at 10 %), then "Up Next" (the count in `#8b929a` and a 2 px rule) and, as on the headset, "Scheduled" and "Completed" under
+their own headings. Steam's "Auto-updates enabled" at the right of the rule is left out: the panel does not read
+that setting.
 
-Media: with no screenshots, Steam's grey card and its two sentences (the web page's also offers game recordings,
-left out); with some, three columns edge to edge as on the headset, without a header.
+Media: with no screenshots, Steam's grey card and heading, with a sentence of our own under it (Steam's names a
+button to press, which the Quest does not have; it also offers game recordings, left out); with some, three columns edge to edge as on the headset, without a header.
 
 The Friends page drew a chat history it did not have: two fixed dates, an invitation and "is playing". It now says
 that messages are read in Steam's chat.
 
 Store is a web page in Steam (and "not available" on the headset over Steam Link), and neither it nor the web
 dashboard's Friends page renders in the browser, so those two, News and Notifications keep their layout.
+
+Ink boxes, the web page's against the preview's (x0, y0, x1, y1):
+
+| what | web page | preview |
+| --- | --- | --- |
+| Downloads "Up Next" | 101,262,178,280 | 101,261,179,281 |
+| Downloads empty line | 104,294,368,308 | 104,294,360,309 |
+| Media heading | 207,91,894,141 | 215,89,885,143 |
+| Search first picture | 103,104,271,182 | 103,104,271,182 |
+| Search "In library" | 103,192,200,207 | 104,192,201,205 |
+
+A Library cover is a little dim (`brightness(0.9)`) until pointed at, then 141x212 with a deeper shadow and no name
+written on it. The blue bar the web page puts across every cover is its download bar, full because the browser
+shim says so: the headset's covers have none, so Home's covers lost theirs too.
 
 ## 2026-12-14 — Search
 
@@ -38,8 +52,9 @@ Same method as Home (below), on the web dashboard's Library, and the same tab st
 | grid | from y 162; 134x201 covers, 5 columns 186.2 apart from x 111, rows 243 apart, first at y 170 | by eye |
 | sort and filter | a translucent block, 40 px buttons, 12 px bold uppercase; raised here above the panel's dock | by eye |
 
-Steam's Library has All games, Installed and Non-Steam; the panel keeps its own four (All games, Installed, PC games,
-Recent) and Collections, which its data can fill. `cargo test --lib`: 45 passed. Not checked on the headset.
+Steam's Library has All games, Installed and Non-Steam (the headset's also Favorites, Collections and Soundtracks);
+the panel keeps its own four (All games, Installed, PC games, Recent) and Collections, which its data can fill. The
+grid has 5 columns, as the web page's DOM. `cargo test --lib`: 45 passed. Not checked on the headset.
 
 ## 2026-12-14 — Home's tabs: one page going up and down, as Steam's
 

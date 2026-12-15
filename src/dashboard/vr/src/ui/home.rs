@@ -161,16 +161,17 @@ impl Panel {
                 let art = this.covers.game(this.catalog[i as usize].id, r.2, r.3);
                 this.glow(p, &art);
             }
+            // Steam's rule for the label: white at .7 while the row is in focus, about #b5b6b8 on the page.
             p.title(Rect(LEFT, up(61), 420, 30), 22, 0xb5b6b8, "Recent Games");
             this.with_clip(p, clip, |this| {
                 for &(i, r) in &seen {
                     let g = this.catalog[i as usize].clone();
-                    // The art 430x201 (small cards 134x201) carries Steam's blue underline at its bottom edge; the
-                    // game's name and playtime sit under it, on the page.
+                    // The art is 430x201 (small cards 134x201); the game's name and playtime sit under it, on the page.
+                    // The web page's blue bar across each cover is its download bar, full because the browser shim
+                    // says so: the headset's covers have none (2026-12-14).
                     let art = Rect(r.0, r.1, r.2 - 12, 201);
                     let on = this.zone(r, Go(View::Game(g.id)));
                     this.game_art(p, art, g.id, &g.title);
-                    p.block(Rect(art.0, art.bottom() - 3, art.2, 3), BLUE);
                     if on {
                         this.ring(p, art);
                     }

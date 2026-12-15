@@ -132,6 +132,7 @@ fn pages(ui: &Panel) -> Vec<(&'static str, View, Setup)> {
                 ..Default::default()
             }).collect()
         }),
+        ("downloads-empty", View::Downloads, none),
         ("news", View::News, none),
         ("article", View::Article(1), none),
         ("notifications", View::Notifications, |ui| {

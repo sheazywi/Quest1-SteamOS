@@ -305,6 +305,14 @@ impl Panel {
     }
     pub(super) fn cover(&mut self, p: &Pen, r: Rect, g: &Game, cmd: Command) -> bool {
         let on = self.zone(r, cmd);
+        self.cover_art(p, r, g);
+        if on {
+            self.ring(p, r);
+        }
+        on
+    }
+    /// A game's cover, with where it can be played from.
+    pub(super) fn cover_art(&mut self, p: &Pen, r: Rect, g: &Game) {
         self.game_art(p, r, g.id, &g.title);
         let tag = match (g.pc, g.vr) {
             (true, true) => "PC · VR",
@@ -318,10 +326,6 @@ impl Panel {
             p.shade(b, 0x080b10, 0.8, 5);
             p.put(b, 11, LIGHT, true, Align::Center, tag);
         }
-        if on {
-            self.ring(p, r);
-        }
-        on
     }
     pub(super) fn ring(&self, p: &Pen, r: Rect) {
         p.outline(r, FOCUS, crate::art::radius(r.2, r.3), 3);

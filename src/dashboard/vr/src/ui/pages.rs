@@ -140,6 +140,9 @@ impl Panel {
             buttons.push((Icon::Minus, "Pause All", Transfer("pause", 0)));
         }
         self.actions(p, &buttons);
+        // The top is a surface of its own, shadow under it, download or not.
+        p.shade(Rect(MAIN_X, 240, MAIN_W, 8), 0, 0.3, 0);
+        p.block(Rect(MAIN_X, TOPBAR_H, MAIN_W, 240 - TOPBAR_H), BG);
         let rows = self.rows.clone();
         let now = rows.iter().position(|r| matches!(r.key.as_str(), "active" | "paused"));
         if let Some(row) = now.map(|i| &rows[i]) {
@@ -157,7 +160,7 @@ impl Panel {
         let cap = Rect(LEFT - 3, 220, 266, 20);
         p.block(cap, 0x1a3f66);
         p.put(cap, 10, LIGHT, true, Align::Center, "MANAGING DOWNLOADS FOR  THIS DEVICE");
-        p.shade(Rect(MAIN_X, 240, MAIN_W, 1), 0xffffff, 0.1, 0);
+        p.shade(Rect(MAIN_X, 240, MAIN_W, 1), 0xffffff, 0.06, 0);
 
         // Headings and rows share one pitch, so the whole lower half scrolls as one list.
         enum Item {
@@ -180,21 +183,16 @@ impl Panel {
         let area = Rect(LEFT, 242, RIGHT - LEFT, SURFACE - 242);
         self.list(p, area, 56, items.len(), |this, i, y| match items[i] {
             Item::Head(name, n) => {
-                p.medium(Rect(LEFT - 3, y + 11, 200, 34), 19, LIGHT, name);
-                let x = LEFT - 3 + p.width(19, false, name) + 10;
+                p.medium(Rect(LEFT - 3, y + 11, 200, 34), 21, LIGHT, name);
+                let x = LEFT - 3 + p.width(21, false, name) + 8;
                 let count = format!("({n})");
-                p.label(Rect(x, y + 14, 60, 30), 14, MUTED, &count);
-                let from = x + p.width(14, false, &count) + 10;
-                let right = if name == "Up Next" { 834 } else { RIGHT };
-                p.shade(Rect(from, y + 27, right - from, 2), 0x67707b, 0.3, 0);
-                if name == "Up Next" {
-                    let auto = Rect(844, y + 20, RIGHT - 844, 16);
-                    p.put(auto, 11, MUTED, true, Align::Right, "AUTO-UPDATES ENABLED");
-                }
+                p.label(Rect(x, y + 14, 60, 30), 13, MUTED, &count);
+                let from = x + p.width(13, false, &count) + 10;
+                p.shade(Rect(from, y + 27, RIGHT - from, 2), 0x67707b, 0.3, 0);
             }
             Item::Nothing => {
-                let r = Rect(LEFT + 1, y - 6, area.2, 22);
-                p.label(r, 14, mix(0xffffff, SURFACE2, 0.5), "There are no downloads in the queue");
+                let r = Rect(LEFT + 1, y - 9, area.2, 22);
+                p.label(r, 15, mix(0xffffff, SURFACE2, 0.5), "There are no downloads in the queue");
             }
             Item::Game(at) => {
                 let (r, row) = (Rect(LEFT, y, area.2, 50), &rows[at]);
@@ -323,7 +321,7 @@ impl Panel {
                 (83, "Here's where you'll find the screenshots, clips, and game"),
                 (114, "recordings you've taken in game."),
             ] {
-                p.put(Rect(x, y, width, 31), 22, 0xdcdedf, true, Align::Center, line);
+                p.put(Rect(x - 20, y, width + 40, 31), 24, 0xdcdedf, true, Align::Center, line);
             }
             let about = "Screenshots you take while in game show up here.";
             p.put(Rect(x, 169, width, 16), 14, 0xb8bcbf, false, Align::Center, about);
