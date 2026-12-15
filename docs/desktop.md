@@ -39,7 +39,7 @@ The Friends page drew a chat history it did not have: two fixed dates, an invita
 that messages are read in Steam's chat. Its layout then
 follows the headset capture: a 260 px list under the heading and three icon tabs (All, Online, Playing), rows of 40 px
 with a 31 px avatar and its status bar, the chosen friend's header with two buttons that open Steam's chat, and the
-"Hold Y to send a quick message" bar along the foot. Positions are by eye: the capture is a curved panel seen at an angle.
+"Hold Y to send a quick message" bar along the foot. Positions are by eye: the capture is a curved panel seen at an angle. The Online tab borrows the bell glyph: the panel has no presence icon yet.
 
 The pages' own buttons (Refresh, Reset this page, Pause All, Cancel...) had been painted before the top bar, so under
 it: unseen, yet clickable. The bar now draws them, and the search field ends where they start (test
