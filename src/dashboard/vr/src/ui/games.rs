@@ -48,27 +48,49 @@ impl Panel {
         });
     }
     pub(super) fn library_page(&mut self, p: &Pen) {
+        // Matches Screenshot_5.png: centered uppercase category tabs with < >, centered white-active ALL|VR|NON-VR
+        // segmented bar, 6-column sharp portrait cover grid, and floating bottom-right sort/filter pill.
         let count = |f: fn(&Game) -> bool| self.catalog.iter().filter(|g| f(g)).count();
-        let names = [
-            format!("All  {}", self.catalog.len()),
-            format!("Headset  {}", count(|g| g.installed)),
-            format!("PC  {}", count(|g| g.pc)),
-            format!("Recent  {}", count(|g| g.recent > 0)),
+        let mut entries: Vec<(String, String, Command, bool)> = vec![
+            ("ALL GAMES".into(), self.catalog.len().to_string(), LibraryTab(0), self.library_tab == 0 && self.library_set == 0),
+            ("INSTALLED".into(), count(|g| g.installed).to_string(), LibraryTab(1), self.library_tab == 1 && self.library_set == 0),
+            ("PC GAMES".into(), count(|g| g.pc).to_string(), LibraryTab(2), self.library_tab == 2 && self.library_set == 0),
+            ("RECENT".into(), count(|g| g.recent > 0).to_string(), LibraryTab(3), self.library_tab == 3 && self.library_set == 0),
         ];
-        let tabs: Vec<_> = names.iter().enumerate().map(|(i, s)| (s.as_str(), LibraryTab(i))).collect();
-        self.choices(p, LEFT, 62, 34, &tabs, self.library_tab);
-        let kinds = [("All", LibraryVr(0)), ("VR", LibraryVr(1)), ("Flat", LibraryVr(2))];
-        self.choices(p, 520, 62, 34, &kinds, self.library_vr);
         if !self.collections.is_empty() {
-            let name = match self.library_set.checked_sub(1).and_then(|i| self.collections.get(i)) {
-                Some(set) => set.0.clone(),
-                None => "Collections".into(),
-            };
-            let look = if self.library_set > 0 { Look::Primary } else { Look::Plain };
-            self.button(p, Rect(688, 62, 156, 34), look, Some(Icon::Down), &name, LibrarySets(true));
+            entries.push((
+                "COLLECTIONS".into(),
+                self.collections.len().to_string(),
+                LibrarySets(true),
+                self.library_set > 0,
+            ));
         }
-        let sort = if self.library_alpha { "A to Z" } else { "Last played" };
-        self.button(p, Rect(RIGHT - 156, 62, 156, 34), Look::Plain, Some(Icon::Sort), sort, LibrarySort);
+        p.icon(LEFT + 10, 60, Icon::Prev, SUB, BG);
+        p.icon(RIGHT - 10, 60, Icon::Next, SUB, BG);
+        let widths: Vec<i32> = entries
+            .iter()
+            .map(|(t, c, _, _)| p.width(11, true, t) + p.width(11, false, c) + 30)
+            .collect();
+        let total: i32 = widths.iter().sum::<i32>() + (entries.len().saturating_sub(1) as i32) * 8;
+        let mut tx = MAIN_X + (MAIN_W - total) / 2;
+        for ((title, cnt, cmd, active), w) in entries.into_iter().zip(widths) {
+            let r = Rect(tx, 46, w, 28);
+            let on = self.zone(r, cmd);
+            if on || active {
+                p.round(r, if on { FOCUS } else { PILL_ON }, 14);
+            }
+            let tw = p.width(11, true, &title);
+            let t_ink = if on { INK } else if active { LIGHT } else { 0xb8bcbf };
+            let c_ink = if on { 0x46525f } else { SUB };
+            p.put(Rect(r.0 + 12, r.1, tw + 2, r.3), 11, t_ink, true, Align::Left, &title);
+            p.put(Rect(r.0 + 18 + tw, r.1, w - tw - 22, r.3), 11, c_ink, false, Align::Left, &cnt);
+            tx += w + 8;
+        }
+
+        // Centered ALL | VR | NON-VR pill with solid white active segment (Screenshot_5.png)
+        let kinds = [("ALL", LibraryVr(0)), ("VR", LibraryVr(1)), ("NON-VR", LibraryVr(2))];
+        let seg_total = 78 * kinds.len() as i32;
+        self.white_choices(p, MAIN_X + (MAIN_W - seg_total) / 2, 82, 28, &kinds, self.library_vr);
 
         let (tab, vr) = (self.library_tab, self.library_vr);
         let set = self.library_set.checked_sub(1).and_then(|i| self.collections.get(i)).map(|s| &s.1);
@@ -90,11 +112,38 @@ impl Panel {
         if self.library_alpha {
             games.sort_by_cached_key(|&i| self.catalog[i].title.to_lowercase())
         }
-        let area = Rect(LEFT, 110, RIGHT - LEFT, SURFACE - 110);
+        let area = Rect(LEFT, 120, RIGHT - LEFT, SURFACE - 120);
         if games.is_empty() {
             return self.empty(p, area, Icon::Library, "No games here");
         }
-        self.grid(p, area, &games, |id| Go(View::Game(id)))
+        self.grid(p, area, &games, |id| Go(View::Game(id)));
+
+        // Floating bottom-right sort/filter pill over the grid (Screenshot_5.png)
+        let sort = if self.library_alpha { "ALPHABETICAL" } else { "LAST PLAYED" };
+        let sort_w = p.width(11, true, sort) + 38;
+        let has_sets = !self.collections.is_empty();
+        let filt_w = if has_sets { 74 } else { 0 };
+        let bar_w = sort_w + filt_w;
+        let bar = Rect(RIGHT - bar_w - 4, SURFACE - 40, bar_w, 32);
+        p.shade(bar, 0x161c24, 0.94, 2);
+        p.outline(bar, 0x323a46, 2, 1);
+        let sr = Rect(bar.0, bar.1, sort_w, bar.3);
+        let son = self.zone(sr, LibrarySort);
+        if son {
+            p.round(sr, FOCUS, 2);
+        }
+        let sink = if son { INK } else { LIGHT };
+        p.icon(sr.0 + 16, sr.1 + 16, Icon::Sort, sink, if son { FOCUS } else { 0x161c24 });
+        p.put(Rect(sr.0 + 30, sr.1, sr.2 - 34, sr.3), 11, sink, true, Align::Left, sort);
+        if has_sets {
+            p.block(Rect(bar.0 + sort_w, bar.1 + 6, 1, 20), 0x323a46);
+            let fr = Rect(bar.0 + sort_w + 1, bar.1, filt_w - 1, bar.3);
+            let fon = self.zone(fr, LibrarySets(true));
+            if fon {
+                p.round(fr, FOCUS, 2);
+            }
+            p.put(fr, 11, if fon { INK } else { LIGHT }, true, Align::Center, "FILTER");
+        }
     }
     /// The user's collections, over the library.
     pub(super) fn sets_popup(&mut self, p: &Pen) {
@@ -110,14 +159,14 @@ impl Panel {
         games
     }
     pub(super) fn search_page(&mut self, p: &Pen) {
-        let field = Rect(LEFT + 160, 11, 620, 36);
-        p.round(field, RAISED, 18);
-        p.icon(field.0 + 22, field.1 + 18, Icon::Search, SUB, RAISED);
-        let hint = "Type a game's name";
+        let field = Rect(MAIN_X + 98, 5, 520, 28);
+        p.round(field, 0x1d232c, 3);
+        p.icon(field.0 + 16, field.1 + 14, Icon::Search, LIGHT, 0x1d232c);
+        let hint = "Search for games or profiles...";
         let (text, ink) = if self.query.is_empty() { (hint, SUB) } else { (self.query.as_str(), LIGHT) };
-        let w = p.label(Rect(field.0 + 42, field.1, field.2 - 60, 36), 16, ink, text);
+        let w = p.label(Rect(field.0 + 34, field.1, field.2 - 44, 28), 14, ink, text);
         if !self.query.is_empty() {
-            p.block(Rect(field.0 + 45 + w, field.1 + 9, 2, 18), BLUE);
+            p.block(Rect(field.0 + 37 + w, field.1 + 6, 2, 16), BLUE);
         }
 
         let q = self.query.to_lowercase();

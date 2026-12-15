@@ -28,13 +28,20 @@ unsafe extern "C" {
 }
 // The bottom dock alone, as its own surface: the size and place it has in the panel.
 pub const BAR_W: u32 = 860;
-pub const BAR_H: u32 = 56;
+pub const BAR_H: u32 = 50;
 const DOCK_X: i32 = 112;
-const DOCK_Y: i32 = 544;
-// The page: the rounded surface above the dock, its rail on the left, its content between LEFT and RIGHT.
-const SURFACE: i32 = 532;
-const LEFT: i32 = 88;
-const RIGHT: i32 = 1008;
+const DOCK_Y: i32 = 552;
+// The floating left rail sits detached beside the main panel, as in SteamOS / SteamVR 2.x.
+const RAIL_X: i32 = 6;
+const RAIL_Y: i32 = 72;
+const RAIL_W: i32 = 46;
+// The main panel surface: sharp 2 px corners, dark #0e141b, to the right of the floating rail.
+const MAIN_X: i32 = 62;
+const MAIN_W: i32 = W as i32 - MAIN_X;
+const SURFACE: i32 = 542;
+const TOPBAR_H: i32 = 38;
+const LEFT: i32 = 82;
+const RIGHT: i32 = 1004;
 #[derive(Default, PartialEq, Clone, Copy, Debug)]
 pub enum View {
     #[default]
@@ -404,7 +411,9 @@ impl Panel {
         if self.bar_only {
             return self.dock(p, true);
         }
-        p.round(Rect(0, 0, W as i32, SURFACE), BG, 18);
+        // Main curved SteamOS panel surface (sharp 2 px corners, subtle border, detached from left rail)
+        p.round(Rect(MAIN_X, 0, MAIN_W, SURFACE), BG, 2);
+        p.outline(Rect(MAIN_X + 1, 1, MAIN_W - 2, SURFACE - 2), BORDER, 2, 1);
         self.rail(p);
         match self.view {
             View::Home => self.home_page(p),
@@ -646,9 +655,9 @@ mod tests {
             ..Default::default()
         }];
         let px = paint(&mut ui);
-        assert_eq!(pixel(&px, 34, 31), [0, 255, 0, 255]); // the rail
-        assert_eq!(pixel(&px, 117, 139), [0, 0, 255, 255]); // the list
-        assert_eq!(pixel(&px, 500, 180), [0, 0, 255, 255]); // the profile
+        assert_eq!(pixel(&px, 954, 19), [0, 255, 0, 255]); // the top bar
+        assert_eq!(pixel(&px, 100, 129), [0, 0, 255, 255]); // the list
+        assert_eq!(pixel(&px, 392, 68), [0, 0, 255, 255]); // the profile
         let _ = std::fs::remove_file(green);
         let _ = std::fs::remove_file(red);
     }

@@ -244,9 +244,9 @@ fn load(path: &Path, w: i32, h: i32) -> Option<Picture> {
     corners(&mut px, w, h);
     Some(Picture { px, tint })
 }
-/// The corner radius of a picture this size (the pages draw its outline with the same one).
-pub fn radius(w: i32, h: i32) -> i32 {
-    if w.min(h) < 64 { 6 } else { 10 }
+/// The corner radius of a picture this size (SteamOS uses crisp 3 px corners on covers and avatars).
+pub fn radius(_w: i32, _h: i32) -> i32 {
+    3
 }
 fn corners(px: &mut [u8], w: i32, h: i32) {
     let r = radius(w, h).min(w / 2).min(h / 2);

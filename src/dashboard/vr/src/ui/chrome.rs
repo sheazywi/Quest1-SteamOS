@@ -1,12 +1,26 @@
 //! What surrounds the pages: the rail, the header, the dock, the menu and the messages.
 use super::*;
-use crate::{art::Art, device::Action};
+use crate::device::Action;
 use kit::Look;
 
-const RAIL: u32 = 0x0b1017;
-const DOCK: u32 = 0x18202a;
+const RAIL: u32 = 0x171d25;
+const DOCK: u32 = 0x171d25;
+const TOPBAR: u32 = 0x0b1016;
+
+const RAIL_ITEMS: [(&str, View, Icon); 9] = [
+    ("Home", View::Home, Icon::Home),
+    ("Library", View::Library, Icon::Library),
+    ("Store", View::Store, Icon::Store),
+    ("Friends & Chat", View::Friends, Icon::Friends),
+    ("Media", View::Shots, Icon::Media),
+    ("Downloads", View::Downloads, Icon::Downloads),
+    ("Steam Settings", View::Controls, Icon::Settings),
+    ("VR & My PC", View::Link, Icon::Headset),
+    ("Power", View::Power, Icon::Power),
+];
 
 impl View {
+    #[allow(dead_code)]
     fn title(self) -> &'static str {
         match self {
             View::Home => "Recent games",
@@ -47,132 +61,150 @@ impl Panel {
         }
     }
     pub(super) fn rail(&mut self, p: &Pen) {
-        // the panel's left edge, in a darker tone
-        p.clip(Rect(0, 0, 68, SURFACE), || p.round(Rect(0, 0, W as i32, SURFACE), RAIL, 18));
-        let me = Rect(15, 12, 38, 38);
-        let on = self.zone(me, Go(View::Friends));
-        let art = match &self.avatar {
-            Some(path) => self.covers.file(path, me.2, me.3),
-            None => Art::Missing,
-        };
-        if !self.picture(p, me, &art) {
-            p.round(me, 0x294666, 6);
-            p.icon(me.0 + 20, me.1 + 19, Icon::Friends, 0xaad2ff, 0x294666);
-        }
-        if on {
-            self.ring(p, me);
-            self.hint = Some((Rect(70, me.1, 0, me.3), "Friends"));
-        }
+        // Floating detached SteamOS VR navigation rail on the left (sharp 2 px corners, 1 px border).
+        let row_h = 44;
+        let gap = 10; // separator gap above Power
+        let rail_h = RAIL_ITEMS.len() as i32 * row_h + gap + 8;
+        let box_r = Rect(RAIL_X, RAIL_Y, RAIL_W, rail_h);
+        p.round(box_r, RAIL, 2);
+        p.outline(box_r, BORDER, 2, 1);
+
         let now = self.section();
-        for (i, (name, view, icon)) in [
-            ("Home", View::Home, Icon::Home),
-            ("Library", View::Library, Icon::Library),
-            ("My PC", View::Link, Icon::Screen),
-            ("Store", View::Store, Icon::Store),
-            ("Friends", View::Friends, Icon::Friends),
-            ("Media", View::Shots, Icon::Media),
-            ("Downloads", View::Downloads, Icon::Downloads),
-            ("Settings", View::Controls, Icon::Settings),
-            ("Power", View::Power, Icon::Power),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let r = Rect(10, 62 + i as i32 * 51, 48, 46);
+        for (i, (name, view, icon)) in RAIL_ITEMS.into_iter().enumerate() {
+            let extra = if i == RAIL_ITEMS.len() - 1 { gap } else { 0 };
+            if i == RAIL_ITEMS.len() - 1 {
+                let div_y = RAIL_Y + 4 + i as i32 * row_h + 4;
+                p.block(Rect(RAIL_X + 2, div_y, RAIL_W - 4, 1), 0x1c3a5e);
+            }
+            let r = Rect(RAIL_X + 1, RAIL_Y + 4 + i as i32 * row_h + extra, RAIL_W - 2, row_h);
             let on = self.zone(r, Go(view));
             let here = now == view;
             let (back, ink) = match (on, here) {
-                (true, _) => (FOCUS, INK),
-                (_, true) => (0x26313e, LIGHT),
-                _ => (RAIL, SUB),
+                (true, _) => (0x48505e, LIGHT),
+                (_, true) => (0x232a35, LIGHT),
+                _ => (RAIL, if view == View::Power { DIM } else { 0xb8bcbf }),
             };
             if on || here {
-                p.round(r, back, 10);
+                p.block(r, back);
             }
             if here {
-                p.round(Rect(2, r.1 + 12, 4, 22), BLUE, 2);
+                p.block(Rect(RAIL_X, r.1 + 7, 3, row_h - 14), BLUE);
             }
-            p.icon(r.0 + 24, r.1 + 23, icon, ink, back);
+            p.icon(r.0 + r.2 / 2, r.1 + r.3 / 2, icon, ink, back);
             if on {
-                self.hint = Some((Rect(70, r.1, 0, r.3), name));
+                self.hint = Some((Rect(RAIL_X + RAIL_W + 6, r.1, 0, r.3), name));
             }
         }
     }
     pub(super) fn header(&mut self, p: &Pen) {
-        let mut x = LEFT;
-        if self.view != View::Home {
-            self.knob(p, Rect(x, 11, 36, 36), Icon::Back, Back);
-            x += 48;
+        // SteamOS top bar: "← Back  |  🔍 Search for games or profiles..." across the top of the main surface.
+        p.block(Rect(MAIN_X + 1, 1, MAIN_W - 2, TOPBAR_H - 1), TOPBAR);
+        p.block(Rect(MAIN_X + 1, TOPBAR_H, MAIN_W - 2, 1), 0x1a212b);
+
+        // Back button (always shown like SteamOS's top bar)
+        let back_r = Rect(MAIN_X + 8, 5, 74, 28);
+        let back_on = self.zone(back_r, Back);
+        if back_on {
+            p.round(back_r, 0x262e3a, 3);
         }
-        p.title(Rect(x, 11, 260, 36), 22, LIGHT, self.view.title());
-        self.knob(p, Rect(RIGHT - 36, 11, 36, 36), Icon::Close, Close);
-        if self.view == View::Home {
-            let r = Rect(720, 11, 242, 36);
-            let on = self.zone(r, Go(View::Search));
-            let (back, ink) = if on { (FOCUS, INK) } else { (RAISED, SUB) };
-            p.round(r, back, 18);
-            p.icon(r.0 + 22, r.1 + 18, Icon::Search, ink, back);
-            p.label(Rect(r.0 + 42, r.1, r.2 - 54, r.3), 14, ink, "Search your games");
-        } else if self.view != View::Search {
-            self.knob(p, Rect(RIGHT - 80, 11, 36, 36), Icon::Search, Go(View::Search));
+        let back_ink = if back_on { LIGHT } else { 0xc6ccd4 };
+        p.icon(back_r.0 + 16, back_r.1 + 14, Icon::Back, back_ink, if back_on { 0x262e3a } else { TOPBAR });
+        p.label(Rect(back_r.0 + 30, back_r.1, 42, 28), 13, back_ink, "Back");
+
+        // Thin vertical separator
+        p.block(Rect(MAIN_X + 88, 9, 1, 20), 0x252d38);
+
+        // Inline Search prompt (hidden only on Search page itself, which draws the active input in the same spot)
+        if self.view != View::Search {
+            let sr = Rect(MAIN_X + 98, 5, 340, 28);
+            let sr_on = self.zone(sr, Go(View::Search));
+            let sback = if sr_on { 0x262e3a } else { TOPBAR };
+            if sr_on {
+                p.round(sr, sback, 3);
+            }
+            let sink = if sr_on { LIGHT } else { SUB };
+            p.icon(sr.0 + 16, sr.1 + 14, Icon::Search, sink, sback);
+            p.label(Rect(sr.0 + 34, sr.1, sr.2 - 40, 28), 13, sink, "Search for games or profiles...");
+        }
+
+        // Far-right Close button (compact, blends into top bar)
+        let close_r = Rect(RIGHT - 28, 5, 28, 28);
+        let close_on = self.zone(close_r, Close);
+        let cback = if close_on { FOCUS } else { TOPBAR };
+        if close_on {
+            p.round(close_r, cback, 3);
+        }
+        p.icon(close_r.0 + 14, close_r.1 + 14, Icon::Close, if close_on { INK } else { SUB }, cback);
+
+        // Small user avatar beside Close if present
+        if let Some(path) = self.avatar.clone() {
+            let me = Rect(RIGHT - 62, 7, 24, 24);
+            let on = self.zone(me, Go(View::Friends));
+            let art = self.covers.file(&path, me.2, me.3);
+            self.picture(p, me, &art);
+            if on {
+                self.ring(p, me);
+            }
         }
     }
-    /// The page's own buttons, in the header, from the right.
+    /// The page's own buttons, in the top bar, from the right.
     pub(super) fn actions(&mut self, p: &Pen, list: &[(Icon, &str, Command)]) {
-        let mut right = RIGHT - 90;
+        let mut right = RIGHT - if self.avatar.is_some() { 70 } else { 36 };
         let steam = self.steam;
         for &(icon, text, cmd) in list.iter().filter(|v| v.2 != Steam || steam) {
-            let w = p.width(14, true, text) + 54;
+            let w = p.width(12, true, text) + 46;
             right -= w;
-            self.button(p, Rect(right, 11, w, 36), Look::Plain, Some(icon), text, cmd);
-            right -= 8;
+            self.button(p, Rect(right, 5, w, 28), Look::Plain, Some(icon), text, cmd);
+            right -= 6;
         }
     }
     /// The dock; `alone` is the bar shown over a running game, where names have no room above their icon.
     pub(super) fn dock(&mut self, p: &Pen, alone: bool) {
-        p.round(Rect(DOCK_X, DOCK_Y, BAR_W as i32, BAR_H as i32), DOCK, 16);
+        let bar = Rect(DOCK_X, DOCK_Y, BAR_W as i32, BAR_H as i32);
+        p.round(bar, DOCK, 4);
+        p.outline(Rect(bar.0 + 1, bar.1 + 1, bar.2 - 2, bar.3 - 2), BORDER, 4, 1);
         let (now, view) = (self.section(), self.view);
         let wifi = if self.stats.wifi == "up" { LIGHT } else { DIM };
         let mut name = None;
         for (x, w, icon, label, cmd, here, ink) in [
-            (122, 46, Icon::Menu, "Menu", Menu, self.menu, LIGHT),
-            (180, 40, Icon::Minus, "Quieter", Run(Action::Volume(false)), false, SUB),
-            (220, 40, Icon::Sound, "Mute", Run(Action::Mute), false, LIGHT),
-            (260, 40, Icon::Plus, "Louder", Run(Action::Volume(true)), false, SUB),
-            (467, 56, Icon::Home, "Home", Go(View::Home), now == View::Home, LIGHT),
-            (531, 56, Icon::Screen, "My PC", Go(View::Link), now == View::Link, LIGHT),
-            (595, 56, Icon::Steam, "Steam", Steam, false, LIGHT),
-            (690, 40, Icon::Bell, "Notifications", Go(View::Notifications), view == View::Notifications, LIGHT),
-            (732, 40, Icon::Wifi, "Wi-Fi", Go(View::Wifi), view == View::Wifi, wifi),
+            (122, 42, Icon::Menu, "Menu", Menu, self.menu, LIGHT),
+            (176, 36, Icon::Minus, "Quieter", Run(Action::Volume(false)), false, SUB),
+            (212, 36, Icon::Sound, "Mute", Run(Action::Mute), false, LIGHT),
+            (248, 36, Icon::Plus, "Louder", Run(Action::Volume(true)), false, SUB),
+            (467, 52, Icon::Home, "Home", Go(View::Home), now == View::Home, LIGHT),
+            (525, 52, Icon::Headset, "VR & My PC", Go(View::Link), now == View::Link, LIGHT),
+            (583, 52, Icon::Steam, "Steam", Steam, false, LIGHT),
+            (694, 38, Icon::Bell, "Notifications", Go(View::Notifications), view == View::Notifications, LIGHT),
+            (734, 38, Icon::Wifi, "Wi-Fi", Go(View::Wifi), view == View::Wifi, wifi),
         ] {
             if cmd == Steam && !self.steam {
                 continue;
             }
-            let r = Rect(x, DOCK_Y + 6, w, 44);
+            let r = Rect(x, DOCK_Y + 5, w, 40);
             let on = self.zone(r, cmd);
             let back = match (on, here) {
                 (true, _) => FOCUS,
-                (_, true) => 0x33404f,
+                (_, true) => 0x2d3440,
                 _ => DOCK,
             };
             if on || here {
-                p.round(r, back, 10);
+                p.round(r, back, 4);
             }
-            p.icon(r.0 + w / 2, r.1 + 22, icon, if on { INK } else { ink }, back);
+            p.icon(r.0 + w / 2, r.1 + 20, icon, if on { INK } else { ink }, back);
             if on {
                 name = Some((r, label));
             }
         }
         if self.live() {
-            p.circle(576, DOCK_Y + 15, 5, GREEN);
+            p.circle(568, DOCK_Y + 13, 4, GREEN);
         }
         if self.notices.iter().any(|n| n.active) {
-            p.circle(720, DOCK_Y + 16, 5, BLUE);
+            p.circle(722, DOCK_Y + 13, 4, BLUE);
         }
         // Batteries: left controller, right controller, headset
-        let r = Rect(776, DOCK_Y + 6, 98, 44);
+        let r = Rect(776, DOCK_Y + 5, 98, 40);
         if self.zone(r, Go(View::Power)) {
-            p.round(r, 0x33404f, 10);
+            p.round(r, 0x2d3440, 4);
             name = Some((r, "Batteries and power"));
         }
         let own = self.stats.battery.trim_end_matches('%').parse::<u8>().ok();
@@ -181,35 +213,35 @@ impl Panel {
         {
             let x = 785 + i as i32 * 29;
             let ink = if level.is_some() { LIGHT } else { DIM };
-            p.put(Rect(x, DOCK_Y + 11, 22, 16), 12, ink, true, Align::Center, letter);
-            p.round(Rect(x, DOCK_Y + 31, 22, 10), 0x384453, 3);
+            p.put(Rect(x, DOCK_Y + 9, 22, 14), 11, ink, true, Align::Center, letter);
+            p.round(Rect(x, DOCK_Y + 28, 22, 9), 0x2d3440, 2);
             if let Some(v) = level {
                 let fill = (v.min(100) as i32 * 18 / 100).max(3);
-                p.round(Rect(x + 2, DOCK_Y + 33, fill, 6), if v <= 20 { RED } else { GREEN }, 2);
+                p.round(Rect(x + 2, DOCK_Y + 30, fill, 5), if v <= 20 { RED } else { GREEN }, 1);
             }
         }
-        let r = Rect(878, DOCK_Y + 6, 86, 44);
+        let r = Rect(878, DOCK_Y + 5, 86, 40);
         let on = self.zone(r, Glance);
         if on || self.glance {
-            p.round(r, if on { FOCUS } else { 0x33404f }, 10);
+            p.round(r, if on { FOCUS } else { 0x2d3440 }, 4);
         }
         if on {
             name = Some((r, "Quick settings"));
         }
         let clock = if self.clock.is_empty() { "—:—" } else { &self.clock };
-        p.put(r, 16, if on { INK } else { LIGHT }, true, Align::Center, clock);
+        p.put(r, 15, if on { INK } else { LIGHT }, true, Align::Center, clock);
 
         // Between the sound and the centre: what is streaming; in the bar alone, the messages and names too
-        let r = Rect(310, DOCK_Y + 8, 148, 40);
+        let r = Rect(296, DOCK_Y + 7, 158, 36);
         let text = if self.status.is_empty() { name.map_or("", |n| n.1) } else { self.status };
         if alone && !text.is_empty() {
-            p.label(r, 13, SUB, text);
+            p.label(r, 12, SUB, text);
         } else if self.stream_active && !self.vr_stream_active {
             let on = self.zone(r, TheaterFocus);
             let (back, ink) = if on { (FOCUS, INK) } else { (0x1d3524, LIGHT) };
-            p.round(r, back, 10);
-            p.circle(r.0 + 14, r.1 + 20, 4, GREEN);
-            p.title(Rect(r.0 + 26, r.1, r.2 - 34, r.3), 13, ink, &self.stream_name());
+            p.round(r, back, 4);
+            p.circle(r.0 + 14, r.1 + 18, 4, GREEN);
+            p.title(Rect(r.0 + 26, r.1, r.2 - 34, r.3), 12, ink, &self.stream_name());
             if on {
                 name = Some((r, "Back to the PC's screen"));
             }
@@ -237,38 +269,39 @@ impl Panel {
         }
     }
     pub(super) fn menu_popup(&mut self, p: &Pen) {
+        // Expanded SteamOS floating left navigation sidebar (matches Screenshot_6 / 8 / 9 / 10).
         self.targets.clear();
         self.hint = None;
-        p.shade(Rect(0, 0, W as i32, SURFACE), 0x05080c, 0.62, 18);
-        p.round(Rect(0, 0, 300, SURFACE), 0x141b24, 18);
-        for (i, (name, view, icon)) in [
-            ("Home", View::Home, Icon::Home),
-            ("Library", View::Library, Icon::Library),
-            ("My PC", View::Link, Icon::Screen),
-            ("Store", View::Store, Icon::Store),
-            ("Friends", View::Friends, Icon::Friends),
-            ("News", View::News, Icon::News),
-            ("Media", View::Shots, Icon::Media),
-            ("Downloads", View::Downloads, Icon::Downloads),
-            ("Settings", View::Controls, Icon::Settings),
-            ("Power", View::Power, Icon::Power),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let r = Rect(14, 16 + i as i32 * 50, 272, 46);
+        p.shade(Rect(MAIN_X, 0, MAIN_W, SURFACE), 0x05080c, 0.55, 2);
+        let row_h = 44;
+        let gap = 10;
+        let box_h = RAIL_ITEMS.len() as i32 * row_h + gap + 8;
+        let box_r = Rect(RAIL_X, RAIL_Y, 212, box_h);
+        p.round(box_r, RAIL, 2);
+        p.outline(box_r, BORDER, 2, 1);
+        let now = self.section();
+        for (i, (name, view, icon)) in RAIL_ITEMS.into_iter().enumerate() {
+            let extra = if i == RAIL_ITEMS.len() - 1 { gap } else { 0 };
+            if i == RAIL_ITEMS.len() - 1 {
+                let div_y = RAIL_Y + 4 + i as i32 * row_h + 4;
+                p.block(Rect(RAIL_X + 2, div_y, box_r.2 - 4, 1), 0x1c3a5e);
+            }
+            let r = Rect(RAIL_X + 1, RAIL_Y + 4 + i as i32 * row_h + extra, box_r.2 - 2, row_h);
             let on = self.zone(r, Go(view));
-            let here = self.view == view || (view != View::Home && self.section() == view);
+            let here = now == view;
             let (back, ink) = match (on, here) {
-                (true, _) => (FOCUS, INK),
-                (_, true) => (0x2b3745, LIGHT),
-                _ => (0x141b24, 0xc6d0db),
+                (true, _) => (0x48505e, LIGHT),
+                (_, true) => (0x232a35, LIGHT),
+                _ => (RAIL, if view == View::Power { DIM } else { 0xb8bcbf }),
             };
             if on || here {
-                p.round(r, back, 10);
+                p.block(r, back);
             }
-            p.icon(r.0 + 28, r.1 + 23, icon, ink, back);
-            p.title(Rect(r.0 + 58, r.1, 200, r.3), 17, ink, name);
+            if here {
+                p.block(Rect(RAIL_X, r.1 + 7, 3, row_h - 14), BLUE);
+            }
+            p.icon(r.0 + 24, r.1 + 22, icon, ink, back);
+            p.put(Rect(r.0 + 50, r.1, box_r.2 - 60, r.3), 15, ink, here || on, Align::Left, name);
         }
         self.push_target(Rect(0, 0, W as i32, H as i32), MenuDismiss);
     }
@@ -277,14 +310,17 @@ impl Panel {
         use crate::options::{BRIGHTNESS, Store, VOLUME, index};
         self.targets.clear();
         self.hint = None;
-        p.shade(Rect(0, 0, W as i32, SURFACE), 0x05080c, 0.5, 18);
+        p.shade(Rect(MAIN_X, 0, MAIN_W, SURFACE), 0x05080c, 0.58, 2);
         let r = Rect(608, 92, 400, 430);
-        p.round(r, 0x18202a, 16);
-        p.title(Rect(r.0 + 20, r.1 + 12, 240, 36), 18, LIGHT, "Quick settings");
+        p.round(r, 0x181e26, 2);
+        p.outline(r, 0x2d3540, 2, 1);
+        p.title(Rect(r.0 + 20, r.1 + 12, 240, 36), 17, LIGHT, "Quick settings");
         self.knob(p, Rect(r.right() - 52, r.1 + 12, 36, 36), Icon::Close, CloseGlance);
         for (n, (icon, store)) in [(Icon::Sound, VOLUME), (Icon::Sun, BRIGHTNESS)].into_iter().enumerate() {
             let y = r.1 + 60 + n as i32 * 54;
-            p.round(Rect(r.0 + 16, y, r.2 - 32, 46), PANEL, 10);
+            let row_r = Rect(r.0 + 16, y, r.2 - 32, 46);
+            p.round(row_r, PANEL, 2);
+            p.outline(row_r, BORDER, 2, 1);
             p.icon(r.0 + 40, y + 23, icon, SUB, PANEL);
             let Some(i) = index(store) else { continue };
             match self.value(i) {
@@ -316,7 +352,7 @@ impl Panel {
                 (_, true) => (BLUE, LIGHT, 0xd6ecff),
                 _ => (RAISED, LIGHT, SUB),
             };
-            p.round(c, back, 10);
+            p.round(c, back, 3);
             p.icon(c.0 + 26, c.1 + 28, icon, ink, back);
             p.title(Rect(c.0 + 50, c.1 + 8, 126, 20), 14, ink, name);
             p.label(Rect(c.0 + 50, c.1 + 29, 126, 18), 12, sub, text);
@@ -329,15 +365,16 @@ impl Panel {
         self.push_target(Rect(0, 0, W as i32, H as i32), CloseGlance);
     }
     pub(super) fn warning_page(&mut self, p: &Pen) {
-        p.round(Rect(0, 0, W as i32, SURFACE), BG, 18);
-        let Rect(x, y, w, h) = Rect(202, 104, 620, 320);
-        p.round(Rect(x, y, w, h), PANEL, 16);
-        p.icon(x + 48, y + 56, Icon::Steam, BLUE, PANEL);
-        p.title(Rect(x + 80, y + 36, 510, 40), 24, LIGHT, "Open Steam's own dashboard?");
+        p.round(Rect(MAIN_X, 0, MAIN_W, SURFACE), BG, 2);
+        let Rect(x, y, w, h) = Rect(242, 118, 560, 290);
+        p.round(Rect(x, y, w, h), 0x181e26, 2);
+        p.outline(Rect(x, y, w, h), 0x2d3540, 2, 1);
+        p.icon(x + 42, y + 48, Icon::Steam, BLUE, 0x181e26);
+        p.title(Rect(x + 70, y + 30, 460, 36), 21, LIGHT, "Open Steam's own dashboard?");
         let text = "It uses much more memory than this one, and may slow down the headset or make VR stutter.";
-        p.wrap(Rect(x + 36, y + 96, 548, 90), 17, SUB, 28, 3, text);
-        p.label(Rect(x + 36, y + 172, 548, 28), 14, DIM, "You stay here if you don't answer in 15 seconds.");
-        self.button(p, Rect(x + 36, y + 228, 264, 56), Look::Primary, None, "Stay here", Cancel);
-        self.button(p, Rect(x + 320, y + 228, 264, 56), Look::Plain, Some(Icon::Steam), "Open Steam", AcceptSteam);
+        p.wrap(Rect(x + 32, y + 86, 496, 80), 15, 0xc6ccd4, 24, 3, text);
+        p.label(Rect(x + 32, y + 158, 496, 24), 13, DIM, "You stay here if you don't answer in 15 seconds.");
+        self.button(p, Rect(x + 32, y + 206, 240, 46), Look::Primary, None, "Stay here", Cancel);
+        self.button(p, Rect(x + 288, y + 206, 240, 46), Look::Plain, Some(Icon::Steam), "Open Steam", AcceptSteam);
     }
 }

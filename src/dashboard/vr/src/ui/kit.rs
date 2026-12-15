@@ -51,26 +51,41 @@ impl Panel {
             Look::Danger => RED,
         };
         let ink = if on { INK } else { LIGHT };
-        p.round(r, back, 8);
-        let size = if r.3 >= 48 { 17 } else { 14 };
-        let lead = if icon.is_some() { 32 } else { 0 };
-        let room = r.2 - 20 - lead;
-        let x = r.0 + 10 + (room - p.width(size, true, text)).max(0) / 2;
+        p.round(r, back, 3);
+        let size = if r.3 >= 48 { 16 } else { 13 };
+        let lead = if icon.is_some() { 28 } else { 0 };
+        let room = r.2 - 16 - lead;
+        let x = r.0 + 8 + (room - p.width(size, true, text)).max(0) / 2;
         if let Some(icon) = icon {
-            p.icon(x + 11, r.1 + r.3 / 2, icon, ink, back);
+            p.icon(x + 10, r.1 + r.3 / 2, icon, ink, back);
         }
         p.title(Rect(x + lead, r.1, room, r.3), size, ink, text);
     }
-    /// A round button with only an icon.
+    /// A compact square/rounded-square button with only an icon (SteamOS uses 4 px corners).
     pub(super) fn knob(&mut self, p: &Pen, r: Rect, icon: Icon, cmd: Command) {
         let on = self.zone(r, cmd);
         let back = if on { FOCUS } else { RAISED };
-        p.round(r, back, r.3 / 2);
+        p.round(r, back, 4);
         p.icon(r.0 + r.2 / 2, r.1 + r.3 / 2, icon, if on { INK } else { LIGHT }, back);
+    }
+    /// SteamOS pill toggle switch (38x20 track, white circular thumb; blue when on).
+    pub(super) fn toggle(&mut self, p: &Pen, r: Rect, cmd: Command, now: bool) {
+        let on = self.zone(r, cmd);
+        let track = if on {
+            FOCUS
+        } else if now {
+            BLUE
+        } else {
+            0x363d49
+        };
+        p.round(r, track, r.3 / 2);
+        let knob_r = (r.3 - 4) / 2;
+        let cx = if now { r.right() - knob_r - 2 } else { r.0 + knob_r + 2 };
+        p.circle(cx, r.1 + r.3 / 2, knob_r, if on { INK } else { FOCUS });
     }
     /// Choices side by side in one pill, the current one lit; returns its width.
     pub(super) fn choices(&mut self, p: &Pen, x: i32, y: i32, h: i32, list: &[(&str, Command)], now: usize) -> i32 {
-        let widths: Vec<i32> = list.iter().map(|v| p.width(14, true, v.0) + 28).collect();
+        let widths: Vec<i32> = list.iter().map(|v| p.width(13, true, v.0) + 26).collect();
         let total = widths.iter().sum::<i32>();
         p.round(Rect(x, y, total, h), PANEL, h / 2);
         let mut x = x;
@@ -81,13 +96,40 @@ impl Panel {
                 p.round(r, FOCUS, h / 2);
                 INK
             } else if i == now {
-                p.round(r, 0x3a4757, h / 2);
+                p.round(r, PILL_ON, h / 2);
                 LIGHT
             } else {
                 SUB
             };
-            p.put(r, 14, ink, true, Align::Center, text);
+            p.put(r, 13, ink, true, Align::Center, text);
             x += w;
+        }
+        total
+    }
+    /// SteamOS segmented filter bar (e.g. ALL | VR | NON-VR) with a solid white active pill.
+    pub(super) fn white_choices(
+        &mut self,
+        p: &Pen,
+        x: i32,
+        y: i32,
+        h: i32,
+        list: &[(&str, Command)],
+        now: usize,
+    ) -> i32 {
+        let seg_w = 78;
+        let total = seg_w * list.len() as i32;
+        p.round(Rect(x, y, total, h), 0x121820, h / 2);
+        p.outline(Rect(x + 1, y + 1, total - 2, h - 2), BORDER, h / 2, 1);
+        for (i, (text, cmd)) in list.iter().enumerate() {
+            let r = Rect(x + i as i32 * seg_w, y, seg_w, h);
+            let on = self.zone(r, *cmd);
+            let active = i == now;
+            if on || active {
+                p.round(r, FOCUS, h / 2);
+                p.put(r, 12, INK, true, Align::Center, text);
+            } else {
+                p.put(r, 12, LIGHT, true, Align::Center, text);
+            }
         }
         total
     }
@@ -113,7 +155,7 @@ impl Panel {
         let on = self.zone(r, Key(ch));
         let held = (ch == SHIFT && self.shift) || (ch == SYMBOLS && self.symbols);
         let (back, ink) = if on { (FOCUS, INK) } else if held { (BLUE, LIGHT) } else { (RAISED, LIGHT) };
-        p.round(r, back, 8);
+        p.round(r, back, 3);
         let (size, text) = match ch {
             DELETE => (13, "Delete".into()),
             SHIFT => (13, "Shift".into()),
@@ -135,13 +177,14 @@ impl Panel {
     ) {
         self.targets.clear();
         self.hint = None;
-        p.shade(Rect(68, 0, W as i32 - 68, SURFACE), 0x05080c, 0.6, 18);
+        p.shade(Rect(MAIN_X, 0, MAIN_W, SURFACE), 0x05080c, 0.65, 2);
         let columns = if list.len() > 12 { 3 } else { 2 };
         let lines = (list.len() as i32 + columns - 1) / columns;
         let h = 76 + lines * 46;
         let r = Rect(234, (SURFACE - h) / 2, 708, h);
-        p.round(r, 0x202a36, 14);
-        p.title(Rect(r.0 + 22, r.1 + 14, 400, 36), 18, LIGHT, title);
+        p.round(r, 0x181e26, 2);
+        p.outline(r, 0x2d3540, 2, 1);
+        p.title(Rect(r.0 + 22, r.1 + 14, 400, 36), 17, LIGHT, title);
         self.knob(p, Rect(r.right() - 52, r.1 + 14, 36, 36), Icon::Close, close);
         let w = (r.2 - 32 - (columns - 1) * 8) / columns;
         for (n, (name, cmd)) in list.iter().enumerate() {
@@ -153,25 +196,26 @@ impl Panel {
                 (_, true) => (BLUE, LIGHT),
                 _ => (RAISED, LIGHT),
             };
-            p.round(c, back, 8);
+            p.round(c, back, 3);
             let shift = if mark(self, n, c.0 + 12, c.1 + 12) { 46 } else { 0 };
             p.title(Rect(c.0 + 16 + shift, c.1, w - 24 - shift, c.3), 14, ink, name);
         }
         self.push_target(Rect(0, 0, W as i32, SURFACE), close);
     }
-    /// A question over the page.
+    /// A question over the page (SteamOS sharp dark dialog with 1 px border).
     pub(super) fn ask_popup(&mut self, p: &Pen) {
         let Some(ask) = self.ask.clone() else { return };
         self.targets.clear();
         self.hint = None;
-        p.shade(Rect(0, 0, W as i32, SURFACE), 0x05080c, 0.6, 18);
-        let r = Rect(236, 146, 600, 240);
-        p.round(r, 0x202a36, 14);
-        p.title(Rect(r.0 + 28, r.1 + 22, r.2 - 56, 34), 21, LIGHT, &ask.title);
-        p.wrap(Rect(r.0 + 28, r.1 + 70, r.2 - 56, 80), 15, SUB, 24, 3, &ask.text);
-        self.button(p, Rect(r.0 + 28, r.1 + 168, 260, 48), Look::Plain, None, "Cancel", No);
+        p.shade(Rect(MAIN_X, 0, MAIN_W, SURFACE), 0x05080c, 0.72, 2);
+        let r = Rect(262, 152, 540, 224);
+        p.round(r, 0x181e26, 2);
+        p.outline(r, 0x2d3540, 2, 1);
+        p.title(Rect(r.0 + 28, r.1 + 22, r.2 - 56, 30), 20, LIGHT, &ask.title);
+        p.wrap(Rect(r.0 + 28, r.1 + 64, r.2 - 56, 78), 14, 0xc6ccd4, 22, 3, &ask.text);
+        self.button(p, Rect(r.0 + 28, r.1 + 158, 234, 42), Look::Plain, None, "Cancel", No);
         let look = if ask.danger { Look::Danger } else { Look::Primary };
-        self.button(p, Rect(r.0 + 312, r.1 + 168, 260, 48), look, None, ask.yes, Yes);
+        self.button(p, Rect(r.0 + 278, r.1 + 158, 234, 42), look, None, ask.yes, Yes);
     }
     /// Draws a picture, or an empty card in its place; false for the card.
     pub(super) fn picture(&self, p: &Pen, r: Rect, art: &Art) -> bool {

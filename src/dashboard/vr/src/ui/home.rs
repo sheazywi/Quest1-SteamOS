@@ -4,11 +4,12 @@ use crate::{art::Art, library::Game};
 use games::ways;
 use kit::{Look, is_playing, presence};
 
-const CARDS: i32 = 66; // the games' row
-const CARD_H: i32 = 178;
-const FIRST: i32 = 380;
-const NEXT: i32 = 119;
-const BELOW: i32 = 354; // what the tab shows
+const CARDS: i32 = 72; // the Recent Games row
+const CARD_H: i32 = 166;
+const FIRST: i32 = 352;
+const NEXT: i32 = 112;
+const TABS_Y: i32 = 300;
+const BELOW: i32 = 342; // what the active tab shows
 
 // Two posts of the same app can share a gid.
 pub(super) fn unique(posts: &[crate::news::Post]) -> Vec<crate::news::Post> {
@@ -62,20 +63,21 @@ impl Panel {
             self.tint = picture.tint;
         }
         if self.tint != 0 {
-            // the surface's own corner at the right; the rail hides the left one
-            p.clip(Rect(68, 0, 956, 330), || p.fade(Rect(40, 0, 984, 330), self.tint, 0.34, 18));
+            p.clip(Rect(MAIN_X + 1, TOPBAR_H + 1, MAIN_W - 2, 276), || {
+                p.fade(Rect(MAIN_X + 1, TOPBAR_H + 1, MAIN_W - 2, 276), self.tint, 0.30, 0)
+            });
         }
     }
     pub(super) fn home_page(&mut self, p: &Pen) {
         let n = self.catalog.len() as i32;
         let clip = Rect(LEFT - 4, CARDS - 4, W as i32 - LEFT + 4, CARD_H + 8);
-        let width = if n == 0 { 0 } else { FIRST + (n - 1) * (NEXT + 12) };
+        let width = if n == 0 { 0 } else { FIRST + (n - 1) * (NEXT + 10) };
         let scroll = self.set_scroll_max((width - (RIGHT - LEFT)).max(0) as f32);
         let spot = |i: i32| {
             if i == 0 {
                 Rect(LEFT - scroll, CARDS, FIRST, CARD_H)
             } else {
-                Rect(LEFT + FIRST + 12 + (i - 1) * (NEXT + 12) - scroll, CARDS, NEXT, CARD_H)
+                Rect(LEFT + FIRST + 10 + (i - 1) * (NEXT + 10) - scroll, CARDS, NEXT, CARD_H)
             }
         };
         let seen: Vec<(i32, Rect)> =
@@ -93,6 +95,7 @@ impl Panel {
             let art = self.covers.game(self.catalog[i as usize].id, r.2, r.3);
             self.glow(p, &art);
         }
+        p.title(Rect(LEFT, 45, 220, 22), 16, LIGHT, "Recent Games");
         self.with_clip(p, clip, |this| {
             for &(i, r) in &seen {
                 let g = this.catalog[i as usize].clone();
@@ -101,19 +104,22 @@ impl Panel {
         });
         if let Some((i, _)) = chosen {
             let g = self.catalog[i as usize].clone();
-            p.title(Rect(LEFT, 251, 560, 26), 19, LIGHT, &g.title);
-            p.circle(LEFT + 5, 287, 4, if g.installed || g.pc { GREEN } else { DIM });
-            let time = if g.recent > 0 {
-                format!("{:.1} h in the last two weeks", g.recent as f64 / 60.)
+            p.title(Rect(LEFT, 244, 520, 22), 16, LIGHT, &g.title);
+            // SteamOS green ▶ play triangle + uppercase playtime metadata ("▶ LAST TWO WEEKS: 82 MIN")
+            let meta = if g.recent > 0 {
+                format!("▶  LAST TWO WEEKS: {} MIN", g.recent)
+            } else if g.minutes > 0 {
+                format!("▶  PLAYED {:.1} HRS  ·  {}", g.minutes as f64 / 60., place(&g).to_uppercase())
             } else {
-                played(g.minutes)
+                format!("▶  {}", place(&g).to_uppercase())
             };
-            p.label(Rect(LEFT + 18, 277, 540, 20), 14, SUB, &format!("{}  ·  {time}", place(&g)));
+            p.put(Rect(LEFT, 266, 14, 18), 10, if g.installed || g.pc { GREEN } else { DIM }, true, Align::Left, "▶");
+            p.title(Rect(LEFT + 13, 266, 520, 18), 11, SUB, &meta[4..]);
             let mut right = RIGHT;
             for (look, icon, text, action) in ways(&g) {
-                right -= 172;
-                self.button(p, Rect(right, 254, 172, 40), look, Some(icon), text, Run(action));
-                right -= 10;
+                right -= 160;
+                self.button(p, Rect(right, 248, 160, 34), look, Some(icon), text, Run(action));
+                right -= 8;
             }
         } else {
             let text = if self.status.is_empty() {
@@ -121,31 +127,99 @@ impl Panel {
             } else {
                 self.status
             };
-            p.round(Rect(LEFT, CARDS, RIGHT - LEFT, CARD_H), PANEL, 12);
-            p.put(Rect(LEFT, CARDS + 40, RIGHT - LEFT, 40), 17, SUB, false, Align::Center, text);
-            let r = Rect(448, CARDS + 92, 200, 44);
+            p.round(Rect(LEFT, CARDS, RIGHT - LEFT, CARD_H), PANEL, 3);
+            p.put(Rect(LEFT, CARDS + 36, RIGHT - LEFT, 36), 16, SUB, false, Align::Center, text);
+            let r = Rect(448, CARDS + 86, 188, 40);
             self.button(p, r, Look::Plain, Some(Icon::Library), "Library", Go(View::Library));
         }
 
-        for (x, icon, right, some) in [
-            (628, Icon::Back, false, self.scroll_target > 1.0),
-            (670, Icon::Next, true, self.scroll_target + 1.0 < self.scroll_max),
-        ] {
-            let r = Rect(x, 11, 36, 36);
-            if some {
-                self.knob(p, r, icon, Turn(right));
-            } else if self.scroll_max > 0. {
-                p.round(r, PANEL, 18);
-                p.icon(x + 18, 29, icon, 0x3a4552, PANEL);
-            }
+        // Centered SteamOS tab bar with < and > chevrons on the edges (image.webp / image1.webp / image2.webp)
+        let prev_r = Rect(LEFT, TABS_Y, 28, 28);
+        if self.scroll_target > 1.0 {
+            let on = self.zone(prev_r, Turn(false));
+            p.icon(prev_r.0 + 14, prev_r.1 + 14, Icon::Prev, if on { LIGHT } else { SUB }, BG);
+        } else {
+            p.icon(prev_r.0 + 14, prev_r.1 + 14, Icon::Prev, 0x3b434f, BG);
+        }
+        let next_r = Rect(RIGHT - 28, TABS_Y, 28, 28);
+        if self.scroll_target + 1.0 < self.scroll_max {
+            let on = self.zone(next_r, Turn(true));
+            p.icon(next_r.0 + 14, next_r.1 + 14, Icon::Next, if on { LIGHT } else { SUB }, BG);
+        } else {
+            p.icon(next_r.0 + 14, next_r.1 + 14, Icon::Next, 0x3b434f, BG);
         }
 
         let playing = self.home_friends.iter().filter(|r| is_playing(&r.detail)).count();
-        let friends = if playing > 0 { format!("Friends  ·  {playing} playing") } else { "Friends".into() };
-        let tabs = [("What's new", HomeTab(0)), (&friends, HomeTab(1)), ("From the store", HomeTab(2))];
-        self.choices(p, LEFT, 308, 34, &tabs, self.home_tab);
+        let w0 = p.width(11, true, "WHAT'S NEW") + 38;
+        let badge_txt = if playing > 0 { playing.to_string() } else { String::new() };
+        let w1 = p.width(11, true, "FRIENDS") + if playing > 0 { 46 + p.width(11, true, &badge_txt) } else { 26 };
+        let w2 = p.width(11, true, "RECOMMENDED") + 28;
+        let total_w = w0 + 10 + w1 + 10 + w2;
+        let mut tx = MAIN_X + (MAIN_W - total_w) / 2;
+
+        // Tab 0: WHAT'S NEW ●
+        let r0 = Rect(tx, TABS_Y, w0, 28);
+        let on0 = self.zone(r0, HomeTab(0));
+        if on0 || self.home_tab == 0 {
+            p.round(r0, if on0 { FOCUS } else { PILL_ON }, 14);
+        }
+        p.put(
+            Rect(r0.0 + 12, r0.1, r0.2 - 28, r0.3),
+            11,
+            if on0 { INK } else if self.home_tab == 0 { LIGHT } else { 0xb8bcbf },
+            true,
+            Align::Left,
+            "WHAT'S NEW",
+        );
+        p.circle(r0.right() - 12, r0.1 + 14, 4, BLUE);
+        tx += w0 + 10;
+
+        // Tab 1: FRIENDS [4]
+        let r1 = Rect(tx, TABS_Y, w1, 28);
+        let on1 = self.zone(r1, HomeTab(1));
+        if on1 || self.home_tab == 1 {
+            p.round(r1, if on1 { FOCUS } else { PILL_ON }, 14);
+        }
+        let f_w = p.width(11, true, "FRIENDS");
+        p.put(
+            Rect(r1.0 + 12, r1.1, f_w + 4, r1.3),
+            11,
+            if on1 { INK } else if self.home_tab == 1 { LIGHT } else { 0xb8bcbf },
+            true,
+            Align::Left,
+            "FRIENDS",
+        );
+        if playing > 0 {
+            let bw = p.width(11, true, &badge_txt) + 18;
+            let br = Rect(r1.0 + 18 + f_w, r1.1 + 5, bw, 18);
+            p.round(br, PLAY, 9);
+            p.put(br, 11, LIGHT, true, Align::Center, &badge_txt);
+        }
+        tx += w1 + 10;
+
+        // Tab 2: RECOMMENDED
+        let r2 = Rect(tx, TABS_Y, w2, 28);
+        let on2 = self.zone(r2, HomeTab(2));
+        if on2 || self.home_tab == 2 {
+            p.round(r2, if on2 { FOCUS } else { PILL_ON }, 14);
+        }
+        p.put(
+            r2,
+            11,
+            if on2 { INK } else if self.home_tab == 2 { LIGHT } else { 0xb8bcbf },
+            true,
+            Align::Center,
+            "RECOMMENDED",
+        );
+
         let all = [View::News, View::Friends, View::Store][self.home_tab.min(2)];
-        self.button(p, Rect(RIGHT - 92, 308, 92, 34), Look::Plain, None, "See all", Go(all));
+        let see_r = Rect(RIGHT - 104, TABS_Y, 70, 28);
+        let see_on = self.zone(see_r, Go(all));
+        if see_on {
+            p.round(see_r, FOCUS, 14);
+        }
+        p.put(see_r, 11, if see_on { INK } else { SUB }, true, Align::Center, "SEE ALL");
+
         match self.home_tab {
             1 => self.home_friends_tab(p),
             2 => self.home_store(p),
@@ -159,23 +233,28 @@ impl Panel {
         }
         let time = now();
         for (i, post) in posts.iter().take(4).enumerate() {
-            let r = Rect(LEFT + i as i32 * 233, BELOW, 221, 103);
+            let x = LEFT + i as i32 * 233;
+            // SteamOS puts the date label ABOVE the card, then sharp 16:9 art, then an attached dark caption strip
+            p.label(Rect(x, BELOW, 221, 16), 11, SUB, &ago(post.time, time));
+            let art_r = Rect(x, BELOW + 18, 221, 110);
+            let card_r = Rect(x, BELOW + 18, 221, 152);
+            let on = self.zone(card_r, Go(View::Article(post.gid)));
             let game = self.game_title(post.id);
-            let on = self.zone(Rect(r.0, r.1, r.2, 152), Go(View::Article(post.gid)));
-            self.game_art(p, r, post.id, &game);
+            self.game_art(p, art_r, post.id, &game);
+            let foot = Rect(x, art_r.bottom(), 221, 42);
+            p.block(foot, CARD);
+            p.wrap(Rect(foot.0 + 8, foot.1 + 4, foot.2 - 16, 34), 12, LIGHT, 16, 2, &post.title);
             if on {
-                self.ring(p, r);
+                p.outline(card_r, FOCUS, 2, 2);
             }
-            p.title(Rect(r.0, r.bottom() + 8, r.2, 20), 14, LIGHT, &post.title);
-            p.label(Rect(r.0, r.bottom() + 29, r.2, 18), 13, SUB, &ago(post.time, time));
         }
     }
     pub(super) fn game_title(&self, id: u32) -> String {
         self.catalog.iter().find(|g| g.id == id).map_or_else(|| "Steam".into(), |g| g.title.clone())
     }
     fn home_none(&mut self, p: &Pen, icon: Icon, text: &str) {
-        let r = Rect(LEFT, BELOW, RIGHT - LEFT, 152);
-        p.round(r, PANEL, 12);
+        let r = Rect(LEFT, BELOW + 12, RIGHT - LEFT, 152);
+        p.round(r, PANEL, 3);
         p.icon(r.0 + r.2 / 2, r.1 + 54, icon, SUB, PANEL);
         p.put(Rect(r.0, r.1 + 78, r.2, 30), 15, SUB, false, Align::Center, text);
     }
@@ -184,16 +263,50 @@ impl Panel {
         if friends.is_empty() {
             return self.home_none(p, Icon::Friends, "Your friends show up here once Steam is signed in");
         }
-        for (i, (_, row)) in friends.iter().take(8).enumerate() {
-            let i = i as i32;
-            let r = Rect(LEFT + i % 4 * 233, BELOW + i / 4 * 82, 221, 72);
+        // Matches image1.webp: "Favorites" compact row + "N friends are playing now" wide game cards
+        p.title(Rect(LEFT, BELOW, 220, 18), 13, LIGHT, "Favorites");
+        for (i, (_, row)) in friends.iter().take(6).enumerate() {
+            let r = Rect(LEFT + i as i32 * 155, BELOW + 22, 147, 42);
             let on = self.zone(r, Go(View::Friends));
-            p.round(r, PANEL, 10);
-            self.avatar(p, Rect(r.0 + 12, r.1 + 12, 48, 48), row);
-            p.title(Rect(r.0 + 74, r.1 + 14, r.2 - 84, 22), 15, LIGHT, &row.title);
-            p.label(Rect(r.0 + 74, r.1 + 37, r.2 - 84, 20), 13, presence(row), &row.detail);
+            p.round(r, CARD, 2);
+            self.avatar(p, Rect(r.0 + 6, r.1 + 6, 30, 30), row);
+            p.title(Rect(r.0 + 44, r.1 + 6, r.2 - 50, 15), 12, LIGHT, &row.title);
+            p.label(Rect(r.0 + 44, r.1 + 22, r.2 - 50, 14), 10, presence(row), &row.detail);
             if on {
-                self.ring(p, r);
+                p.outline(r, FOCUS, 2, 2);
+            }
+        }
+        let playing: Vec<&Row> = friends.iter().map(|(_, r)| r).filter(|r| is_playing(&r.detail)).collect();
+        let heading = if playing.is_empty() {
+            "Friends online".into()
+        } else {
+            format!("{} {} playing now", playing.len(), if playing.len() == 1 { "friend is" } else { "friends are" })
+        };
+        p.title(Rect(LEFT, BELOW + 74, 340, 18), 13, LIGHT, &heading);
+        let cards: Vec<&Row> = if playing.is_empty() {
+            friends.iter().map(|(_, r)| r).take(3).collect()
+        } else {
+            playing.into_iter().take(3).collect()
+        };
+        for (i, row) in cards.iter().enumerate() {
+            let r = Rect(LEFT + i as i32 * 310, BELOW + 96, 300, 94);
+            let on = self.zone(r, Go(View::Friends));
+            p.round(r, 0x202630, 2);
+            let game = self.catalog.iter().find(|g| g.title.eq_ignore_ascii_case(&row.detail)).cloned();
+            if let Some(g) = game {
+                self.game_art(p, Rect(r.0 + 6, r.1 + 6, 56, 82), g.id, &g.title);
+                p.title(Rect(r.0 + 72, r.1 + 8, r.2 - 80, 18), 13, LIGHT, &g.title);
+                p.label(Rect(r.0 + 72, r.1 + 26, r.2 - 80, 15), 11, GREEN, "1 Friend Playing");
+                self.avatar(p, Rect(r.0 + 72, r.1 + 45, 22, 22), row);
+                p.title(Rect(r.0 + 100, r.1 + 48, r.2 - 108, 16), 12, GREEN, &row.title);
+                p.label(Rect(r.0 + 72, r.1 + 72, r.2 - 80, 14), 10, SUB, "In library");
+            } else {
+                self.avatar(p, Rect(r.0 + 12, r.1 + 21, 52, 52), row);
+                p.title(Rect(r.0 + 76, r.1 + 22, r.2 - 86, 20), 14, LIGHT, &row.title);
+                p.label(Rect(r.0 + 76, r.1 + 46, r.2 - 86, 18), 12, presence(row), &row.detail);
+            }
+            if on {
+                p.outline(r, FOCUS, 2, 2);
             }
         }
     }
@@ -202,8 +315,39 @@ impl Panel {
         if rows.is_empty() {
             return self.home_none(p, Icon::Store, "Looking at the store…");
         }
+        // Matches image.webp: "Your Personal Calendar" header + blue-topped cards + purple-to-teal Discovery Queue banner
+        p.title(Rect(LEFT, BELOW, 340, 18), 14, LIGHT, "Your Personal Calendar");
+        p.label(Rect(LEFT, BELOW + 18, 520, 15), 11, SUB, "A personalized-for-you list of new and upcoming games");
+        let labels = ["FEATURED", "TOP SELLER", "ON SALE", "NEW & TRENDING"];
         for (i, row) in rows.iter().enumerate() {
-            self.store_card(p, Rect(LEFT + i as i32 * 233, BELOW, 221, 103), row, Go(View::Store));
+            let x = LEFT + i as i32 * 233;
+            let card = Rect(x, BELOW + 38, 221, 114);
+            let on = self.zone(card, Go(View::Store));
+            p.block(card, CARD);
+            p.block(Rect(x, card.1, 221, 18), 0x223b52);
+            p.put(Rect(x, card.1, 221, 18), 10, 0xc7d8e8, true, Align::Center, labels[i % labels.len()]);
+            let pic = Rect(x + 4, card.1 + 20, 213, 66);
+            if !matches!(self.photo(p, pic, &row.key), Art::Ready(_)) {
+                p.icon(pic.0 + pic.2 / 2, pic.1 + pic.3 / 2, Icon::Store, DIM, CARD);
+            }
+            p.title(Rect(x + 6, pic.bottom() + 4, 128, 18), 11, LIGHT, &row.title);
+            self.sale_tag(p, x + 136, pic.bottom() + 4, 80, 10, row);
+            if on {
+                p.outline(card, FOCUS, 2, 2);
+            }
+        }
+        let banner = Rect(LEFT, BELOW + 158, RIGHT - LEFT, 34);
+        let bon = self.zone(banner, Go(View::Store));
+        p.hgrad(banner, 0x613b7a, 0x2a697c, 2);
+        p.title(Rect(banner.0 + 16, banner.1 + 4, 340, 16), 13, LIGHT, "Explore Your Discovery Queue");
+        p.label(
+            Rect(banner.0 + 16, banner.1 + 18, 600, 14),
+            11,
+            0xd5e2ec,
+            "Click to open your queue of top-selling, new, and recommended titles",
+        );
+        if bon {
+            p.outline(banner, FOCUS, 2, 2);
         }
     }
     /// The picture is `r`; the name and the price take 49 px under it.

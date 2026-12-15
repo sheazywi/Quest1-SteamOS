@@ -5,15 +5,15 @@ use crate::device::Action;
 use crate::options::{self, AURORAS, COLORS, Kind, OPTIONS, Own, Store, Tab};
 use kit::Look;
 
-const X: i32 = 300;
+const X: i32 = 286;
 const WIDE: i32 = RIGHT - X;
-const TOP: i32 = 62;
-const ROW: i32 = 60;
-const PITCH: i32 = 66;
-const GROUP: i32 = 34;
-const SLIDER: i32 = 300;
+const TOP: i32 = 48;
+const ROW: i32 = 54;
+const PITCH: i32 = 58;
+const GROUP: i32 = 30;
+const SLIDER: i32 = 280;
 /// The widest row of choices shown side by side; more of them open as a menu.
-const SIDE: i32 = 330;
+const SIDE: i32 = 320;
 
 impl View {
     /// The settings page made of options this is, if it is one.
@@ -99,13 +99,18 @@ impl Panel {
     }
 
     fn sections(&mut self, p: &Pen) {
+        // Matches Screenshot_10.png: flush #181f28 sidebar, Steam blue horizontal gradient on active item,
+        // subtle group dividers, and crisp vertical edge.
+        p.block(Rect(MAIN_X + 1, TOPBAR_H + 1, 206, SURFACE - TOPBAR_H - 2), 0x181f28);
+        p.block(Rect(MAIN_X + 207, TOPBAR_H + 1, 1, SURFACE - TOPBAR_H - 2), 0x222a35);
+        let mut y = TOPBAR_H + 8;
         for (i, (name, view, icon)) in [
             ("Display", View::Controls, Icon::Sun),
             ("Room", View::Options(Tab::Room), Icon::Headset),
             ("Controls", View::Options(Tab::Input), Icon::Pointer),
             ("Sound", View::Options(Tab::Sound), Icon::Sound),
-            ("Panel and screen", View::Options(Tab::Theater), Icon::Screen),
-            ("PC streaming", View::Options(Tab::Stream), Icon::Play),
+            ("Panel & Screen", View::Options(Tab::Theater), Icon::Screen),
+            ("Remote Play", View::Options(Tab::Stream), Icon::Play),
             ("Internet", View::Wifi, Icon::Wifi),
             ("Bluetooth", View::Blue, Icon::Bluetooth),
             ("Performance", View::Performance, Icon::Chart),
@@ -115,19 +120,27 @@ impl Panel {
         .into_iter()
         .enumerate()
         {
-            let r = Rect(LEFT, TOP + i as i32 * 42, 196, 40);
+            if matches!(i, 3 | 6 | 8) {
+                y += 6;
+                p.block(Rect(MAIN_X + 12, y - 3, 184, 1), 0x26303d);
+            }
+            let r = Rect(MAIN_X + 1, y, 206, 38);
             let on = self.zone(r, Go(view));
             let here = self.view == view;
             let (back, ink) = match (on, here) {
                 (true, _) => (FOCUS, INK),
-                (_, true) => (BLUE, LIGHT),
-                _ => (BG, SUB),
+                (_, true) => (0x1e6eb8, LIGHT),
+                _ => (0x181f28, 0xc2c9d1),
             };
-            if on || here {
-                p.round(r, back, 8);
+            if on {
+                p.block(r, FOCUS);
+            } else if here {
+                // Exact SteamOS active Settings sidebar item: Steam blue fading right into slate
+                p.hgrad(r, 0x2277c4, 0x233447, 0);
             }
-            p.icon(r.0 + 22, r.1 + 20, icon, ink, back);
-            p.title(Rect(r.0 + 44, r.1, 148, r.3), 14, ink, name);
+            p.icon(r.0 + 24, r.1 + 19, icon, ink, back);
+            p.put(Rect(r.0 + 46, r.1, 152, r.3), 13, ink, here || on, Align::Left, name);
+            y += 38;
         }
     }
     pub(super) fn settings_page(&mut self, p: &Pen) {
@@ -150,7 +163,7 @@ impl Panel {
         self.actions(p, &[(Icon::Refresh, text, Defaults)]);
         let about = if tab == Tab::System { self.about.clone() } else { vec![] };
         let steam = tab == Tab::Display && self.steam;
-        let top = if about.is_empty() { 0 } else { 92 };
+        let top = 34 + if about.is_empty() { 0 } else { 86 };
         let mut height = top + 10 + if steam { GROUP + PITCH } else { 0 };
         let places: Vec<(usize, i32)> = options::of(tab)
             .map(|i| {
@@ -163,38 +176,48 @@ impl Panel {
             .collect();
         let area = Rect(X, TOP, WIDE, SURFACE - TOP);
         let scroll = self.set_scroll_max((height - area.3).max(0) as f32);
+        let page_title = match tab {
+            Tab::Display => "Display",
+            Tab::Room => "Room",
+            Tab::Input => "Controls",
+            Tab::Sound => "Sound",
+            Tab::Theater => "Panel & Screen",
+            Tab::Stream => "Remote Play",
+            Tab::System => "System",
+        };
         self.with_clip(p, Rect(X - 4, TOP - 4, WIDE + 8, area.3 + 4), |this| {
             let y0 = TOP - scroll;
+            p.title(Rect(X, y0, WIDE, 28), 18, LIGHT, page_title);
             for (i, (name, text)) in about.iter().enumerate() {
                 let w = (WIDE - 18) / 4;
-                let r = Rect(X + i as i32 * (w + 6), y0, w, 84);
-                p.round(r, PANEL, 10);
-                p.label(Rect(r.0 + 14, r.1 + 12, w - 20, 22), 13, SUB, name);
-                p.title(Rect(r.0 + 14, r.1 + 40, w - 20, 26), 14, LIGHT, if text.is_empty() { "—" } else { text });
+                let r = Rect(X + i as i32 * (w + 6), y0 + 34, w, 74);
+                p.round(r, 0x1c222b, 2);
+                p.label(Rect(r.0 + 12, r.1 + 10, w - 20, 18), 12, SUB, name);
+                p.title(Rect(r.0 + 12, r.1 + 34, w - 20, 24), 13, LIGHT, if text.is_empty() { "—" } else { text });
             }
             for (i, at) in places {
                 let y = y0 + at;
                 if y < SURFACE && y + ROW > TOP - GROUP {
                     if !OPTIONS[i].group.is_empty() {
-                        p.title(Rect(X + 4, y - GROUP, WIDE, GROUP - 4), 14, SUB, OPTIONS[i].group);
+                        p.title(Rect(X, y - GROUP + 4, WIDE, GROUP - 6), 13, 0xd8dfe6, OPTIONS[i].group);
                     }
                     this.option(p, i, y);
                 }
             }
             if steam {
                 let y = y0 + height - 10 - PITCH;
-                p.title(Rect(X + 4, y - GROUP, WIDE, GROUP - 4), 14, SUB, "Steam");
+                p.title(Rect(X, y - GROUP + 4, WIDE, GROUP - 6), 13, 0xd8dfe6, "Steam");
                 this.setting(p, y, "Steam's dashboard", "Steam's own pages. They use more memory");
-                this.button(p, Rect(RIGHT - 166, y + 11, 150, 38), Look::Plain, Some(Icon::Steam), "Open", Steam);
+                this.button(p, Rect(RIGHT - 156, y + 10, 142, 34), Look::Plain, Some(Icon::Steam), "Open", Steam);
             }
         });
         p.scrollbar(Rect(RIGHT + 5, TOP, 4, area.3 - 12), self.scroll, self.scroll_max);
     }
-    /// A setting's card: its name, what it does, and room on the right for its control.
+    /// A setting's card: SteamOS flat dark #1c222b bar on the #0e141b page (Screenshot_10.png).
     fn setting(&self, p: &Pen, y: i32, name: &str, what: &str) {
-        p.round(Rect(X, y, WIDE, ROW), PANEL, 10);
-        p.title(Rect(X + 18, y + 9, 350, 22), 15, LIGHT, name);
-        p.label(Rect(X + 18, y + 32, 350, 18), 12, SUB, what);
+        p.round(Rect(X, y, WIDE, ROW), 0x1c222b, 2);
+        p.title(Rect(X + 16, y + 8, 360, 20), 13, LIGHT, name);
+        p.label(Rect(X + 16, y + 29, 360, 16), 11, SUB, what);
     }
     fn option(&mut self, p: &Pen, i: usize, y: i32) {
         let o = &OPTIONS[i];
@@ -202,28 +225,35 @@ impl Panel {
         let right = RIGHT - 16;
         let Some(v) = self.value(i) else {
             let text = if self.reading { "…" } else { "Not available" };
-            p.put(Rect(right - 200, y, 200, ROW), 14, DIM, true, Align::Right, text);
+            p.put(Rect(right - 200, y, 200, ROW), 13, DIM, true, Align::Right, text);
             return;
         };
         match o.kind {
             Kind::Switch => {
-                self.switch(p, Rect(right - 160, y + 10, 160, 40), Set(i, 0.), Set(i, 1.), v > 0.5);
+                if matches!(o.tab, Tab::Room | Tab::Input | Tab::Theater) {
+                    // SteamVR segmented Off | On switch (Screenshot_11.png)
+                    self.switch(p, Rect(right - 132, y + 10, 132, 34), Set(i, 0.), Set(i, 1.), v > 0.5);
+                } else {
+                    // SteamOS pill toggle (Screenshot_10.png)
+                    let next = if v > 0.5 { 0. } else { 1. };
+                    self.toggle(p, Rect(right - 44, y + 16, 44, 22), Set(i, next), v > 0.5);
+                }
             }
-            Kind::Slide(..) => self.slider(p, i, Rect(right - SLIDER, y + 12, SLIDER, 36), v),
+            Kind::Slide(..) => self.slider(p, i, Rect(right - SLIDER, y + 9, SLIDER, 36), v),
             Kind::Pick(list) => {
                 let now = o.kind.chosen(v);
-                let wide: i32 = list.iter().map(|c| p.width(14, true, c.0) + 28).sum();
+                let wide: i32 = list.iter().map(|c| p.width(13, true, c.0) + 26).sum();
                 if wide <= SIDE {
                     let list: Vec<_> = list.iter().map(|c| (c.0, Set(i, c.1))).collect();
                     return self.pills(p, right, y, &list, now);
                 }
-                let r = Rect(right - 220, y + 11, 220, 38);
+                let r = Rect(right - 216, y + 10, 216, 34);
                 let on = self.zone(r, Sheet(i));
                 let (back, ink) = if on { (FOCUS, INK) } else { (RAISED, LIGHT) };
-                p.round(r, back, 8);
-                let shift = if self.swatch(p, o.store, now, r.0 + 14, r.1 + 11) { 46 } else { 0 };
-                p.title(Rect(r.0 + 16 + shift, r.1, 160 - shift, r.3), 14, ink, list[now].0);
-                p.icon(r.right() - 20, r.1 + 19, Icon::Down, ink, back);
+                p.round(r, back, 3);
+                let shift = if self.swatch(p, o.store, now, r.0 + 12, r.1 + 9) { 44 } else { 0 };
+                p.title(Rect(r.0 + 14 + shift, r.1, 160 - shift, r.3), 13, ink, list[now].0);
+                p.icon(r.right() - 18, r.1 + 17, Icon::Down, ink, back);
             }
         }
     }
@@ -243,9 +273,9 @@ impl Panel {
         true
     }
     fn pills(&mut self, p: &Pen, right: i32, y: i32, list: &[(&str, Command)], now: usize) {
-        let w: i32 = list.iter().map(|v| p.width(14, true, v.0) + 28).sum();
-        p.round(Rect(right - w - 3, y + 9, w + 6, 42), BG, 21);
-        self.choices(p, right - w, y + 12, 36, list, now);
+        let w: i32 = list.iter().map(|v| p.width(13, true, v.0) + 26).sum();
+        p.round(Rect(right - w - 2, y + 10, w + 4, 34), BG, 17);
+        self.choices(p, right - w, y + 12, 30, list, now);
     }
     /// The value is in the knob. Pressed anywhere on the track, the knob follows the laser until it is let go.
     pub(super) fn slider(&mut self, p: &Pen, i: usize, r: Rect, v: f32) {
@@ -291,7 +321,10 @@ impl Panel {
             let r = Rect(X, y, if known { WIDE - 108 } else { WIDE }, 56);
             let on = this.zone(r, RowAction(i));
             let (back, ink, sub) = if on { (FOCUS, INK, 0x46525f) } else { (PANEL, LIGHT, SUB) };
-            p.round(r, back, 10);
+            p.round(r, back, 2);
+            if !on {
+                p.outline(r, BORDER, 2, 1);
+            }
             let mark = if row.active { GREEN } else { sub };
             p.icon(r.0 + 32, r.1 + 28, icon, mark, back);
             p.title(Rect(r.0 + 62, r.1, r.2 - 360, r.3), 16, ink, &row.title);
@@ -371,8 +404,9 @@ impl Panel {
         ];
         for (i, (name, value, bar)) in cards.iter().enumerate() {
             let i = i as i32;
-            let r = Rect(X + i % 2 * 360, TOP + i / 2 * 90, 348, 80);
-            p.round(r, PANEL, 10);
+            let r = Rect(X + i % 2 * 354, TOP + i / 2 * 88, 344, 78);
+            p.round(r, PANEL, 2);
+            p.outline(r, BORDER, 2, 1);
             p.label(Rect(r.0 + 18, r.1 + 12, 312, 20), 13, SUB, name);
             let value = if value.is_empty() { "—" } else { value };
             p.title(Rect(r.0 + 18, r.1 + 34, 312, 28), 19, LIGHT, value);
@@ -387,7 +421,8 @@ impl Panel {
     fn power(&mut self, p: &Pen) {
         self.set_scroll_max(0.0);
         let own = self.stats.battery.trim_end_matches('%').parse::<i32>().ok();
-        p.round(Rect(X, TOP, WIDE, 132), PANEL, 10);
+        p.round(Rect(X, TOP, WIDE, 128), PANEL, 2);
+        p.outline(Rect(X, TOP, WIDE, 128), BORDER, 2, 1);
         for (i, (name, level)) in [
             ("Headset", own),
             ("Left controller", self.ctrl_bat[0].map(i32::from)),

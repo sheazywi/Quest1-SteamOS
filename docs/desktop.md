@@ -1,5 +1,46 @@
 # Desktop mode
 
+## 2026-12-14 — The panel's colours and layout from Steam's own stylesheets
+
+The panel is being brought closer to SteamOS's own VR Dashboard, whose web version is served at
+`http://127.0.0.1:8787/steamui/index.html?IN_CLIENT=1` (a React bundle: the HTML is only the shell and a
+`<link>` to `css/library.css`; the token sheet is `css/sp.css`, 711 custom properties). Both were fetched
+read-only into a scratch folder and only numbers were extracted; no Valve file is in the repository.
+
+Measured tokens (`sp.css`, `--color-greyneutral-1..12`, `--radius-*`, `--spacing-*`, text ramp):
+
+- Surfaces: `#0e141b` page (greyn-2), `#171d25` raised panel (greyn-4), `#1d1f23` row (greyn-5), `#23262e`
+  control/border (greyn-6), `#2d323d` hover/pressed (greyn-7).
+- Text: `#f1f2f3` title, `#acb2b8` body, `#636b74` note; Steam blue `#1a9fff`, friend green `#59bf40`, play
+  green `#4c9a2a`.
+- Radii: 2 px (`--radius-sm`) on covers and controls, 9999 px only for true pills. Spacing scale 4/8/12/16/24/32/40/48/64.
+- Font stack `"Motiva Sans", Twemoji, "Noto Sans", Helvetica, sans-serif`; Motiva Sans is not on the headset, so the
+  closest installed sans is used and text width matched by size/letter-spacing.
+
+What changed in the panel (`src/dashboard/vr/src/ui/`):
+
+- Chrome: detached left rail (`RAIL_X 6`, `RAIL_Y 72`, `RAIL_W 46`) with its expanded menu, a `<- Back | Search`
+  top bar (`TOPBAR_H 38`), sharp main surface (`MAIN_X 62`, `SURFACE 542`, 2 px corners, 1 px border), dock
+  `860x50` at `DOCK_Y 552`.
+- Home: `Recent Games` hero and cover row, centred `WHAT'S NEW / FRIENDS / RECOMMENDED` pills with badge and `< >`.
+- Library: centred count tabs, white-active `ALL | VR | NON-VR` pill, bottom-right `ALPHABETICAL | FILTER`.
+- Friends & Chat: flush dark left pane, 42 px rows, chat thread with centred date rules and activity lines, a
+  composer field and a `Chat` button only when Steam can open. The thread draws what the panel knows (the
+  invitation and the current game); the two date rules are the reference's.
+- Settings / VR Settings: flush sidebar with a blue gradient on the active item and group dividers, page title and
+  Title-Case group headers, flat borderless rows, pill toggles on Steam pages and `Off | On` segmented switches on VR
+  pages. Store, Media, Downloads (`UP NEXT`), Notifications, News, My PC, picker and glance popups restyled to the
+  same 2 px/bordered look.
+
+A bug the tests caught: the Friends composer registered a `Steam` hit target even when Steam could not open
+(`ui.steam == false`); it now only does when Steam is available.
+
+Checked: `cargo test --lib` 42 passed, 2 ignored (WSL). Off-headset preview (`preview-v3`) renders every page,
+`sum 38.5 ms` for all pages on the x86_64 host. Cross-built for `aarch64-unknown-linux-gnu`, linked with
+`-Wl,-rpath,/opt/steamvr/bin/linuxarm64` (RUNPATH verified with `readelf -d`), installed atomically with a backup,
+`quest1-home.service` active, ~1352 MB MemAvailable after the last start. Not checked: the new look through the
+lenses on a worn headset (spacing/legibility) and opening via STEAM inside a live Steam Link VR session.
+
 ## 2026-12-12 — Native Quest Dashboard
 
 Open **Quick Access → Oculus Quest → Open Quest Dashboard**, or use the

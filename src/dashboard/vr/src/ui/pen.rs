@@ -3,19 +3,21 @@ use super::{C, Rect};
 use std::cell::Cell;
 use std::ffi::{CString, c_char, c_void};
 
-// SteamOS's palette: near-black blue greys, white for what is focused, one blue.
-pub const BG: u32 = 0x10161e;
-pub const PANEL: u32 = 0x1a212b;
-pub const CARD: u32 = 0x1d2631;
-pub const RAISED: u32 = 0x2c3745;
-pub const FOCUS: u32 = 0xf4f7fb;
+// SteamOS's exact sp.css tokens: greyn 1..12 surfaces, the text-light ramp, Steam blue.
+pub const BG: u32 = 0x0e141b; // greyn-2, the page
+pub const PANEL: u32 = 0x171d25; // greyn-4, raised surface
+pub const CARD: u32 = 0x1d1f23; // greyn-5, a row on the page
+pub const RAISED: u32 = 0x23262e; // greyn-6, a control on a row
+pub const PILL_ON: u32 = 0x2d323d; // greyn-7
+pub const BORDER: u32 = 0x23262e; // greyn-6
+pub const FOCUS: u32 = 0xf1f2f3; // text-light-title, and the fill of a focused control
 pub const INK: u32 = 0x0e141b; // text on a focused (white) control
-pub const LIGHT: u32 = 0xf2f5f8;
-pub const SUB: u32 = 0x9aa5b1;
-pub const DIM: u32 = 0x5f6b79;
+pub const LIGHT: u32 = 0xf1f2f3; // text-light-title
+pub const SUB: u32 = 0xacb2b8; // text-light-body
+pub const DIM: u32 = 0x636b74; // text-light-note
 pub const BLUE: u32 = 0x1a9fff;
 pub const GREEN: u32 = 0x59bf40;
-pub const PLAY: u32 = 0x3f9a2a;
+pub const PLAY: u32 = 0x4c9a2a;
 pub const RED: u32 = 0xd94b45;
 
 #[repr(C)]
@@ -146,6 +148,20 @@ impl Pen {
         unsafe { cairo_set_source_rgba(self.c, x, g, b, a) }
         self.path(r, radius);
         unsafe { cairo_fill(self.c) }
+    }
+    /// Horizontal linear gradient from `left` to `right`.
+    pub fn hgrad(&self, r: Rect, left: u32, right: u32, radius: i32) {
+        let (r0, g0, b0) = rgb(left);
+        let (r1, g1, b1) = rgb(right);
+        unsafe {
+            let p = cairo_pattern_create_linear(r.0 as f64, 0., (r.0 + r.2) as f64, 0.);
+            cairo_pattern_add_color_stop_rgba(p, 0., r0, g0, b0, 1.);
+            cairo_pattern_add_color_stop_rgba(p, 1., r1, g1, b1, 1.);
+            cairo_set_source(self.c, p);
+            self.path(r, radius);
+            cairo_fill(self.c);
+            cairo_pattern_destroy(p)
+        }
     }
     /// `n` at the top, fading to nothing at the bottom.
     pub fn fade(&self, r: Rect, n: u32, top: f64, radius: i32) {
@@ -340,9 +356,9 @@ impl Pen {
                 }
             }
             Icon::Store => {
-                path(&[(-8, -3), (-6, -8), (6, -8), (8, -3), (-8, -3)]);
-                path(&[(-7, -3), (-7, 8), (7, 8), (7, -3)]);
-                path(&[(-2, 8), (-2, 2), (3, 2), (3, 8)]);
+                // SteamOS price-tag icon
+                path(&[(-7, -7), (0, -7), (8, 1), (1, 8), (-7, 0), (-7, -7)]);
+                self.circle(x - 3, y - 3, 2, n);
             }
             Icon::Friends => {
                 self.circle(x - 4, y - 4, 4, n);
@@ -413,7 +429,12 @@ impl Pen {
                 path(&[(-5, -5), (5, 5)]);
                 path(&[(-5, 5), (5, -5)]);
             }
-            Icon::Back => path(&[(3, -6), (-3, 0), (3, 6)]),
+            Icon::Back => {
+                // SteamOS ← arrow with horizontal stem
+                path(&[(2, -6), (-4, 0), (2, 6)]);
+                path(&[(-3, 0), (7, 0)]);
+            }
+            Icon::Prev => path(&[(3, -6), (-3, 0), (3, 6)]),
             Icon::Next => path(&[(-3, -6), (3, 0), (-3, 6)]),
             Icon::Down => path(&[(-6, -3), (0, 3), (6, -3)]),
             Icon::Sun => {
@@ -472,7 +493,7 @@ impl Pen {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Icon {
     Home, Library, Store, Friends, Media, Downloads, Settings, Screen, Power, Menu, Sound, Steam, Bell, Wifi, Search,
-    Close, Back, Next, Plus, Minus, Refresh, Sort, Play, Headset, Bluetooth, Chart, News,
+    Close, Back, Prev, Next, Plus, Minus, Refresh, Sort, Play, Headset, Bluetooth, Chart, News,
     Down, Sun, Pointer,
 }
 
