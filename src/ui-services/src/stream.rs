@@ -59,6 +59,18 @@ pub fn page(kind: &str) -> Result<()> {
           ];
         }).sort((a,b)=>Number(a[1]==='Offline')-Number(b[1]==='Offline'));"#
         }
+        // The mini profile is what Steam's own hover card shows: level and the featured badge.
+        "profile" => {
+            r#"const me = friendStore.GetFriendState(friendStore.currentUserSteamID);
+        const mini = me.miniProfileData; mini.EnsureCommunityDataLoaded();
+        for (let i = 0; i < 12 && !mini.community_data_ready; i++) await new Promise(r => setTimeout(r, 250));
+        const h = String(me.persona?.m_strAvatarHash || ''), badge = mini.player_badge || {};
+        return [String(me.display_name || '').slice(0, 80),
+          /^[0-9a-f]{40}$/i.test(h) && !/^0+$/.test(h) ? h.toLowerCase() : '',
+          String(me.current_game_name || me.localized_online_status || '').slice(0, 80),
+          Number(mini.player_level) || 0,
+          String(badge.name || '').slice(0, 80), String(badge.xp || '').slice(0, 40), Number(badge.level) || 0];"#
+        }
         "downloads" => {
             r#"const now = downloadsStore.LocalDownloadOverview ?? {};
         const row = (d, state) => {

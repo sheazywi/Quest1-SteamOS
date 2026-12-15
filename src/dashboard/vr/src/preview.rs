@@ -135,6 +135,12 @@ fn pages(ui: &Panel) -> Vec<(&'static str, View, Setup)> {
             }).collect()
         }),
         ("downloads-empty", View::Downloads, none),
+        ("profile", View::Profile, |ui| {
+            ui.rows = vec![
+                Row { title: "Player".into(), detail: "Online".into(), time: 27, ..Default::default() },
+                Row { title: "Sample Badge".into(), detail: "100 XP".into(), time: 2, ..Default::default() },
+            ]
+        }),
         ("news", View::News, none),
         ("article", View::Article(1), none),
         ("notifications", View::Notifications, |ui| {

@@ -193,6 +193,18 @@ fn downloads(v: &serde_json::Value) -> Vec<Row> {
         })
         .collect()
 }
+/// q1-ui profile: who (`time` is the Steam level), then the featured badge when there is one (`time` its level).
+fn profile(v: &serde_json::Value) -> Option<Vec<Row>> {
+    let text = |i: usize| v[i].as_str().unwrap_or_default().to_owned();
+    let number = |i: usize| v[i].as_u64().unwrap_or(0);
+    let name = v[0].as_str().filter(|n| !n.is_empty())?.to_owned();
+    let mut rows =
+        vec![Row { title: name, detail: text(2), key: text(1), time: number(3), ..Default::default() }];
+    if !text(4).is_empty() {
+        rows.push(Row { title: text(4), detail: text(5), time: number(6), ..Default::default() });
+    }
+    Some(rows)
+}
 /// q1-ui notifications. `saved` is the kind, `active` is unread, `key` a friend's avatar.
 fn notices(v: &serde_json::Value) -> Vec<Row> {
     let rows = v.as_array().map(Vec::as_slice).unwrap_or_default();
@@ -242,6 +254,7 @@ impl View {
             Self::Store
                 | Self::Downloads
                 | Self::Friends
+                | Self::Profile
                 | Self::Notifications
                 | Self::Wifi
                 | Self::Blue
@@ -347,6 +360,19 @@ impl View {
                         .collect(),
                 )
             }
+            Self::Profile => {
+                let data = output("/usr/local/bin/q1-ui", &["profile"])?;
+                let rows = profile(&serde_json::from_slice(&data).ok()?)?;
+                let hash = rows[0].key.clone();
+                let dir = cache_dir("q1-avatars");
+                let name = format!("{hash}_full.jpg");
+                if valid_avatar_hash(&hash) {
+                    pictures(&dir, &[(format!("https://avatars.steamstatic.com/{name}"), name.clone())]);
+                }
+                let mut rows = rows;
+                rows[0].key = if valid_avatar_hash(&hash) { cached(&dir, &name) } else { String::new() };
+                Some(rows)
+            }
             Self::Wifi => {
                 let known = known_wifi();
                 let data = output(
@@ -447,6 +473,14 @@ fn rows_of_q1_ui() {
     assert_eq!((n.len(), n[0].app, n[0].time, n[0].active), (1, 10, 99, true));
     let near = found("Device AA:BB:CC:DD:EE:FF Headphones\nDevice AA:BB:CC:DD:EE:00 AA-BB-CC-DD-EE-00\n[NEW] x\n");
     assert_eq!((near.len(), near[0].title.as_str()), (1, "Headphones"));
+}
+#[test]
+fn profile_of_q1_ui() {
+    let v = serde_json::json!(["Sam", "", "Online", 27, "Sample Badge", "100 XP", 2]);
+    let rows = profile(&v).unwrap();
+    assert_eq!((rows.len(), rows[0].time, rows[1].detail.as_str()), (2, 27, "100 XP"));
+    assert_eq!(profile(&serde_json::json!(["Sam", "", "Online", 0, "", "", 0])).unwrap().len(), 1);
+    assert!(profile(&serde_json::json!(null)).is_none());
 }
 #[test]
 fn nmcli_parsing() {

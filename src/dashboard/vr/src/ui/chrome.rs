@@ -32,6 +32,7 @@ impl View {
             | View::SteamSettings(_) => "Settings",
             View::Store => "Store",
             View::Friends => "Friends",
+            View::Profile => "Profile",
             View::Downloads => "Downloads",
             View::News | View::Article(_) => "News",
             View::Notifications => "Notifications",
@@ -85,9 +86,12 @@ impl Panel {
                 self.hint = Some((Rect(RAIL_X + RAIL_W + 8, cell.1, 0, cell.3), name));
             }
         }
-        // The avatar takes the last cell, as Steam does; it opens the friends page.
+        // The avatar takes the last cell, as Steam does; it opens your profile.
         let cell = Rect(RAIL_X, RAIL_Y + RAIL_ITEMS.len() as i32 * RAIL_W, RAIL_W, RAIL_W);
-        let on = self.zone(cell, Go(View::Friends));
+        let on = self.zone(cell, Go(View::Profile));
+        if now == View::Profile {
+            p.round(cell, 0xffffff, 6);
+        }
         if let Some(path) = self.avatar.clone() {
             let me = Rect(cell.0 + 14, cell.1 + 14, 26, 26);
             let art = self.covers.file(&path, me.2, me.3);

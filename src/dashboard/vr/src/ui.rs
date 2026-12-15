@@ -70,6 +70,7 @@ pub enum View {
     Link,
     /// One of Steam's settings pages the panel has nothing for, by its place in the list.
     SteamSettings(u8),
+    Profile,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Rect(i32, i32, i32, i32); // x, y, width, height
@@ -465,6 +466,7 @@ impl Panel {
             View::Game(id) => self.game_page(p, id),
             View::Store => self.store_page(p),
             View::Friends => self.friends_page(p),
+            View::Profile => self.profile_page(p),
             View::Downloads => self.downloads_page(p),
             View::News => self.news_page(p),
             View::Article(gid) => self.article_page(p, gid),
