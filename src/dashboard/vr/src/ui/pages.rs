@@ -12,10 +12,13 @@ impl Panel {
     /// The store front: today's offer large, then its lists in fours. Steam's store is a web browser, which this panel
     /// cannot draw: buying and a game's store page are Steam's.
     pub(super) fn store_page(&mut self, p: &Pen) {
-        p.block(Rect(MAIN_X, TOPBAR_H, MAIN_W, H as i32 - TOPBAR_H), 0x000000);
+        // 2026-12-15, after the web copy: Steam's store page (body #1c232f) under its menu strip
+        p.block(Rect(MAIN_X, TOPBAR_H, MAIN_W, SURFACE - TOPBAR_H), 0x1c232f);
+        self.store_menu(p);
+        let area = Rect(AREA.0, AREA.1 + 48, AREA.2, AREA.3 - 48);
         let rows = self.rows.clone();
         let Some(top) = rows.first() else {
-            return self.empty(p, AREA, Icon::Store, "The store is not answering");
+            return self.empty(p, area, Icon::Store, "The store is not answering");
         };
         const HERO: i32 = 190;
         const HEAD: i32 = 38;
@@ -27,8 +30,8 @@ impl Panel {
                 .filter(|v| !v.1.is_empty())
                 .collect();
         let height = HERO + lists.iter().map(|v| HEAD + v.1.len().div_ceil(4) as i32 * PITCH).sum::<i32>();
-        let scroll = self.set_scroll_max((height - AREA.3).max(0) as f32);
-        let clip = Rect(AREA.0 - 4, AREA.1 - 4, AREA.2 + 8, AREA.3 + 4);
+        let scroll = self.set_scroll_max((height - area.3).max(0) as f32);
+        let clip = Rect(area.0 - 4, area.1 - 4, area.2 + 8, area.3 + 4);
         // a game you own opens its page; another, its page in Steam
         let owned: std::collections::HashSet<u32> = self.catalog.iter().map(|g| g.id).collect();
         let to = |row: &Row| match row.app {
@@ -37,9 +40,9 @@ impl Panel {
             id => Go(View::StoreItem(id)),
         };
         self.with_clip(p, clip, |this| {
-            let mut y = AREA.1 - scroll;
-            if y + HERO > AREA.1 {
-                let r = Rect(LEFT, y, AREA.2, HERO - 18);
+            let mut y = area.1 - scroll;
+            if y + HERO > area.1 {
+                let r = Rect(LEFT, y, area.2, HERO - 18);
                 let cmd = to(top);
                 let on = (cmd != Steam || this.steam) && this.zone(r, cmd);
                 p.block(r, 0x1b2838);
@@ -59,7 +62,7 @@ impl Panel {
             y += HERO;
             for (name, list) in &lists {
                 if y + HEAD > clip.1 && y < clip.bottom() {
-                    p.title(Rect(LEFT, y, AREA.2, 24), 18, LIGHT, name);
+                    p.title(Rect(LEFT, y, area.2, 24), 18, LIGHT, name);
                 }
                 y += HEAD;
                 for (i, row) in list.iter().enumerate() {
@@ -72,7 +75,30 @@ impl Panel {
                 y += list.len().div_ceil(4) as i32 * PITCH;
             }
         });
-        p.scrollbar(Rect(RIGHT + 5, AREA.1, 4, AREA.3 - 12), self.scroll, self.scroll_max);
+        p.scrollbar(Rect(RIGHT + 5, area.1, 4, area.3 - 12), self.scroll, self.scroll_max);
+    }
+
+    /// The strip under the store's browser bar: its six menus and the search field (13 px, measured on the web copy).
+    fn store_menu(&mut self, p: &Pen) {
+        let strip = Rect(MAIN_X, TOPBAR_H, MAIN_W, 46);
+        p.block(strip, 0x182535);
+        p.shade(Rect(MAIN_X, strip.bottom(), MAIN_W, 6), 0x000000, 0.25, 0);
+        let mut x = LEFT;
+        for name in ["Browse", "Recommendations", "Categories", "Hardware", "Ways to Play", "Special Sections"] {
+            let w = p.width(13, false, name);
+            let r = Rect(x - 6, strip.1 + 8, w + 34, 30);
+            let on = self.steam && self.zone(r, Steam);
+            p.label(Rect(x, strip.1 + 14, w + 2, 18), 13, if on { 0xffffff } else { 0xdcdedf }, name);
+            p.icon_sized(x + w + 12, strip.1 + 23, 10, Icon::Down, if on { 0xffffff } else { 0x8b929a }, 0x182535);
+            x += w + 34;
+        }
+        let search = Rect(RIGHT - 232, strip.1 + 6, 232, 34);
+        let on = self.zone(search, Go(View::Search));
+        p.round(search, if on { 0x3a4452 } else { 0x2a3441 }, 2);
+        p.label(Rect(search.0 + 10, search.1 + 8, 170, 18), 13, 0x8b929a, "Search the store");
+        let go = Rect(search.right() - 34, search.1, 34, 34);
+        p.round(go, BLUE, 2);
+        p.icon_sized(go.0 + 17, go.1 + 17, 16, Icon::Search, 0xffffff, BLUE);
     }
 
     /// Friends & Chat as on the headset: on the left the list under its icon tabs, on the right whom it is about, the
@@ -89,35 +115,78 @@ impl Panel {
                 _ => true,
             })
             .collect();
-        const LIST: i32 = 260;
+        // 2026-12-15, after the web copy of Steam's dashboard (measured at its 1828 px width): a 300 px list, a
+        // 140 px header with the heading and the icon tabs, then the friends in groups, 44 px a row.
+        const LIST: i32 = 300;
         let pane = Rect(MAIN_X + LIST, TOPBAR_H, MAIN_W - LIST, SURFACE - TOPBAR_H);
         p.block(Rect(MAIN_X, TOPBAR_H, LIST, SURFACE - TOPBAR_H), 0x10141a);
+        p.block(Rect(MAIN_X, TOPBAR_H, LIST, 140 - TOPBAR_H), 0x23262e);
         p.block(pane, 0x0a0d11);
         let heading = ["Friends", "Online", "Playing"][self.friends_filter.min(2)];
-        p.title(Rect(MAIN_X + 14, 46, LIST - 28, 28), 20, LIGHT, heading);
+        p.title(Rect(MAIN_X + 16, 66, LIST - 70, 36), 22, 0xffffff, heading);
+        if self.steam {
+            let add = Rect(MAIN_X + 268, 70, 26, 26);
+            let on = self.zone(add, Steam);
+            p.round(add, if on { 0x4d5561 } else { mix(0x67707b, 0x23262e, 0.75) }, 3);
+            p.icon(add.0 + 13, add.1 + 13, Icon::Friends, 0xdcdedf, if on { 0x4d5561 } else { mix(0x67707b, 0x23262e, 0.75) });
+        }
         for (i, icon) in [Icon::Friends, Icon::Bell, Icon::Play].into_iter().enumerate() {
-            let r = Rect(MAIN_X + 14 + i as i32 * 44, 78, 36, 28);
+            let r = Rect(MAIN_X + 10 + i as i32 * 46, 102, 40, 32);
             let on = self.zone(r, FriendsFilter(i));
             if on {
                 p.shade(r, 0xffffff, 0.15, 4);
             }
-            let ink = if on || i == self.friends_filter { 0xffffff } else { DIM };
-            p.icon(r.0 + 18, r.1 + 14, icon, ink, BG);
+            let ink = if on || i == self.friends_filter { 0xffffff } else { 0x67707b };
+            p.icon(r.0 + 20, r.1 + 16, icon, ink, 0x23262e);
         }
-        let area = Rect(MAIN_X + 8, 114, LIST - 16, SURFACE - 114);
         if friends.is_empty() {
             return self.empty(p, pane, Icon::Friends, "Nobody here right now");
         }
         let chosen = self.selected_friend.min(friends.len() - 1);
-        self.list(p, area, 40, friends.len(), |this, i, y| {
-            let (r, row) = (Rect(area.0, y, area.2, 38), &friends[i]);
-            let on = this.zone(r, SelectFriend(i));
-            if on || i == chosen {
-                p.shade(r, 0xacb2c9, 0.14, 0);
+        enum Line {
+            Group(&'static str, usize),
+            Friend(usize),
+        }
+        let mut lines = vec![];
+        let (playing, online) = (
+            friends.iter().filter(|r| is_playing(&r.detail)).count(),
+            friends.iter().filter(|r| !is_playing(&r.detail) && r.active).count(),
+        );
+        for (name, from, n) in [("In Game", 0, playing), ("Online Friends", playing, online), ("Offline", playing + online, friends.len() - playing - online)] {
+            if n > 0 {
+                lines.push(Line::Group(name, n));
+                lines.extend((from..from + n).map(Line::Friend));
             }
-            this.avatar(p, Rect(r.0 + 6, r.1 + 4, 31, 31), row);
-            p.title(Rect(r.0 + 48, r.1 + 3, r.2 - 54, 17), 13, LIGHT, &row.title);
-            p.label(Rect(r.0 + 48, r.1 + 20, r.2 - 54, 15), 11, presence(row), &row.detail);
+        }
+        let area = Rect(MAIN_X, 140, LIST - 8, SURFACE - 140);
+        self.list(p, area, 44, lines.len(), |this, i, y| match lines[i] {
+            Line::Group(name, n) => {
+                let count = format!("( {n} )");
+                if name == "In Game" {
+                    p.shade(Rect(area.0, y + 4, area.2, 29), 0xffffff, 0.15, 0);
+                }
+                p.label(Rect(area.0 + 16, y + 8, 180, 20), 14, if name == "In Game" { 0xffffff } else { 0xc5d6d4 }, name);
+                let x = area.0 + 16 + p.width(14, false, name) + 6;
+                p.label(Rect(x, y + 9, 60, 18), 12, if name == "In Game" { 0x73c257 } else { MUTED }, &count);
+            }
+            Line::Friend(i) => {
+                let (r, row) = (Rect(area.0, y, area.2, 44), &friends[i]);
+                let on = this.zone(r, SelectFriend(i));
+                if on || i == chosen {
+                    p.shade(r, 0xacb2c9, 0.14, 0);
+                }
+                this.avatar(p, Rect(r.0 + 17, r.1 + 6, 31, 31), row);
+                let (name, sub) = if is_playing(&row.detail) {
+                    (0xc2ffb3, GREEN)
+                } else if row.active {
+                    (0xb3dfff, 0x4cb4ff)
+                } else {
+                    (0xb8bcbf, MUTED)
+                };
+                let size = if is_playing(&row.detail) { 16 } else { 15 };
+                p.label(Rect(r.0 + 60, r.1 + 2, r.2 - 66, 20), size, name, &row.title);
+                p.label(Rect(r.0 + 60, r.1 + 21, r.2 - 66, 16), 12, sub, &row.detail);
+            }
         });
 
         let f = &friends[chosen];
@@ -161,30 +230,49 @@ impl Panel {
             buttons.push((Icon::Minus, "Pause All", Transfer("pause", 0)));
         }
         self.actions(p, &buttons);
-        // The top is a surface of its own, shadow under it, download or not.
+        // 2026-12-15, after the web copy of Steam's dashboard (measured at its 1828 px width): a 240 px band lighter
+        // than the page, the game's picture on its left, the figures and the bar on its right, the pause square at
+        // the bottom right; below it each list under a 20 px heading with a line, rows of a 136x64 picture.
         p.shade(Rect(MAIN_X, 240, MAIN_W, 8), 0, 0.3, 0);
-        p.block(Rect(MAIN_X, TOPBAR_H, MAIN_W, 240 - TOPBAR_H), BG);
+        p.block(Rect(MAIN_X, TOPBAR_H, MAIN_W, 240 - TOPBAR_H), 0x2b3037);
         let rows = self.rows.clone();
         let now = rows.iter().position(|r| matches!(r.key.as_str(), "active" | "paused"));
         if let Some(row) = now.map(|i| &rows[i]) {
-            let art = Rect(LEFT, 58, 342, 160);
+            let art = Rect(LEFT, 56, 300, 140);
             self.game_art(p, art, row.app, &row.title);
-            let (x, w) = (art.right() + 24, RIGHT - art.right() - 24);
-            p.title(Rect(x, 70, w, 28), 20, LIGHT, &row.title);
-            p.label(Rect(x, 104, w, 18), 13, SUB, &row.detail);
-            p.round(Rect(x, 136, w, 6), RAISED, 3);
-            let ink = if row.active { BLUE } else { DIM };
-            p.round(Rect(x, 136, (w * row.time as i32 / 100).max(6), 6), ink, 3);
-            let r = Rect(x, 172, 110, 36);
-            self.button(p, r, Look::Plain, None, "Remove", Transfer("remove", row.app));
+            // the picture runs out into the band
+            for i in 0..14 {
+                p.shade(Rect(art.right() - 84 + i * 6, art.1, 6, art.3), 0x2b3037, (i + 1) as f64 / 14., 0);
+            }
+            p.title(Rect(LEFT, 202, 300, 24), 15, LIGHT, &row.title);
+            let x = art.right() + 40;
+            let w = RIGHT - x;
+            let speed = row.detail.split(" · ").find(|s| s.ends_with("/s")).unwrap_or("");
+            if !speed.is_empty() {
+                for (i, h) in [5, 9, 12].into_iter().enumerate() {
+                    p.block(Rect(x + i as i32 * 4, 71 - h, 3, h), BLUE);
+                }
+                p.title(Rect(x + 20, 57, 120, 14), 10, 0xb8bcbf, "NETWORK");
+                p.title(Rect(x + 20, 74, 160, 18), 12, 0xffffff, speed);
+            }
+            p.label(Rect(x, 114, w - 70, 20), 12, 0xffffff, if row.active { "Downloading" } else { "Paused" });
+            p.put(Rect(RIGHT - 70, 114, 70, 20), 12, 0xdcdedf, true, Align::Right, &format!("{}%", row.time));
+            p.round(Rect(x, 136, w, 4), mix(0x67707b, 0x2b3037, 0.5), 3);
+            p.round(Rect(x, 136, (w * row.time as i32 / 100).max(4), 4), if row.active { BLUE } else { 0x67707b }, 3);
+            let left = row.detail.split(" · ").find(|s| s.contains("left") || s.contains("remaining")).unwrap_or("");
+            p.label(Rect(x, 203, w - 150, 16), 12, 0xb8bcbf, left);
+            let pause = Rect(RIGHT - 36, 192, 36, 36);
+            let cmd = if row.active { Transfer("pause", 0) } else { Transfer("resume", 0) };
+            let on = self.zone(pause, cmd);
+            p.round(pause, if on { 0xffffff } else { 0xdcdedf }, 2);
+            if row.active {
+                p.block(Rect(pause.0 + 11, pause.1 + 10, 5, 16), 0x0e141b);
+                p.block(Rect(pause.0 + 20, pause.1 + 10, 5, 16), 0x0e141b);
+            } else {
+                p.icon(pause.0 + 18, pause.1 + 18, Icon::Play, 0x0e141b, 0xdcdedf);
+            }
+            self.button(p, Rect(pause.0 - 100, 194, 92, 32), Look::Plain, None, "Remove", Transfer("remove", row.app));
         }
-        let cap = Rect(LEFT - 3, 220, 266, 20);
-        p.block(cap, 0x1a3f66);
-        let (lead, this) = ("MANAGING DOWNLOADS FOR ", "THIS DEVICE");
-        let lead_w = p.width(10, true, lead) + 3;
-        let x = cap.0 + (cap.2 - lead_w - p.width(10, true, this)) / 2;
-        p.title(Rect(x, cap.1, lead_w + 4, cap.3), 10, LIGHT, lead);
-        p.title(Rect(x + lead_w, cap.1, cap.2, cap.3), 10, BLUE, this);
         p.shade(Rect(MAIN_X, 240, MAIN_W, 1), 0xffffff, 0.06, 0);
 
         // Headings and rows share one pitch, so the whole lower half scrolls as one list.
@@ -205,38 +293,40 @@ impl Panel {
             }
             items.extend(these.into_iter().map(Item::Game));
         }
-        let area = Rect(LEFT, 242, RIGHT - LEFT, SURFACE - 242);
-        self.list(p, area, 56, items.len(), |this, i, y| match items[i] {
+        let area = Rect(LEFT, 244, RIGHT - LEFT, SURFACE - 244);
+        self.list(p, area, 72, items.len(), |this, i, y| match items[i] {
             Item::Head(name, n) => {
-                p.medium(Rect(LEFT - 3, y + 11, 200, 34), 21, LIGHT, name);
-                let x = LEFT - 3 + p.width(21, false, name) + 8;
-                let count = format!("({n})");
-                p.label(Rect(x, y + 14, 60, 30), 13, MUTED, &count);
-                let from = x + p.width(13, false, &count) + 10;
-                p.shade(Rect(from, y + 27, RIGHT - from, 2), 0x67707b, 0.3, 0);
+                p.medium(Rect(LEFT, y + 12, 220, 30), 20, 0xffffff, name);
+                let x = LEFT + p.width(20, false, name) + 10;
+                let count = format!("( {n} )");
+                p.label(Rect(x, y + 17, 70, 24), 16, MUTED, &count);
+                let from = x + p.width(16, false, &count) + 12;
+                p.shade(Rect(from, y + 28, RIGHT - from, 2), 0x67707b, 0.3, 0);
             }
             Item::Nothing => {
-                let r = Rect(LEFT + 1, y - 9, area.2, 22);
+                let r = Rect(LEFT, y + 4, area.2, 22);
                 p.label(r, 15, mix(0xffffff, SURFACE2, 0.5), "There are no downloads in the queue");
             }
             Item::Game(at) => {
-                let (r, row) = (Rect(LEFT, y, area.2, 50), &rows[at]);
-                this.game_art(p, Rect(r.0, r.1 + 2, 96, 45), row.app, &row.title);
-                let mut right = r.right() - 4;
+                let (r, row) = (Rect(LEFT, y, area.2, 72), &rows[at]);
+                this.game_art(p, Rect(r.0, r.1 + 4, 136, 64), row.app, &row.title);
+                let mut right = r.right();
                 if row.key != "done" && row.key != "later" {
                     right -= 92;
-                    let b = Rect(right, r.1 + 8, 92, 34);
+                    let b = Rect(right, r.1 + 18, 92, 36);
                     this.button(p, b, Look::Plain, None, "Remove", Transfer("remove", row.app));
+                    right -= 8;
                 }
                 if row.key != "done" {
                     // Steam's one square button that starts it now
-                    right -= 42;
-                    this.knob(p, Rect(right, r.1 + 8, 34, 34), Icon::Downloads, Transfer("now", row.app));
+                    right -= 36;
+                    this.knob(p, Rect(right, r.1 + 18, 36, 36), Icon::Downloads, Transfer("now", row.app));
+                    right -= 8;
                 }
-                let w = right - r.0 - 120;
-                p.title(Rect(r.0 + 112, r.1 + 6, w, 20), 14, LIGHT, &row.title);
-                let ink = if row.key == "done" { GREEN } else { SUB };
-                p.label(Rect(r.0 + 112, r.1 + 27, w, 18), 12, ink, &row.detail);
+                let w = right - r.0 - 160;
+                p.label(Rect(r.0 + 160, r.1 + 12, w, 24), 18, 0xffffff, &row.title);
+                let ink = if row.key == "done" { GREEN } else { MUTED };
+                p.title(Rect(r.0 + 160, r.1 + 42, w, 14), 11, ink, &row.detail.to_uppercase());
             }
         });
     }
@@ -362,6 +452,13 @@ impl Panel {
                 let path = this.shots[i].2.clone();
                 let art = this.covers.file(&path, r.2, r.3);
                 this.picture(p, r, &art);
+                // 2026-12-15, after the web copy: each picture carries its game's name and what it is
+                for k in 0..8 {
+                    p.shade(Rect(r.0, r.bottom() - 48 + k * 6, r.2, 6), 0x000000, 0.08 * (k + 1) as f64, 0);
+                }
+                let game = this.game_title(this.shots[i].0);
+                p.title(Rect(r.0 + 10, r.bottom() - 38, r.2 - 20, 18), 14, 0xffffff, &game);
+                p.label(Rect(r.0 + 10, r.bottom() - 19, r.2 - 20, 15), 12, 0xb8bcbf, "Screenshot");
                 if on {
                     p.outline(r, FOCUS, 2, 2);
                 }

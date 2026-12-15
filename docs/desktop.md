@@ -1198,3 +1198,23 @@ layout changes or `grabLit` toggles; `device_pose` predicts one panel period ahe
 loop instead of twice. Checked: Rust tests 57/57, `bridge.cpp` compiles with the public OpenVR header and -Wall.
 **Not checked on the headset** (unreachable when written): actual drag smoothness and frame timing.
 
+
+## Media, Chat, Store and Downloads after the web copy (2026-12-15)
+
+Asked for: the four pages like the local web copy of SteamUI. Measured there (numbers only, nothing copied; our page
+is 948 px wide where the web one is 1752, so the widths scale and the heights and type sizes are 1:1):
+
+- Downloads: a 240 px band (`#2b3037`) with the game art fading into it, the title, a NETWORK figure, a "Downloading"
+  line with the percent, a 4 px progress bar, the time left, and a white 36 px pause square. The lists below use
+  rows with a 136x64 thumbnail, an 18 px title and an 11 px uppercase detail. No "Clear All" (no such command here).
+- Chat: a 300 px list with a 140 px header block, groups "In Game", "Online Friends" and "Offline" with counts,
+  44 px rows with a 31 px avatar, a status bar and coloured names (green in game, blue online, grey offline).
+- Store: a 46 px menu strip (`#182535`: Browse, Recommendations, Categories, Hardware, Ways to Play, Special
+  Sections, and a search field with a blue button) over a `#1c232f` body. The front is a native approximation of
+  Steam's web store (our featured lists), not the proxied web page.
+- Media: 330x184 tiles with a bottom fade, the game name (14 bold) and "Screenshot" (12); white focus outline.
+
+Checked: Rust tests 57/57 and the preview pictures of the four pages. **Not checked**: the Media caption grid (the
+preview sample has no screenshot files) and the pages on the lenses. Not matched: PEAK/DISK USAGE and the
+"Installing files" bar (no such data), "Auto-updates enabled", six filter icons in Chat (we have three), the time
+ago in the Media captions.
