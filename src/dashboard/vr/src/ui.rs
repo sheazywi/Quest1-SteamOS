@@ -665,7 +665,7 @@ mod tests {
                 paint(&mut ui);
                 for (r, cmd) in &ui.targets {
                     // the bar's own: back, the store's browser buttons, search, close and the page's buttons
-                    let bars = matches!(cmd, Back | Close | RefreshPage | Steam | Go(View::Search)) && r.1 < TOPBAR_H;
+                    let bars = matches!(cmd, Back | Close | RefreshPage | Steam | Glance | Go(View::Search | View::Notifications)) && r.1 < TOPBAR_H;
                     assert!(bars || r.1 >= TOPBAR_H, "{view:?} {at}: {cmd:?} at {r:?}");
                 }
             }

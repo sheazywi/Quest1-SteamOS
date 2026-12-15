@@ -150,7 +150,9 @@ impl Panel {
         p.block(Rect(MAIN_X + 107, 0, 1, TOPBAR_H), BORDER);
 
         // The page's own buttons, from the right; before the search field, which ends where they start.
-        let start = RIGHT - if self.avatar.is_some() { 70 } else { 36 };
+        // The bell and the clock sit at the right end of the bar (the wide dock that held them is gone, 2026-12-15).
+        let tray = RIGHT - 36 - 128;
+        let start = tray;
         let (mut right, steam) = (start, self.steam);
         let mut buttons = vec![];
         for (icon, text, cmd) in std::mem::take(&mut self.page_buttons).into_iter().filter(|v| v.2 != Steam || steam) {
@@ -160,7 +162,7 @@ impl Panel {
             right -= 6;
         }
         // The search field: the whole rest of the bar; its 18 px glyph sits 15 px in, the text 42 px in.
-        let end = if buttons.is_empty() { W as i32 } else { right };
+        let end = if buttons.is_empty() { tray } else { right };
         let field = Rect(MAIN_X + 108, 0, end - MAIN_X - 108, TOPBAR_H);
         let sr_on = self.view != View::Search && self.zone(field, Go(View::Search));
         let sback = if sr_on { 0x171d25 } else { TOPBAR };
@@ -190,6 +192,18 @@ impl Panel {
         for (r, icon, text, cmd) in buttons {
             self.button(p, r, Look::Plain, Some(icon), text, cmd);
         }
+        let bell = Rect(tray + 4, 5, 34, 30);
+        let on = self.zone(bell, Go(View::Notifications));
+        p.round(bell, if on { FOCUS } else { TOPBAR }, 4);
+        p.icon_sized(bell.0 + 17, 20, 18, Icon::Bell, if on { INK } else { MUTED }, if on { FOCUS } else { TOPBAR });
+        if self.notices.iter().any(|n| n.active) {
+            p.circle(bell.0 + 26, 10, 4, BLUE);
+        }
+        let clock = Rect(tray + 44, 5, 84, 30);
+        let on = self.zone(clock, Glance);
+        p.round(clock, if on { FOCUS } else { TOPBAR }, 4);
+        let text = if self.clock.is_empty() { "—:—" } else { &self.clock };
+        p.put(clock, 14, if on { INK } else { LIGHT }, true, Align::Center, text);
         self.close_button(p);
     }
     /// Steam's clear button sits 26 px from the field's right end (a 18 px glyph at x=904 in the 948 px frame)
