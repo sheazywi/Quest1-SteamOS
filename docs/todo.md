@@ -96,8 +96,8 @@ Changes made and checked on the table, waiting for someone to wear the headset:
   cause not known. Also open there: Theater's cinema with a real PC stream since its start/stop loop was fixed.
 - The one-to-one copy of Steam's dashboard (docs/desktop.md, 2026-12-14): still to do are real favourites, the
   calendar's days, the activity feed, unread news' blue dot, and a few settings values with no key found (voice output,
-  download region, update timing). The profile, a game's page, News and Notifications need headset captures to compare
-  with. Store data still comes from the public web API: try Steam's store services (StoreQuery, StoreBrowse). Worn: legibility and the laser on every page. The News page
+  download region, update timing). News and Notifications have no capture to compare with. The store front still comes from the public web API: try Steam's StoreQuery.
+  Worn: legibility and the laser on every page. The News page
   cannot be reached in the panel: Home has not offered it since it stopped having a "see all" button.
 - The redrawn dashboard (docs/desktop.md, 2026-12-14), worn: the size of the text, the laser on every page, sliders
   and the password keyboard, Disconnect with a real stream, the store's pictures. Its clock is UTC until a time zone

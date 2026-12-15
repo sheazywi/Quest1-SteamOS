@@ -545,6 +545,36 @@ impl Pen {
                 path(&[(-3, -3), (0, -5), (3, -3), (1, 0), (0, 0), (0, 3)]);
                 self.circle(x, y + 6, 1, n);
             }
+            Icon::Card => {
+                path(&[(-10, -7), (10, -7), (10, 7), (-10, 7), (-10, -7)]);
+                path(&[(-10, -2), (10, -2)]);
+                path(&[(-6, 3), (0, 3)]);
+            }
+            Icon::Hidden => {
+                path(&[(-11, 0), (-6, -5), (0, -7), (6, -5), (11, 0), (6, 5), (0, 7), (-6, 5), (-11, 0)]);
+                self.circle(x, y, 3, n);
+                path(&[(-9, 9), (9, -9)]);
+            }
+            Icon::Pencil => {
+                path(&[(-9, 9), (-8, 3), (4, -9), (9, -4), (-3, 8), (-9, 9)]);
+                path(&[(1, -6), (6, -1)]);
+            }
+            Icon::Leave => {
+                path(&[(-2, -8), (8, -8), (8, 8), (-2, 8)]);
+                path(&[(3, 0), (-9, 0)]);
+                path(&[(-5, -4), (-9, 0), (-5, 4)]);
+            }
+            Icon::Pad => {
+                path(&[(-6, -5), (6, -5), (10, -1), (11, 6), (8, 7), (4, 3), (-4, 3), (-8, 7), (-11, 6), (-10, -1), (-6, -5)]);
+                path(&[(-6, -2), (-6, 2)]);
+                path(&[(-8, 0), (-4, 0)]);
+                self.circle(x + 5, y - 1, 1, n);
+            }
+            Icon::Cart => {
+                path(&[(-10, -8), (-6, -8), (-3, 3), (7, 3), (10, -5), (-5, -5)]);
+                self.circle(x - 2, y + 7, 2, n);
+                self.circle(x + 6, y + 7, 2, n);
+            }
             Icon::Globe => {
                 self.arc(fx, fy, 9., 0., tau);
                 path(&[(-9, 0), (9, 0)]);
@@ -598,6 +628,7 @@ pub enum Icon {
     Home, Library, Store, Friends, Media, Downloads, Settings, Screen, Power, Menu, Sound, Steam, Bell, Wifi, Search,
     Close, Back, Prev, Next, Plus, Minus, Refresh, Sort, Play, Headset, Bluetooth, Chart, News,
     Down, Sun, Pointer, Help, Globe,
+    Card, Hidden, Pencil, Leave, Pad, Cart,
 }
 
 #[derive(Clone, Copy)]

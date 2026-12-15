@@ -193,17 +193,28 @@ fn downloads(v: &serde_json::Value) -> Vec<Row> {
         })
         .collect()
 }
-/// q1-ui profile: who (`time` is the Steam level), then the featured badge when there is one (`time` its level).
+/// q1-ui profile: who, then `time` the friend code, `saved` the account's name, `active` Do Not Disturb.
 fn profile(v: &serde_json::Value) -> Option<Vec<Row>> {
     let text = |i: usize| v[i].as_str().unwrap_or_default().to_owned();
-    let number = |i: usize| v[i].as_u64().unwrap_or(0);
-    let name = v[0].as_str().filter(|n| !n.is_empty())?.to_owned();
-    let mut rows =
-        vec![Row { title: name, detail: text(2), key: text(1), time: number(3), ..Default::default() }];
-    if !text(4).is_empty() {
-        rows.push(Row { title: text(4), detail: text(5), time: number(6), ..Default::default() });
-    }
-    Some(rows)
+    let title = v[0].as_str().filter(|n| !n.is_empty())?.to_owned();
+    let row = Row { title, key: text(1), detail: text(2), time: v[3].as_u64().unwrap_or(0), saved: text(4), active: v[5] == true, ..Default::default() };
+    Some(vec![row])
+}
+/// q1-ui game and store: [key, text, more, number] rows.
+fn facts(v: &serde_json::Value) -> Vec<Row> {
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| {
+            Some(Row {
+                key: r[0].as_str()?.into(),
+                title: r[1].as_str()?.into(),
+                detail: r[2].as_str().unwrap_or_default().into(),
+                time: r[3].as_u64().unwrap_or(0),
+                ..Default::default()
+            })
+        })
+        .collect()
 }
 /// q1-ui notifications. `saved` is the kind, `active` is unread, `key` a friend's avatar.
 fn notices(v: &serde_json::Value) -> Vec<Row> {
@@ -257,6 +268,8 @@ impl View {
                 | Self::Profile
                 | Self::Notifications
                 | Self::SteamSettings(_)
+                | Self::Game(_)
+                | Self::StoreItem(_)
                 | Self::Wifi
                 | Self::Blue
         )
@@ -381,6 +394,26 @@ impl View {
                 let list: Vec<(String, String)> = serde_json::from_slice(&data).ok()?;
                 Some(list.into_iter().map(|(key, detail)| Row { key, detail, ..Default::default() }).collect())
             }
+            Self::Game(id) => {
+                let data = output_in("12", "/usr/local/bin/q1-ui", &["game", &id.to_string()])?;
+                Some(facts(&serde_json::from_slice(&data).ok()?))
+            }
+            Self::StoreItem(id) => {
+                let data = output_in("12", "/usr/local/bin/q1-ui", &["store", &id.to_string()])?;
+                let mut rows = facts(&serde_json::from_slice(&data).ok()?);
+                let dir = cache_dir("q1-store");
+                let file = |key: &str| format!("{id}-{key}.jpg");
+                let wanted: Vec<_> = rows
+                    .iter()
+                    .filter(|r| (r.key == "header" || r.key == "shot") && store_picture(&r.title))
+                    .map(|r| (r.title.clone(), file(&r.key)))
+                    .collect();
+                pictures(&dir, &wanted);
+                for r in rows.iter_mut().filter(|r| r.key == "header" || r.key == "shot") {
+                    r.title = cached(&dir, &file(&r.key));
+                }
+                Some(rows)
+            }
             Self::Wifi => {
                 let known = known_wifi();
                 let data = output(
@@ -483,12 +516,12 @@ fn rows_of_q1_ui() {
     assert_eq!((near.len(), near[0].title.as_str()), (1, "Headphones"));
 }
 #[test]
-fn profile_of_q1_ui() {
-    let v = serde_json::json!(["Sam", "", "Online", 27, "Sample Badge", "100 XP", 2]);
-    let rows = profile(&v).unwrap();
-    assert_eq!((rows.len(), rows[0].time, rows[1].detail.as_str()), (2, 27, "100 XP"));
-    assert_eq!(profile(&serde_json::json!(["Sam", "", "Online", 0, "", "", 0])).unwrap().len(), 1);
+fn profile_and_facts_of_q1_ui() {
+    let rows = profile(&serde_json::json!(["Sam", "", "Online", 123456, "sample", true])).unwrap();
+    assert_eq!((rows[0].time, rows[0].saved.as_str(), rows[0].active), (123456, "sample", true));
     assert!(profile(&serde_json::json!(null)).is_none());
+    let rows = facts(&serde_json::json!([["option", "Game", "$1.00", 10], ["bad"]]));
+    assert_eq!((rows.len(), rows[0].detail.as_str(), rows[0].time), (1, "$1.00", 10));
 }
 #[test]
 fn nmcli_parsing() {

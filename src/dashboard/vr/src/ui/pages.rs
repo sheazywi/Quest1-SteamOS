@@ -4,13 +4,6 @@ use crate::{art::Art, library::Game};
 use home::{ago, in_order, now, unique};
 use kit::{Look, is_playing, presence};
 
-/// Steam's level colours, a new one every ten levels.
-fn level_colour(level: u64) -> u32 {
-    const TENS: [u32; 10] =
-        [0x9b9b9b, 0xc02942, 0xd95b43, 0xfecc23, 0x467a3c, 0x4e8ddb, 0x7652c9, 0xc252c9, 0x8a3d5b, 0x997c52];
-    TENS[(level / 10 % 10) as usize]
-}
-
 // four across the page
 const COL: i32 = (RIGHT - LEFT + 12) / 4;
 const AREA: Rect = Rect(LEFT, 48, RIGHT - LEFT, SURFACE - 48);
@@ -38,7 +31,11 @@ impl Panel {
         let clip = Rect(AREA.0 - 4, AREA.1 - 4, AREA.2 + 8, AREA.3 + 4);
         // a game you own opens its page; another, its page in Steam
         let owned: std::collections::HashSet<u32> = self.catalog.iter().map(|g| g.id).collect();
-        let to = |row: &Row| if owned.contains(&row.app) { Go(View::Game(row.app)) } else { Steam };
+        let to = |row: &Row| match row.app {
+            0 => Steam,
+            id if owned.contains(&id) => Go(View::Game(id)),
+            id => Go(View::StoreItem(id)),
+        };
         self.with_clip(p, clip, |this| {
             let mut y = AREA.1 - scroll;
             if y + HERO > AREA.1 {
@@ -76,68 +73,6 @@ impl Panel {
             }
         });
         p.scrollbar(Rect(RIGHT + 5, AREA.1, 4, AREA.3 - 12), self.scroll, self.scroll_max);
-    }
-
-    /// Your profile, shaped like the card Steam shows over a friend: picture, name and status, level ring and featured
-    /// badge; under it what the panel knows of your games. Steam's own profile page is a web page.
-    pub(super) fn profile_page(&mut self, p: &Pen) {
-        self.actions(p, &[(Icon::Friends, "Friends", Go(View::Friends)), (Icon::Refresh, "Refresh", RefreshPage)]);
-        let rows = self.rows.clone();
-        let Some(me) = rows.first() else {
-            return self.empty(p, AREA, Icon::Friends, "Steam is not answering");
-        };
-        p.block(Rect(MAIN_X, TOPBAR_H, MAIN_W, 188), 0x151a21);
-        let face = Rect(LEFT, 62, 144, 144);
-        self.avatar(p, face, me);
-        let x = face.right() + 28;
-        p.title(Rect(x, 78, 420, 36), 28, LIGHT, &me.title);
-        let state = if is_playing(&me.detail) { format!("In-Game · {}", me.detail) } else { me.detail.clone() };
-        p.label(Rect(x, 120, 420, 22), 16, presence(me), &state);
-        if let Some(badge) = rows.get(1) {
-            p.block(Rect(x, 156, 420, 50), 0x23262e);
-            p.title(Rect(x + 14, 162, 392, 20), 14, LIGHT, &badge.title);
-            p.label(Rect(x + 14, 183, 392, 18), 12, SUB, &badge.detail);
-        }
-        if me.time > 0 {
-            let (cx, cy) = (RIGHT - 70, 118);
-            p.circle(cx, cy, 36, level_colour(me.time));
-            p.circle(cx, cy, 32, 0x151a21);
-            p.put(Rect(cx - 36, cy - 18, 72, 36), 24, LIGHT, true, Align::Center, &me.time.to_string());
-            p.put(Rect(cx - 70, cy + 46, 140, 20), 13, SUB, false, Align::Center, "Steam Level");
-        }
-
-        let friends = &self.home_friends;
-        let online = friends.iter().filter(|f| f.detail != "Offline").count();
-        let hours = self.catalog.iter().map(|g| g.recent).sum::<u64>() as f64 / 60.;
-        let tiles = [
-            ("Games", self.catalog.len().to_string()),
-            ("Friends", friends.len().to_string()),
-            ("Online now", online.to_string()),
-            ("Hours, last two weeks", format!("{hours:.1}")),
-        ];
-        for (i, (name, value)) in tiles.into_iter().enumerate() {
-            let r = Rect(LEFT + i as i32 * COL, 244, COL - 12, 70);
-            p.block(r, 0x151a21);
-            p.title(Rect(r.0 + 14, r.1 + 10, r.2 - 28, 30), 22, LIGHT, &value);
-            p.label(Rect(r.0 + 14, r.1 + 43, r.2 - 28, 18), 12, SUB, name);
-        }
-
-        let mut played: Vec<Game> = self.catalog.iter().filter(|g| g.last > 0).cloned().collect();
-        played.sort_by_key(|g| std::cmp::Reverse(g.last));
-        if played.is_empty() {
-            return;
-        }
-        p.title(Rect(LEFT, 334, 400, 24), 18, LIGHT, "Recent Activity");
-        for (i, g) in played.iter().take(4).enumerate() {
-            let r = Rect(LEFT + i as i32 * COL, 370, COL - 12, 100);
-            let on = self.zone(r, Go(View::Game(g.id)));
-            self.game_art(p, r, g.id, &g.title);
-            p.title(Rect(r.0, 480, r.2, 20), 13, LIGHT, &g.title);
-            p.label(Rect(r.0, 501, r.2, 18), 12, SUB, &home::played(g.minutes));
-            if on {
-                self.ring(p, r);
-            }
-        }
     }
 
     /// Friends & Chat as on the headset: on the left the list under its icon tabs, on the right whom it is about, the
@@ -315,7 +250,7 @@ impl Panel {
             self.ring(p, r);
         }
     }
-    fn post_line(&mut self, p: &Pen, y: i32, post: &crate::news::Post, time: u64) {
+    pub(super) fn post_line(&mut self, p: &Pen, y: i32, post: &crate::news::Post, time: u64) {
         let r = Rect(LEFT, y, AREA.2, 72);
         let on = self.zone(r, Go(View::Article(post.gid)));
         p.round(r, PANEL, 2);

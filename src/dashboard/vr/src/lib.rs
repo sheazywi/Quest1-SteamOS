@@ -199,6 +199,12 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
             ui.library_alpha = !ui.library_alpha;
             ui.reset_scroll()
         }
+        Command::GameTab(tab) => {
+            ui.game_tab = tab % 4;
+            ui.ways_open = false;
+            ui.reset_scroll()
+        }
+        Command::Ways(open) => ui.ways_open = open,
         Command::HomeTab(tab) => {
             ui.home_tab = tab % 3;
             ui.shelves[1] = Default::default();
@@ -309,7 +315,9 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
         Command::Go(v) => {
             ui.close_popups();
             ui.picking = false;
+            ui.ways_open = false;
             if ui.view != v {
+                ui.game_tab = 0;
                 if ui.history.len() >= 16 {
                     ui.history.remove(0);
                 }

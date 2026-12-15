@@ -60,13 +60,6 @@ pub(super) fn ago(then: u64, now: u64) -> String {
 pub(super) fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
-pub(super) fn played(minutes: u64) -> String {
-    match minutes {
-        0 => "Not played yet".into(),
-        m if m < 60 => format!("{m} min played"),
-        m => format!("{:.1} h played", m as f64 / 60.),
-    }
-}
 pub(super) fn place(g: &Game) -> &'static str {
     match (g.installed, g.pc) {
         (true, true) => "On this headset and your PC",

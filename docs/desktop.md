@@ -1,24 +1,31 @@
 # Desktop mode
 
-## 2026-12-14 — Profile, Store, a game's page, and Steam's values
+## 2026-12-14 — Account, a game's page, a game's store page, and Steam's values
 
-None of these four has a reference render (the web dashboard only spins on them), so their shape is by judgement.
+The first three follow the user's captures of Big Picture on a desktop: their structure and order are copied, the sizes
+are the panel's own (by eye; the captures are another, 1920-wide, screen). The panel changes nothing on the account and
+never buys: those buttons open Steam.
 
-- **Profile** (the rail's avatar opens it): shaped like the card Steam shows over a friend in the headset capture: picture,
-  name, status, Steam level ring, featured badge; then games, friends, hours and recent activity. `q1-ui profile` reads
-  Steam's mini profile, the data of that card. Steam's full profile page is a web page.
-- **Store**: Steam's is a web browser, and over Steam Link the headset shows "Store Not Available" instead. The panel
-  keeps its own front under Steam's four-button browser bar: today's offer, Special Offers, New Releases, Top Sellers,
-  still from `store.steampowered.com/api/featuredcategories` (the brief asks for Steam's client
-  instead; its store services are there in its page and have not been tried yet).
-  Buying is Steam's.
-- **A game's page**: art edge to edge, a bar with the play buttons, last played and play time, then the other actions.
+- **Account** (the rail's avatar): header card with View Profile, Your Status, Do Not Disturb, Add Funds / Privacy
+  Settings / Account Details, friend code (the 32-bit account id), account name with Sign Out and Change Account.
+  `q1-ui profile`.
+- **A game's page**: art, a bar with the play button (the other ways and install/uninstall behind its caret), space
+  required, last played, play time and controller, then ACTIVITY (friends playing it now, its news), YOUR STUFF
+  (achievements, screenshots), COMMUNITY (web content: Steam's) and GAME INFO (description, developer, publisher,
+  franchise, release date, Store Page and Steam's other pages). `q1-ui game <id>`. Not there: friends who played it
+  before, trading cards, DLC, your review.
+- **A game's store page** (store cards and Store Page open it): picture and description, a screenshot in the trailer's
+  place, review summary, developer, publisher, date, tags, purchase options and the wishlist button. `q1-ui store <id>`
+  asks Steam's own `StoreBrowse.GetItems` through its page. Customer reviews, DLC list, events and "more like this" are
+  not there.
+- **Store front**: the panel's own, under Steam's four-button browser bar, still from
+  `store.steampowered.com/api/featuredcategories` (`StoreQuery.Query` not tried).
 - **Steam's settings pages** show the values Steam holds (`q1-ui settings`, read only). Voice output device, download
   region, update timing, the voice transmission, chat flashing and recording choices and the rows with no key found stay
   empty: their numbers' meaning was not confirmed in Steam's page.
 
-Checked with `cargo test --lib` (53 passed, 2 ignored), `ui-services` tests and preview renders; the Steam reads were run
-read-only on the headset.
+Checked with `cargo test --lib` (55 passed, 2 ignored), `ui-services` tests and preview renders; the reads were run on
+the headset, read only.
 
 ## 2026-12-14 — Settings in Steam's frame
 

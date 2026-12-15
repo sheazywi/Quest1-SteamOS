@@ -30,7 +30,7 @@ impl View {
             | View::Performance
             | View::Power
             | View::SteamSettings(_) => "Settings",
-            View::Store => "Store",
+            View::Store | View::StoreItem(_) => "Store",
             View::Friends => "Friends",
             View::Profile => "Profile",
             View::Downloads => "Downloads",
@@ -53,6 +53,7 @@ impl Panel {
         match self.view {
             View::Game(_) | View::Search => View::Library,
             View::News | View::Article(_) => View::Home,
+            View::StoreItem(_) => View::Store,
             View::Shot(_) => View::Shots,
             View::Options(_) | View::Wifi | View::Blue | View::Performance | View::SteamSettings(_) => View::Controls,
             View::Pc => View::Link,
@@ -115,7 +116,7 @@ impl Panel {
         // the search field takes the rest of the bar, its glyph at 18 px and the question in italics, #8b929a.
         p.block(Rect(MAIN_X, 0, MAIN_W, TOPBAR_H), TOPBAR);
 
-        if self.view == View::Store {
+        if matches!(self.view, View::Store | View::StoreItem(_)) {
             // Steam's browser bar (measured 2026-12-14): four 32 px glyphs from x=88, 40 px apart; no search field.
             p.block(Rect(MAIN_X, 0, MAIN_W, TOPBAR_H), 0x000000);
             let steam = self.steam;
@@ -132,6 +133,11 @@ impl Panel {
                 let ink = if on { LIGHT } else if cmd.is_some() { 0x67707b } else { 0x3d4450 };
                 p.icon_sized(r.0 + 16, r.1 + 16, 22, icon, ink, if on { 0x171d25 } else { 0x000000 });
             }
+            let address = match self.view {
+                View::StoreItem(id) => format!("https://store.steampowered.com/app/{id}/"),
+                _ => "https://store.steampowered.com/".into(),
+            };
+            p.label(Rect(256, 0, 600, TOPBAR_H), 14, 0x8b929a, &address);
             return self.close_button(p);
         }
         let back_r = Rect(MAIN_X, 0, 108, TOPBAR_H);

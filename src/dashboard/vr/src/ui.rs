@@ -8,6 +8,7 @@ type C = *mut c_void;
 mod chrome;
 mod fetch;
 mod games;
+mod detail;
 mod home;
 mod kit;
 mod pages;
@@ -71,6 +72,8 @@ pub enum View {
     /// One of Steam's settings pages the panel has nothing for, by its place in the list.
     SteamSettings(u8),
     Profile,
+    /// A game's page in the store.
+    StoreItem(u32),
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Rect(i32, i32, i32, i32); // x, y, width, height
@@ -147,6 +150,9 @@ pub enum Command {
     LibrarySet(usize),
     LibrarySets(bool),
     RefreshPage,
+    /// A game page's tab, and the list of the other ways to play it.
+    GameTab(usize),
+    Ways(bool),
     Menu,
     MenuDismiss,
     LibraryTab(usize),
@@ -224,6 +230,8 @@ pub struct Panel {
     pub library_vr: usize,
     pub library_alpha: bool,
     pub home_tab: usize,
+    pub game_tab: usize,
+    pub ways_open: bool,
     /// The settings' list of pages goes up and down on its own; the page it was last drawn for.
     pub side: Shelf,
     pub side_view: Option<View>,
@@ -467,6 +475,7 @@ impl Panel {
             View::Store => self.store_page(p),
             View::Friends => self.friends_page(p),
             View::Profile => self.profile_page(p),
+            View::StoreItem(id) => self.store_item_page(p, id),
             View::Downloads => self.downloads_page(p),
             View::News => self.news_page(p),
             View::Article(gid) => self.article_page(p, gid),
@@ -585,7 +594,7 @@ mod tests {
     fn play_buttons() {
         let mut ui = Panel::default();
         ui.catalog.push(Game { id: 42, pc: true, title: "Example".into(), ..Default::default() });
-        for (view, x, y) in [(View::Home, 917., 330.), (View::Game(42), 190., 332.)] {
+        for (view, x, y) in [(View::Home, 917., 330.), (View::Game(42), 190., 294.)] {
             ui.view = view;
             paint(&mut ui);
             let cmd = at(&ui, x, y).unwrap();
@@ -597,6 +606,27 @@ mod tests {
         paint(&mut ui);
         assert!(!has(&ui, Run(Action::Stream(42))));
         assert!(has(&ui, Run(Action::Start(42))));
+    }
+    #[test]
+    fn a_games_other_ways_are_behind_the_caret() {
+        let mut ui = Panel { view: View::Game(42), steam: true, ..Default::default() };
+        ui.catalog.push(Game { id: 42, pc: true, vr: true, installed: true, title: "Example".into(), ..Default::default() });
+        paint(&mut ui);
+        assert!(has(&ui, Run(Action::StreamVr(42))) && has(&ui, Ways(true)) && !has(&ui, Uninstall(42)));
+        ui.ways_open = true;
+        paint(&mut ui);
+        for cmd in [Run(Action::StreamVr(42)), Run(Action::Stream(42)), Run(Action::Start(42)), Uninstall(42)] {
+            assert!(has(&ui, cmd), "{cmd:?}");
+        }
+        ui.ways_open = false;
+        for tab in 0..4 {
+            ui.game_tab = tab;
+            paint(&mut ui);
+            assert!(has(&ui, GameTab((tab + 1) % 4)));
+        }
+        (ui.scroll, ui.scroll_target) = (9999., 9999.); // Store Page is under the fold
+        paint(&mut ui);
+        assert!(has(&ui, Go(View::StoreItem(42))));
     }
     #[test]
     fn the_line_is_about_the_game_pointed_at() {
@@ -918,6 +948,7 @@ mod tests {
         paint(&mut ui);
         assert!(has(&ui, Install(8)) && !has(&ui, Uninstall(8)));
         ui.catalog[1].installed = true;
+        ui.ways_open = true; // installed: playing it is the button, removing it is in the caret's list
         paint(&mut ui);
         assert!(has(&ui, Uninstall(8)) && !has(&ui, Install(8)));
     }

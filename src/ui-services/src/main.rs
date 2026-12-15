@@ -1,3 +1,4 @@
+mod detail;
 mod inbox;
 mod installs;
 mod led;
@@ -198,6 +199,7 @@ fn main() -> Result<()> {
         Some("trim") => trim(),
         Some("catalog") => stream::catalog(),
         Some("friends" | "downloads" | "profile" | "settings") => stream::page(&std::env::args().nth(1).unwrap()),
+        Some(what @ ("game" | "store")) => detail::run(what, std::env::args().nth(2).ok_or("missing game")?.parse()?),
         Some("notifications") => inbox::run(std::env::args().nth(2).as_deref()),
         Some(what @ ("install-check" | "install" | "uninstall")) => {
             let id = std::env::args().nth(2).ok_or("missing game")?.parse()?;
@@ -229,6 +231,6 @@ fn main() -> Result<()> {
         Some("stop-stream") => stream::stop(),
         Some("vr-stream") => stream::vr_start(),
         Some("stop-vr-stream") => stream::vr_stop(),
-        _ => Err("expected patch, menu, catalog, friends, profile, settings, downloads, download, install-check, install, uninstall, notifications, stream, quality, desktop, stop-stream, vr-stream, stop-vr-stream or trim".into()),
+        _ => Err("expected patch, menu, catalog, friends, profile, settings, game, store, downloads, download, install-check, install, uninstall, notifications, stream, quality, desktop, stop-stream, vr-stream, stop-vr-stream or trim".into()),
     }
 }

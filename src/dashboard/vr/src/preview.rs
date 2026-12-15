@@ -83,6 +83,28 @@ fn sample() -> Panel {
     ui
 }
 
+/// An invented game, as q1-ui would give it.
+fn sample_facts() -> Vec<Row> {
+    let row = |key: &str, title: &str, detail: &str, time: u64| {
+        Row { key: key.into(), title: title.into(), detail: detail.into(), time, ..Default::default() }
+    };
+    let about = "An invented game, to show how a page is laid out: its description runs over a few lines of the card.";
+    vec![
+        row("name", "Sample Game", "", 0),
+        row("about", about, "", 0),
+        row("developer", "Sample Studio", "", 0),
+        row("publisher", "Sample House", "", 0),
+        row("released", "1700000000", "", 1_700_000_000),
+        row("controller", "Full Controller Support", "", 0),
+        row("reviews", "Very Positive", "87% of 1,234", 87),
+        row("tag", "Adventure", "", 0),
+        row("tag", "Co-op", "", 0),
+        row("tag", "Open World", "", 0),
+        row("option", "Sample Game", "$19.99", 0),
+        row("option", "Sample Game Deluxe", "$23.99|$29.99", 20),
+    ]
+}
+
 type Setup = fn(&mut Panel);
 fn pages(ui: &Panel) -> Vec<(&'static str, View, Setup)> {
     let none: Setup = |_| ();
@@ -144,10 +166,27 @@ fn pages(ui: &Panel) -> Vec<(&'static str, View, Setup)> {
         }),
         ("downloads-empty", View::Downloads, none),
         ("profile", View::Profile, |ui| {
-            ui.rows = vec![
-                Row { title: "Player".into(), detail: "Online".into(), time: 27, ..Default::default() },
-                Row { title: "Sample Badge".into(), detail: "100 XP".into(), time: 2, ..Default::default() },
-            ]
+            ui.steam = true;
+            let row = Row { title: "Player".into(), detail: "Online".into(), time: 123456789, saved: "player".into(), ..Default::default() };
+            ui.rows = vec![row]
+        }),
+        ("game-stuff", View::Game(ui.catalog[0].id), |ui| {
+            ui.game_tab = 1;
+            ui.rows = vec![Row { key: "achievements".into(), title: "40".into(), time: 7, ..Default::default() }]
+        }),
+        ("game-info", View::Game(ui.catalog[0].id), |ui| {
+            (ui.steam, ui.game_tab) = (true, 3);
+            ui.rows = sample_facts()
+        }),
+        ("game-ways", View::Game(ui.catalog[0].id), |ui| ui.ways_open = true),
+        ("store-item", View::StoreItem(10), |ui| {
+            ui.steam = true;
+            ui.rows = sample_facts()
+        }),
+        ("store-item-end", View::StoreItem(10), |ui| {
+            ui.steam = true;
+            ui.rows = sample_facts();
+            (ui.scroll, ui.scroll_target) = (9999., 9999.)
         }),
         ("news", View::News, none),
         ("article", View::Article(1), none),
