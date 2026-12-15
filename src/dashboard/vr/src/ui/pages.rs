@@ -266,65 +266,84 @@ impl Panel {
     /// Steam's Downloads page (measured 2026-12-14): the download under way fills the top down to a line at y 240,
     /// then "Up Next" and what waits for later, each under its own heading.
     pub(super) fn downloads_page(&mut self, p: &Pen) {
-        let waiting = self.rows.iter().any(|r| matches!(r.key.as_str(), "active" | "queued"));
-        let held = self.rows.iter().any(|r| r.key == "paused");
-        let mut buttons = vec![(Icon::Refresh, "Refresh", RefreshPage)];
-        if held {
-            buttons.push((Icon::Play, "Resume All", Transfer("resume", 0)));
-        } else if waiting {
-            buttons.push((Icon::Minus, "Pause All", Transfer("pause", 0)));
-        }
-        self.actions(p, &buttons);
-        // 2026-12-15, after the web copy of Steam's dashboard (measured at its 1828 px width): a 240 px band lighter
-        // than the page, the game's picture on its left, the figures and the bar on its right, the pause square at
-        // the bottom right; below it each list under a 20 px heading with a line, rows of a 136x64 picture.
-        p.shade(Rect(MAIN_X, 240, MAIN_W, 8), 0, 0.3, 0);
-        p.block(Rect(MAIN_X, TOPBAR_H, MAIN_W, 240 - TOPBAR_H), 0x2b3037);
-        let rows = self.rows.clone();
-        let now = rows.iter().position(|r| matches!(r.key.as_str(), "active" | "paused"));
-        if let Some(row) = now.map(|i| &rows[i]) {
-            let art = Rect(LEFT, 56, 300, 140);
+        // 2026-12-15, after Pier's screenshot of the web copy's Downloads: no buttons in the bar; a band with the game's
+        // picture fading into the page on the left and, on the right, NETWORK, PEAK and DISK USAGE, "Downloading data"
+        // with the bytes and a blue bar, "Installing files" with the percent and a green bar, the time left and a blue
+        // pause square; then Up Next (with AUTO-UPDATES ENABLED) and Completed (with Clear All), no Remove buttons.
+        let rows: Vec<Row> = self.rows.iter().filter(|r| r.key != "overview").cloned().collect();
+        let figures: Vec<u64> = self
+            .rows
+            .iter()
+            .find(|r| r.key == "overview")
+            .map(|r| r.saved.split(' ').filter_map(|n| n.parse().ok()).collect())
+            .unwrap_or_default();
+        let figure = |i: usize| figures.get(i).copied().unwrap_or(0);
+        let bytes = |r: &Row| {
+            let n: Vec<u64> = r.saved.split(' ').filter_map(|n| n.parse().ok()).collect();
+            (n.first().copied().unwrap_or(0), n.get(1).copied().unwrap_or(0), n.get(2).copied().unwrap_or(0))
+        };
+        let time = now();
+        let live = rows.iter().position(|r| matches!(r.key.as_str(), "active" | "paused"));
+        if let Some(row) = live.map(|i| &rows[i]) {
+            let art = Rect(MAIN_X, TOPBAR_H, 440, 236);
             self.game_art(p, art, row.app, &row.title);
-            // the picture runs out into the band
-            for i in 0..14 {
-                p.shade(Rect(art.right() - 84 + i * 6, art.1, 6, art.3), 0x2b3037, (i + 1) as f64 / 14., 0);
+            // the picture runs out into the page
+            for i in 0..24 {
+                p.shade(Rect(art.right() - 192 + i * 8, art.1, 8, art.3), SURFACE2, (i + 1) as f64 / 24., 0);
             }
-            p.title(Rect(LEFT, 202, 300, 24), 15, LIGHT, &row.title);
-            let x = art.right() + 40;
+            p.shade(art, SURFACE2, 0.25, 0);
+            let x = 556;
             let w = RIGHT - x;
-            let speed = row.detail.split(" · ").find(|s| s.ends_with("/s")).unwrap_or("");
-            if !speed.is_empty() {
-                for (i, h) in [5, 9, 12].into_iter().enumerate() {
-                    p.block(Rect(x + i as i32 * 4, 71 - h, 3, h), BLUE);
+            let third = w / 3;
+            let rate = |b: u64| format!("{:.1} MB/s", b as f64 / 1e6);
+            for (i, (name, b)) in [("NETWORK", figure(0)), ("PEAK", figure(1)), ("DISK USAGE", figure(2))].into_iter().enumerate() {
+                let fx = x + i as i32 * third;
+                if i < 2 {
+                    for (k, h) in [5, 9, 12].into_iter().enumerate() {
+                        p.block(Rect(fx + k as i32 * 3, 70 - h, 2, h), BLUE);
+                    }
+                } else {
+                    p.block(Rect(fx, 63, 10, 2), GREEN);
                 }
-                p.title(Rect(x + 20, 57, 120, 14), 10, 0xb8bcbf, "NETWORK");
-                p.title(Rect(x + 20, 74, 160, 18), 12, 0xffffff, speed);
+                p.title(Rect(fx + 16, 56, third - 16, 14), 9, 0xb8bcbf, name);
+                p.title(Rect(fx + 16, 71, third - 16, 16), 11, 0xffffff, &rate(b));
             }
-            p.label(Rect(x, 114, w - 70, 20), 12, 0xffffff, if row.active { "Downloading" } else { "Paused" });
-            p.put(Rect(RIGHT - 70, 114, 70, 20), 12, 0xdcdedf, true, Align::Right, &format!("{}%", row.time));
-            p.round(Rect(x, 136, w, 4), mix(0x67707b, 0x2b3037, 0.5), 3);
-            p.round(Rect(x, 136, (w * row.time as i32 / 100).max(4), 4), if row.active { BLUE } else { 0x67707b }, 3);
-            let left = row.detail.split(" · ").find(|s| s.contains("left") || s.contains("remaining")).unwrap_or("");
-            p.label(Rect(x, 203, w - 150, 16), 12, 0xb8bcbf, left);
-            let pause = Rect(RIGHT - 36, 192, 36, 36);
+            let (got, total, _) = bytes(row);
+            p.title(Rect(x, 108, w - 140, 18), 11, 0xffffff, if row.active { "Downloading data" } else { "Paused" });
+            if total > 0 {
+                let text = format!("{} / {}", gb(got), gb(total));
+                p.put(Rect(RIGHT - 220, 108, 200, 18), 11, 0xffffff, true, Align::Right, &text);
+                p.icon_sized(RIGHT - 7, 117, 13, Icon::Downloads, 0xffffff, BG);
+            }
+            let share = |n: u64, of: u64| if of == 0 { 0 } else { (w as u64 * n.min(of) / of) as i32 };
+            p.block(Rect(x, 128, w, 3), 0x3d4450);
+            p.block(Rect(x, 128, share(got, total.max(1)).max(if total == 0 { w * row.time as i32 / 100 } else { 0 }), 3), BLUE);
+            p.title(Rect(x, 144, w - 60, 18), 11, 0xffffff, "Installing files");
+            p.put(Rect(RIGHT - 60, 144, 60, 18), 11, 0xdcdedf, true, Align::Right, &format!("{}%", row.time));
+            p.block(Rect(x, 164, w, 3), 0x3d4450);
+            p.block(Rect(x, 164, w * row.time as i32 / 100, 3), GREEN);
+            let left = figure(3);
+            if left > 0 && row.active {
+                let text = format!("Estimated {:02}:{:02} remaining", left / 60, left % 60);
+                p.label(Rect(x, 190, w - 60, 16), 11, 0xdcdedf, &text);
+            }
+            let pause = Rect(RIGHT - 34, 178, 34, 34);
             let cmd = if row.active { Transfer("pause", 0) } else { Transfer("resume", 0) };
             let on = self.zone(pause, cmd);
-            p.round(pause, if on { 0xffffff } else { 0xdcdedf }, 2);
+            p.block(pause, if on { 0x47b4ff } else { BLUE });
             if row.active {
-                p.block(Rect(pause.0 + 11, pause.1 + 10, 5, 16), 0x0e141b);
-                p.block(Rect(pause.0 + 20, pause.1 + 10, 5, 16), 0x0e141b);
+                p.block(Rect(pause.0 + 11, pause.1 + 10, 4, 14), 0xffffff);
+                p.block(Rect(pause.0 + 19, pause.1 + 10, 4, 14), 0xffffff);
             } else {
-                p.icon(pause.0 + 18, pause.1 + 18, Icon::Play, 0x0e141b, 0xdcdedf);
+                p.icon(pause.0 + 17, pause.1 + 17, Icon::Play, 0xffffff, BLUE);
             }
-            self.button(p, Rect(pause.0 - 100, 194, 92, 32), Look::Plain, None, "Remove", Transfer("remove", row.app));
         }
-        p.shade(Rect(MAIN_X, 240, MAIN_W, 1), 0xffffff, 0.06, 0);
 
         // Headings and rows share one pitch, so the whole lower half scrolls as one list.
         enum Item {
             Head(&'static str, usize),
             Nothing,
-            Game(usize),
+            Game(usize, bool),
         }
         let mut items = Vec::new();
         for (name, keys) in [("Up Next", &["queued"][..]), ("Scheduled", &["stopped", "later"]), ("Completed", &["done"])] {
@@ -336,42 +355,62 @@ impl Panel {
             if these.is_empty() {
                 items.push(Item::Nothing);
             }
-            items.extend(these.into_iter().map(Item::Game));
+            items.extend(these.into_iter().enumerate().map(|(k, i)| Item::Game(i, k == 0)));
         }
-        let area = Rect(LEFT, 244, RIGHT - LEFT, SURFACE - 244);
+        let area = Rect(LEFT - 4, 248, RIGHT - LEFT + 8, SURFACE - 248);
         self.list(p, area, 72, items.len(), |this, i, y| match items[i] {
             Item::Head(name, n) => {
-                p.medium(Rect(LEFT, y + 12, 220, 30), 20, 0xffffff, name);
-                let x = LEFT + p.width(20, false, name) + 10;
-                let count = format!("( {n} )");
-                p.label(Rect(x, y + 17, 70, 24), 16, MUTED, &count);
-                let from = x + p.width(16, false, &count) + 12;
-                p.shade(Rect(from, y + 28, RIGHT - from, 2), 0x67707b, 0.3, 0);
+                p.medium(Rect(LEFT - 4, y + 12, 220, 30), 20, 0xffffff, name);
+                let x = LEFT - 4 + p.width(20, false, name) + 8;
+                let count = format!("({n})");
+                p.label(Rect(x, y + 18, 70, 24), 15, MUTED, &count);
+                let from = x + p.width(15, false, &count) + 12;
+                let mut to = RIGHT;
+                if name == "Up Next" {
+                    let note = "AUTO-UPDATES ENABLED";
+                    let nw = p.width(11, true, note);
+                    p.title(Rect(RIGHT - nw, y + 20, nw + 2, 16), 11, MUTED, note);
+                    to = RIGHT - nw - 12;
+                } else if name == "Completed" {
+                    let b = Rect(RIGHT - 160, y + 8, 160, 40);
+                    let on = this.zone(b, Transfer("clear", 0));
+                    p.block(b, if on { 0x67707b } else { 0x3d4450 });
+                    p.put(b, 16, 0xffffff, false, Align::Center, "Clear All");
+                    to = b.0 - 10;
+                }
+                p.shade(Rect(from, y + 28, to - from, 1), 0x67707b, 0.6, 0);
             }
             Item::Nothing => {
-                let r = Rect(LEFT, y + 4, area.2, 22);
+                let r = Rect(LEFT - 4, y + 4, area.2, 22);
                 p.label(r, 15, mix(0xffffff, SURFACE2, 0.5), "There are no downloads in the queue");
             }
-            Item::Game(at) => {
-                let (r, row) = (Rect(LEFT, y, area.2, 72), &rows[at]);
+            Item::Game(at, first) => {
+                let (r, row) = (Rect(LEFT - 4, y, area.2, 72), &rows[at]);
                 this.game_art(p, Rect(r.0, r.1 + 4, 136, 64), row.app, &row.title);
+                let (got, total, done_at) = bytes(row);
                 let mut right = r.right();
-                if row.key != "done" && row.key != "later" {
-                    right -= 92;
-                    let b = Rect(right, r.1 + 18, 92, 36);
-                    this.button(p, b, Look::Plain, None, "Remove", Transfer("remove", row.app));
-                    right -= 8;
-                }
-                if row.key != "done" {
-                    // Steam's one square button that starts it now
+                if row.key == "done" {
+                    let when = if done_at > 0 { format!("COMPLETED: {}", when_done(done_at, time)) } else { "COMPLETED".into() };
+                    p.put(Rect(right - 260, r.1 + 26, 236, 18), 11, MUTED, true, Align::Right, &when);
+                } else {
+                    // Steam's one square button that starts it now; the first in line is marked NEXT
                     right -= 36;
                     this.knob(p, Rect(right, r.1 + 18, 36, 36), Icon::Downloads, Transfer("now", row.app));
                     right -= 8;
+                    if first && row.key == "queued" {
+                        let nw = p.width(11, true, "NEXT");
+                        p.title(Rect(right - nw - 16, r.1 + 28, nw + 2, 16), 11, MUTED, "NEXT");
+                        right -= nw + 24;
+                    }
                 }
                 let w = right - r.0 - 160;
                 p.label(Rect(r.0 + 160, r.1 + 12, w, 24), 18, 0xffffff, &row.title);
-                let ink = if row.key == "done" { GREEN } else { MUTED };
-                p.title(Rect(r.0 + 160, r.1 + 42, w, 14), 11, ink, &row.detail.to_uppercase());
+                let line = match (row.key.as_str(), total) {
+                    ("done", t) if t > 0 => format!("{} / {} DOWNLOADED", gb(got.max(t)), gb(t)),
+                    (_, t) if t > 0 => gb(t),
+                    _ => row.detail.to_uppercase(),
+                };
+                p.title(Rect(r.0 + 160, r.1 + 42, w, 14), 11, MUTED, &line);
             }
         });
     }
@@ -527,5 +566,17 @@ impl Panel {
         let title = self.catalog.iter().find(|g: &&Game| g.id == id).map_or("Screenshot", |g| &g.title);
         let text = format!("{title}  ·  {} of {}", i + 1, self.shots.len());
         p.put(Rect(r.0, 506, r.2, 22), 14, SUB, false, Align::Center, &text);
+    }
+}
+/// Steam's sizes in the downloads: "11.5 GB", "640 MB".
+fn gb(bytes: u64) -> String {
+    if bytes >= 1_000_000_000 { format!("{:.1} GB", bytes as f64 / 1e9) } else { format!("{:.0} MB", bytes as f64 / 1e6) }
+}
+/// "TODAY 4:30 PM", "YESTERDAY", or the number of days.
+fn when_done(at: u64, now: u64) -> String {
+    match now / 86_400 - at.min(now) / 86_400 {
+        0 => format!("TODAY {}", crate::clock_at(at as i64)),
+        1 => "YESTERDAY".into(),
+        d => format!("{d} DAYS AGO"),
     }
 }

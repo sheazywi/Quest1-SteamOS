@@ -1339,3 +1339,14 @@ lime box (#a1cd44, dark text #121708) with the old price struck out above the ne
 `coming_soon` and each item's `original_price` from `featuredcategories`. Checked on the previews; not seen on the
 lenses.
 
+## Downloads after the web copy (2026-12-15)
+
+Pier's screenshot of the web copy's Downloads: no buttons in the top bar; a band with the game's picture fading into
+the page and, on the right, NETWORK, PEAK and DISK USAGE, "Downloading data" with the bytes and a blue bar,
+"Installing files" with the percent and a green bar, the time left as "Estimated 06:51 remaining" and a blue pause
+square. Below, Up Next (with AUTO-UPDATES ENABLED on the right, and NEXT beside the first game's button) and
+Completed (with a Clear All button and "COMPLETED: TODAY 4:30 PM" per game); each game shows its size, no Remove
+buttons. `q1-ui downloads` now also reports each game's bytes done and total, the peak and disk speeds and the time
+a download finished; `q1-ui download clear` takes every finished game off the list. Checked on the preview and the
+unit tests; not seen on the lenses.
+

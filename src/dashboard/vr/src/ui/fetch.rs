@@ -195,8 +195,25 @@ fn downloads(v: &serde_json::Value) -> Vec<Row> {
                     _ => format!("  ·  {} h {} min left", m / 60, m % 60),
                 };
             }
-            Some(Row { title, detail, key: key.into(), active: key == "active", app, time: done, ..Default::default() })
+            // bytes downloaded, bytes in all, when it finished: "got total completed"
+            let n = |i: usize| r[i].as_f64().unwrap_or(0.).max(0.) as u64;
+            let saved = format!("{} {} {}", n(4), n(5), n(6));
+            Some(Row { title, detail, key: key.into(), active: key == "active", app, time: done, saved, ..Default::default() })
         })
+        .collect::<Vec<Row>>()
+        .into_iter()
+        .chain((!rows.is_empty()).then(|| Row {
+            // the figures of the whole: network speed, its peak, disk speed (bytes a second), seconds left
+            key: "overview".into(),
+            saved: format!(
+                "{} {} {} {}",
+                speed.max(0.) as u64,
+                v["peak"].as_f64().unwrap_or(0.).max(0.) as u64,
+                v["disk"].as_f64().unwrap_or(0.).max(0.) as u64,
+                left.max(0.) as u64
+            ),
+            ..Default::default()
+        }))
         .collect()
 }
 /// q1-ui profile: who, then `time` the friend code, `saved` the account's name, `active` Do Not Disturb.

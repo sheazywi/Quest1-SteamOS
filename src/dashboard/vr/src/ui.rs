@@ -864,12 +864,12 @@ mod tests {
         assert_eq!((at(LEFT), at(965)), (Some(LibraryTab(0)), Some(LibraryTab(2))));
     }
     #[test]
-    fn downloads_can_be_removed_and_started() {
-        let row = |key: &str, app| Row { key: key.into(), app, title: format!("G{app}"), ..Default::default() };
+    fn downloads_can_be_paused_started_and_cleared() {
+        let row = |key: &str, app| Row { key: key.into(), app, active: key == "active", title: format!("G{app}"), ..Default::default() };
         let mut ui = Panel { view: View::Downloads, ..Default::default() };
-        ui.rows = vec![row("active", 1), row("queued", 2)];
+        ui.rows = vec![row("active", 1), row("queued", 2), row("done", 3)];
         paint(&mut ui);
-        assert!(has(&ui, Transfer("remove", 1)) && has(&ui, Transfer("now", 2)));
+        assert!(has(&ui, Transfer("pause", 0)) && has(&ui, Transfer("now", 2)) && has(&ui, Transfer("clear", 0)));
     }
     #[test]
     fn a_row_scrolled_away_does_not_turn() {

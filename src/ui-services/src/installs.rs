@@ -129,11 +129,15 @@ fn verb(what: &str, id: u32) -> Option<String> {
         "resume" => format!("{d}EnableAllDownloads(true, '0'); return true;"),
         "now" if id > 0 => format!("{d}ResumeAppUpdate({id}, '0'); return true;"),
         "remove" if id > 0 => format!("{d}RemoveFromDownloadList({id}, '0'); return true;"),
+        // the Completed list's "Clear All": each finished game off the list, as its own X does
+        "clear" => format!(
+            "for (const x of downloadsStore.RecentlyCompleted ?? []) {d}RemoveFromDownloadList(x.appid, '0'); return true;"
+        ),
         _ => return None,
     })
 }
 pub fn download(what: &str, id: u32) -> Result<()> {
-    if call(&verb(what, id).ok_or("expected pause, resume, now <game> or remove <game>")?)? != true {
+    if call(&verb(what, id).ok_or("expected pause, resume, clear, now <game> or remove <game>")?)? != true {
         return Err("Steam did not take it".into());
     }
     Ok(())

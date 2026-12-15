@@ -100,8 +100,13 @@ pub fn page(kind: &str) -> Result<()> {
           const a = appStore.GetAppOverviewByAppID(d.appid);
           const at = Math.max(...(d.update_type_info ?? []).filter(t => t.has_update).map(t => t.overall_percent_complete ?? 0), 0);
           const live = d.appid === now.update_appid && d.active;
+          // the biggest step of each kind of update (its download), in bytes: done and total
+          const steps = (d.update_type_info ?? []).map(t => (t.progress ?? [])
+            .reduce((a, b) => (b.bytes_total || 0) > (a.bytes_total || 0) ? b : a, {}));
+          const sum = k => steps.reduce((n, p) => n + (p[k] || 0), 0);
           return [d.appid, String(a?.display_name || 'Steam update').slice(0, 100),
-            Math.round(live ? now.overall_percent_complete ?? at : at), d.paused ? 'paused' : live ? 'active' : state];
+            Math.round(live ? now.overall_percent_complete ?? at : at), d.paused ? 'paused' : live ? 'active' : state,
+            sum('bytes_in_progress'), sum('bytes_total'), d.completed_time || 0];
         };
         const rows = [...downloadsStore.QueuedTransfers.map(d => row(d, 'queued')),
           ...downloadsStore.UnqueuedTransfers.map(d => row(d, 'stopped')),
@@ -109,6 +114,7 @@ pub fn page(kind: &str) -> Result<()> {
           ...downloadsStore.RecentlyCompleted.map(d => row(d, 'done'))];
         const seen = new Set();
         return {paused: !!now.paused, speed: now.update_network_bytes_per_second || 0,
+          peak: now.update_peak_network_bytes_per_second || 0, disk: now.update_disc_bytes_per_second || 0,
           left: now.overall_estimated_time_remaining_sec ?? -1,
           rows: rows.filter(r => !seen.has(r[0]) && seen.add(r[0])).slice(0, 64)};"#
         }

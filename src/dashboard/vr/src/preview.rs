@@ -175,11 +175,13 @@ fn pages(ui: &Panel) -> Vec<(&'static str, View, Setup)> {
                 title: g.title.clone(),
                 detail: ["42%  ·  12.3 MB/s  ·  4 min left", "Waiting for its turn", "Not started", "Done"][i].into(),
                 key: ["active", "queued", "stopped", "done"][i].into(),
+                saved: ["8000000000 11500000000 0", "0 5900000000 0", "0 3400000000 0", "18600000000 18600000000 1765833000"][i].into(),
                 active: i == 0,
                 time: [42, 0, 0, 100][i],
                 app: g.id,
                 ..Default::default()
-            }).collect()
+            }).collect();
+            ui.rows.push(Row { key: "overview".into(), saved: "9300000 14200000 10100000 411".into(), ..Default::default() });
         }),
         ("downloads-empty", View::Downloads, none),
         ("profile", View::Profile, |ui| {
