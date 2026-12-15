@@ -64,6 +64,10 @@ unsafe extern "C" {
     fn cairo_set_font_size(c: C, size: f64);
     fn cairo_move_to(c: C, x: f64, y: f64);
     fn cairo_line_to(c: C, x: f64, y: f64);
+    fn cairo_curve_to(c: C, x1: f64, y1: f64, x2: f64, y2: f64, x3: f64, y3: f64);
+    fn cairo_scale(c: C, sx: f64, sy: f64);
+    fn cairo_rotate(c: C, a: f64);
+    fn cairo_set_fill_rule(c: C, rule: i32);
     fn cairo_show_text(c: C, s: *const c_char);
     fn cairo_text_extents(c: C, s: *const c_char, e: *mut Extents);
 }
@@ -213,10 +217,13 @@ impl Pen {
             cairo_surface_destroy(s)
         }
     }
+    // Steam's sheet asks for "Motiva Sans", Twemoji, "Noto Sans", Helvetica, sans-serif. Motiva Sans is Valve's and
+    // not on the headset; fontconfig falls through the next name in that stack (Noto Sans when installed, the
+    // system sans otherwise), as the web page does.
     fn face(&self, size: i32, bold: bool) {
         if self.font.replace((size, bold)) != (size, bold) {
             unsafe {
-                cairo_select_font_face(self.c, c"sans".as_ptr(), 0, i32::from(bold));
+                cairo_select_font_face(self.c, c"Noto Sans".as_ptr(), 0, i32::from(bold));
                 cairo_set_font_size(self.c, size as f64);
             }
         }
@@ -225,7 +232,7 @@ impl Pen {
     fn face_italic(&self, size: i32) {
         if self.font.replace((-size, false)) != (-size, false) {
             unsafe {
-                cairo_select_font_face(self.c, c"sans".as_ptr(), 2, 0);
+                cairo_select_font_face(self.c, c"Noto Sans".as_ptr(), 2, 0);
                 cairo_set_font_size(self.c, size as f64);
             }
         }
@@ -262,8 +269,9 @@ impl Pen {
         if s.is_empty() || r.2 <= 0 {
             return 0;
         }
-        self.face_italic(size);
+        // width() picks the upright face: measure first, then switch to the italic one.
         let w = self.width(size, false, s);
+        self.face_italic(size);
         self.color(n);
         let Ok(text) = CString::new(s) else { return 0 };
         unsafe {
@@ -391,54 +399,57 @@ impl Pen {
             cairo_stroke(self.c)
         }
     }
-    /// An icon about 20 px wide centred on (x, y); `cut` is the colour behind it.
+    /// A glyph from Steam's own SVG in a box `size` px square centred on (x, y): its viewBox fitted inside the box
+    /// (preserveAspectRatio meet), the subpaths filled with `evenodd` or nonzero winding, turned `turn` radians
+    /// about the box's centre when the page rotates it (the carousel chevrons).
+    fn glyph(&self, x: i32, y: i32, size: i32, vb: (f64, f64), ops: &[Op], evenodd: bool, turn: f64) {
+        let size = size as f64;
+        let scale = (size / vb.0).min(size / vb.1);
+        let ox = x as f64 - size / 2. + (size - vb.0 * scale) / 2.;
+        let oy = y as f64 - size / 2. + (size - vb.1 * scale) / 2.;
+        unsafe {
+            cairo_save(self.c);
+            cairo_translate(self.c, ox, oy);
+            cairo_scale(self.c, scale, scale);
+            if turn != 0. {
+                cairo_translate(self.c, vb.0 / 2., vb.1 / 2.);
+                cairo_rotate(self.c, turn);
+                cairo_translate(self.c, -vb.0 / 2., -vb.1 / 2.);
+            }
+            cairo_new_path(self.c);
+            for op in ops {
+                match *op {
+                    Op::M(a, b) => cairo_move_to(self.c, a, b),
+                    Op::L(a, b) => cairo_line_to(self.c, a, b),
+                    Op::B(a, b, c, d, e, f) => cairo_curve_to(self.c, a, b, c, d, e, f),
+                    Op::Z => cairo_close_path(self.c),
+                }
+            }
+            cairo_set_fill_rule(self.c, i32::from(evenodd));
+            cairo_fill(self.c);
+            cairo_restore(self.c);
+        }
+    }
+    /// An icon in Steam's 20 px box centred on (x, y); `cut` is the colour behind it.
     pub fn icon(&self, x: i32, y: i32, icon: Icon, n: u32, cut: u32) {
+        self.icon_sized(x, y, 20, icon, n, cut)
+    }
+    /// The same icon in a box `size` px square (Steam's top bar draws Back in 24 px, its search glyph in 18).
+    pub fn icon_sized(&self, x: i32, y: i32, size: i32, icon: Icon, n: u32, _cut: u32) {
         self.color(n);
         let (fx, fy) = (x as f64, y as f64);
         let path = |pts: &[(i32, i32)]| self.line(x, y, pts);
         let tau = std::f64::consts::TAU;
+        let q = (36., 36.);
         match icon {
-            Icon::Home => {
-                path(&[(-9, 0), (0, -8), (9, 0)]);
-                path(&[(-6, -1), (-6, 8), (6, 8), (6, -1)]);
-                path(&[(0, 8), (0, 3)]);
-            }
-            Icon::Library => {
-                for a in [-8, 1] {
-                    for b in [-8, 1] {
-                        self.round(Rect(x + a, y + b, 7, 7), n, 2);
-                    }
-                }
-            }
-            Icon::Store => {
-                // SteamOS price-tag icon
-                path(&[(-7, -7), (0, -7), (8, 1), (1, 8), (-7, 0), (-7, -7)]);
-                self.circle(x - 3, y - 3, 2, n);
-            }
-            Icon::Friends => {
-                self.circle(x - 4, y - 4, 4, n);
-                self.arc(fx - 4., fy + 9., 7., std::f64::consts::PI, tau);
-                self.circle(x + 6, y - 3, 3, n);
-                self.arc(fx + 5., fy + 8., 5., -1.4, 0.);
-            }
-            Icon::Media => {
-                path(&[(-9, -7), (9, -7), (9, 7), (-9, 7), (-9, -7)]);
-                path(&[(-6, 4), (-2, -1), (1, 2), (4, -2), (7, 2)]);
-            }
-            Icon::Downloads => {
-                path(&[(0, -8), (0, 3)]);
-                path(&[(-5, -2), (0, 3), (5, -2)]);
-                path(&[(-8, 4), (-8, 8), (8, 8), (8, 4)]);
-            }
-            Icon::Settings => {
-                for i in 0..8 {
-                    let a = i as f64 / 8. * tau;
-                    let at = |r: f64| ((a.cos() * r).round() as i32, (a.sin() * r).round() as i32);
-                    path(&[at(6.), at(9.)]);
-                }
-                self.circle(x, y, 7, n);
-                self.circle(x, y, 3, cut);
-            }
+            // Steam's own filled glyphs, by the numbers in its VR dashboard's SVGs.
+            Icon::Home => self.glyph(x, y, size, q, HOME, true, 0.),
+            Icon::Library => self.glyph(x, y, size, q, LIBRARY, false, 0.),
+            Icon::Store => self.glyph(x, y, size, q, STORE, true, 0.),
+            Icon::Friends => self.glyph(x, y, size, q, FRIENDS, false, 0.),
+            Icon::Media => self.glyph(x, y, size, (18., 14.), MEDIA, false, 0.),
+            Icon::Downloads => self.glyph(x, y, size, q, DOWNLOADS, true, 0.),
+            Icon::Settings => self.glyph(x, y, size, q, SETTINGS, false, 0.),
             Icon::Screen => {
                 path(&[(-10, -7), (10, -7), (10, 5), (-10, 5), (-10, -7)]);
                 path(&[(-5, 9), (5, 9)]);
@@ -476,22 +487,16 @@ impl Pen {
                 self.arc(fx, fy + 6., 6., -2.35, -0.79);
                 self.arc(fx, fy + 6., 11., -2.35, -0.79);
             }
-            Icon::Search => {
-                self.arc(fx - 1., fy - 1., 6., 0., tau);
-                path(&[(3, 3), (8, 8)]);
-            }
+            Icon::Search => self.glyph(x, y, size, q, SEARCH, false, 0.),
             Icon::Close => {
                 path(&[(-5, -5), (5, 5)]);
                 path(&[(-5, 5), (5, -5)]);
             }
-            Icon::Back => {
-                // SteamOS ← arrow with horizontal stem
-                path(&[(2, -6), (-4, 0), (2, 6)]);
-                path(&[(-3, 0), (7, 0)]);
-            }
-            Icon::Prev => path(&[(3, -6), (-3, 0), (3, 6)]),
-            Icon::Next => path(&[(-3, -6), (3, 0), (-3, 6)]),
-            Icon::Down => path(&[(-6, -3), (0, 3), (6, -3)]),
+            // Steam's 36 px back arrow; the carousel chevron is the same glyph turned 90 degrees either way.
+            Icon::Back => self.glyph(x, y, size, q, BACK, false, 0.),
+            Icon::Prev => self.glyph(x, y, size, q, CHEVRON, false, std::f64::consts::FRAC_PI_2),
+            Icon::Next => self.glyph(x, y, size, q, CHEVRON, false, -std::f64::consts::FRAC_PI_2),
+            Icon::Down => self.glyph(x, y, size, q, CHEVRON, false, 0.),
             Icon::Sun => {
                 for i in 0..8 {
                     let a = i as f64 / 8. * tau;
@@ -557,6 +562,109 @@ pub enum Icon {
     Close, Back, Prev, Next, Plus, Minus, Refresh, Sort, Play, Headset, Bluetooth, Chart, News,
     Down, Sun, Pointer, Help,
 }
+
+#[derive(Clone, Copy)]
+enum Op {
+    M(f64, f64),
+    L(f64, f64),
+    B(f64, f64, f64, f64, f64, f64),
+    Z,
+}
+// The rail's, top bar's and carousel's glyphs: the coordinates of Steam's own SVGs (viewBox 36x36, Media 18x14),
+// redrawn as filled cairo paths. They are geometry, not Steam code.
+use Op::*;
+
+// Home: viewBox 36x36, evenodd=True
+const HOME: &[Op] = &[
+    M(32.,15.), L(32.,32.), L(22.,32.), L(22.,22.), L(14.,22.), L(14.,32.), L(4.,32.), L(4.,15.), L(18.,3.), L(32.,15.), Z
+];
+// Library: viewBox 36x36, evenodd=False
+const LIBRARY: &[Op] = &[
+    M(16.,4.), L(4.,4.), L(4.,16.), L(16.,16.), L(16.,4.), Z, M(16.,20.), L(4.,20.), L(4.,32.), L(16.,32.), L(16.,20.), Z, M(32.,4.),
+    L(20.,4.), L(20.,16.), L(32.,16.), L(32.,4.), Z, M(32.,20.), L(20.,20.), L(20.,32.), L(32.,32.), L(32.,20.), Z
+];
+// Store: viewBox 36x36, evenodd=True
+const STORE: &[Op] = &[
+    M(33.78,19.22), L(19.22,33.78), L(4.,18.56), L(4.,4.), L(18.56,4.), L(33.78,19.22), Z
+];
+// Friends: viewBox 36x36, evenodd=False
+const FRIENDS: &[Op] = &[
+    M(18.,26.), L(18.,31.), L(2.,31.), L(2.,26.), B(2.,23.8783,2.8428,21.8434,4.3431,20.3431),
+    B(5.8434,18.8429,7.8783,18.,10.,18.), B(12.1217,18.,14.1566,18.8429,15.6569,20.3431),
+    B(17.1571,21.8434,18.,23.8783,18.,26.), Z, M(10.,15.), B(10.89,15.,11.76,14.7361,12.5001,14.2416),
+    B(13.2401,13.7471,13.8169,13.0443,14.1575,12.2221), B(14.4981,11.3998,14.5872,10.495,14.4135,9.6221),
+    B(14.2399,8.7492,13.8113,7.9474,13.182,7.318), B(12.5526,6.6887,11.7508,6.2601,10.8779,6.0865),
+    B(10.005,5.9128,9.1002,6.0019,8.2779,6.3425), B(7.4557,6.6831,6.7528,7.2599,6.2584,7.9999),
+    B(5.7639,8.74,5.5,9.61,5.5,10.5), B(5.4987,11.0913,5.6142,11.6771,5.8399,12.2236),
+    B(6.0655,12.7702,6.397,13.2668,6.8151,13.6849), B(7.2332,14.103,7.7298,14.4345,8.2764,14.6601),
+    B(8.8229,14.8858,9.4087,15.0013,10.,15.), Z, M(31.66,18.34), B(30.8643,17.5434,29.9094,16.9238,28.8578,16.5216),
+    B(27.8062,16.1194,26.6815,15.9437,25.5574,16.006), B(24.4332,16.0683,23.3348,16.3672,22.3341,16.8831),
+    B(21.3334,17.399,20.4528,18.1204,19.75,19.), B(21.2201,21.0373,22.0077,23.4877,22.,26.), L(22.,29.), L(34.,29.),
+    L(34.,24.), B(34.0008,22.9491,33.7946,21.9084,33.3931,20.9372), B(32.9916,19.966,32.4027,19.0835,31.66,18.34), Z,
+    M(26.,13.), B(26.89,13.,27.76,12.7361,28.5001,12.2416), B(29.2401,11.7471,29.8169,11.0443,30.1575,10.2221),
+    B(30.4981,9.3998,30.5872,8.495,30.4135,7.6221), B(30.2399,6.7492,29.8113,5.9474,29.182,5.318),
+    B(28.5526,4.6887,27.7508,4.2601,26.8779,4.0865), B(26.005,3.9128,25.1002,4.0019,24.2779,4.3425),
+    B(23.4557,4.6831,22.7529,5.2599,22.2584,5.9999), B(21.7639,6.74,21.5,7.61,21.5,8.5),
+    B(21.4987,9.0913,21.6142,9.6771,21.8399,10.2236), B(22.0655,10.7702,22.397,11.2668,22.8151,11.6849),
+    B(23.2332,12.103,23.7298,12.4345,24.2764,12.6601), B(24.8229,12.8858,25.4087,13.0013,26.,13.), Z
+];
+// Media: viewBox 18x14, evenodd=False
+const MEDIA: &[Op] = &[
+    M(0.1111,0.3611), L(0.1111,13.6944), L(17.8889,13.6944), L(17.8889,0.3611), L(0.1111,0.3611), Z,
+    M(12.8889,2.5833), B(13.2185,2.5833,13.5408,2.681,13.8148,2.8642),
+    B(14.0889,3.0473,14.3025,3.3076,14.4287,3.6122), B(14.5548,3.9167,14.5878,4.2518,14.5235,4.5751),
+    B(14.4592,4.8984,14.3005,5.1954,14.0674,5.4285), B(13.8343,5.6616,13.5373,5.8203,13.214,5.8846),
+    B(12.8907,5.9489,12.5556,5.9159,12.2511,5.7898), B(11.9465,5.6636,11.6862,5.45,11.5031,5.1759),
+    B(11.32,4.9018,11.2222,4.5796,11.2222,4.25), B(11.2222,3.8079,11.3978,3.384,11.7104,3.0715),
+    B(12.0229,2.7589,12.4469,2.5833,12.8889,2.5833), L(12.8889,2.5833), Z, M(11.7778,11.4722), L(2.3333,11.4722),
+    L(7.0556,5.3611), L(9.7778,8.8833), L(11.2222,7.0278), L(14.6778,11.4722), L(11.7778,11.4722), Z
+];
+// Downloads: viewBox 36x36, evenodd=True
+const DOWNLOADS: &[Op] = &[
+    M(29.,23.), L(29.,27.), L(7.,27.), L(7.,23.), L(2.,23.), L(2.,32.), L(34.,32.), L(34.,23.), L(29.,23.), Z, M(20.,14.1716),
+    L(24.5858,9.5858), L(27.4142,12.4142), L(18.,21.8284), L(8.5858,12.4142), L(11.4142,9.5858), L(16.,14.1715),
+    L(16.,2.), L(20.,2.), L(20.,14.1716), Z
+];
+// Settings: viewBox 36x36, nonzero (the hole winds the other way)
+const SETTINGS: &[Op] = &[
+    M(33.,20.38), L(33.,15.62), L(29.07,14.9), B(28.8121,14.015,28.453,13.1628,28.,12.36), L(30.27,9.08),
+    L(26.92,5.71), L(23.64,8.), B(22.8372,7.547,21.985,7.1879,21.1,6.93), L(20.38,3.), L(15.62,3.), L(14.9,6.93),
+    B(14.015,7.1879,13.1628,7.547,12.36,8.), L(9.08,5.71), L(5.71,9.08), L(8.,12.36),
+    B(7.547,13.1628,7.1879,14.015,6.93,14.9), L(3.,15.62), L(3.,20.38), L(6.93,21.1),
+    B(7.1879,21.985,7.547,22.8372,8.,23.64), L(5.71,26.92), L(9.08,30.29), L(12.36,28.),
+    B(13.1637,28.4461,14.0159,28.7984,14.9,29.05), L(15.62,33.), L(20.38,33.), L(21.1,29.07),
+    B(21.985,28.8121,22.8372,28.453,23.64,28.), L(26.92,30.27), L(30.29,26.9), L(28.,23.64),
+    B(28.4461,22.8363,28.7984,21.9841,29.05,21.1), L(33.,20.38), Z, M(18.,23.),
+    B(17.0111,23.,16.0444,22.7068,15.2221,22.1573), B(14.3999,21.6079,13.759,20.827,13.3806,19.9134),
+    B(13.0022,18.9998,12.9031,17.9945,13.0961,17.0245), B(13.289,16.0546,13.7652,15.1637,14.4645,14.4645),
+    B(15.1637,13.7652,16.0546,13.289,17.0245,13.0961), B(17.9945,12.9031,18.9998,13.0022,19.9134,13.3806),
+    B(20.827,13.759,21.6079,14.3999,22.1573,15.2221), B(22.7068,16.0444,23.,17.0111,23.,18.),
+    B(23.,18.6566,22.8707,19.3068,22.6194,19.9134), B(22.3681,20.52,21.9998,21.0712,21.5355,21.5355),
+    B(21.0712,21.9998,20.52,22.3681,19.9134,22.6194), B(19.3068,22.8707,18.6566,23.,18.,23.), Z
+];
+// Back: viewBox 36x36, evenodd=False
+const BACK: &[Op] = &[
+    M(17.54,9.54), L(11.81,15.27), L(33.77,15.27), L(33.77,20.27), L(11.81,20.27), L(17.54,26.), L(14.,29.54),
+    L(2.23,17.77), L(14.,6.), L(17.54,9.54), Z
+];
+// Search: viewBox 36x36, evenodd=False
+const SEARCH: &[Op] = &[
+    M(27.5,24.), B(29.4972,21.1283,30.3471,17.6129,29.8823,14.146), B(29.4174,10.679,27.6716,7.5117,24.9884,5.2675),
+    B(22.3052,3.0233,18.8792,1.8649,15.3846,2.0202), B(11.8901,2.1756,8.5804,3.6335,6.1069,6.1069),
+    B(3.6335,8.5804,2.1756,11.8901,2.0202,15.3846), B(1.8649,18.8792,3.0233,22.3052,5.2675,24.9884),
+    B(7.5117,27.6716,10.679,29.4174,14.146,29.8823), B(17.6129,30.3471,21.1283,29.4972,24.,27.5), L(30.26,33.77),
+    L(30.62,33.41), L(33.44,30.59), L(33.8,30.23), L(27.5,24.), Z, M(16.,25.),
+    B(14.22,25.,12.4799,24.4722,10.9999,23.4832), B(9.5198,22.4943,8.3663,21.0887,7.6851,19.4442),
+    B(7.0039,17.7996,6.8257,15.99,7.1729,14.2442), B(7.5202,12.4984,8.3774,10.8947,9.636,9.636),
+    B(10.8947,8.3774,12.4984,7.5202,14.2442,7.1729), B(15.99,6.8257,17.7996,7.0039,19.4442,7.6851),
+    B(21.0887,8.3663,22.4943,9.5198,23.4832,10.9999), B(24.4722,12.4799,25.,14.22,25.,16.),
+    B(25.,18.387,24.0518,20.6761,22.364,22.364), B(20.6761,24.0518,18.387,25.,16.,25.), Z
+];
+// Chevron: viewBox 36x36, evenodd=False
+const CHEVRON: &[Op] = &[
+    M(17.5316,18.0962), L(9.4354,10.), L(5.8999,13.5355), L(17.5316,25.1673), L(29.1633,13.5355), L(25.6278,10.),
+    L(17.5316,18.0962), Z
+];
 
 #[test]
 fn colours_mix() {

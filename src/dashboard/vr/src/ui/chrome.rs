@@ -59,8 +59,8 @@ impl Panel {
     }
     pub(super) fn rail(&mut self, p: &Pen) {
         // Steam's own rail, measured: a 54 px wide menu at (22, 88), 54 px per entry on #0e141b at 85 % with 6 px
-        // corners; the entry a page is on is a white 59x59 block (8 px corners) with a #3d4450 glyph, the others
-        // #8b929a at 20 px; the player's avatar takes the last cell.
+        // corners; the entry a page is on is a white 54x54 block (6 px corners) with a #3d4450 glyph in a 22 px box
+        // (the DOM's scale(1.1)), the others #8b929a at 20 px; the player's avatar takes the last cell.
         let cells = RAIL_ITEMS.len() as i32 + 1;
         let box_r = Rect(RAIL_X, RAIL_Y, RAIL_W, cells * RAIL_W);
         p.round(box_r, 0x0e141b, 6);
@@ -72,13 +72,14 @@ impl Panel {
             let on = self.zone(cell, Go(view));
             let here = now == view;
             if here {
-                p.round(Rect(cell.0 - 3, cell.1 - 3, cell.2 + 5, cell.3 + 5), 0xffffff, 8);
+                p.round(cell, 0xffffff, 6);
             } else if on {
                 p.block(cell, 0x2d323d);
             }
             let ink = if here { 0x3d4450 } else if on { LIGHT } else { MUTED };
             let back = if here { 0xffffff } else if on { 0x2d323d } else { 0 };
-            p.icon(cell.0 + 27, cell.1 + 27, icon, ink, back);
+            // Steam scales the whole entry 1.1 when it is the page's own: the cell is 59 px and the glyph 22 px.
+            p.icon_sized(cell.0 + 27, cell.1 + 27, if here { 22 } else { 20 }, icon, ink, back);
             if on {
                 self.hint = Some((Rect(RAIL_X + RAIL_W + 8, cell.1, 0, cell.3), name));
             }
@@ -95,8 +96,13 @@ impl Panel {
                 self.hint = Some((Rect(RAIL_X + RAIL_W + 8, cell.1, 0, cell.3), "Your profile"));
             }
         } else {
-            // No picture yet: Steam shows a help mark in that cell.
-            p.icon(cell.0 + 27, cell.1 + 27, Icon::Help, if on { LIGHT } else { MUTED }, 0);
+            // No picture yet: Steam's default avatar is a 26 px #222 square with a light question mark.
+            let box_r = Rect(cell.0 + 14, cell.1 + 14, 26, 26);
+            p.round(box_r, 0x222222, 2);
+            if on {
+                p.outline(box_r, FOCUS, 2, 1);
+            }
+            p.put(Rect(box_r.0, box_r.1, box_r.2, box_r.3), 19, 0xdedede, false, Align::Center, "?");
         }
     }
     pub(super) fn header(&mut self, p: &Pen) {
@@ -110,10 +116,13 @@ impl Panel {
             p.block(back_r, 0x171d25);
         }
         let back_ink = if back_on { LIGHT } else { MUTED };
-        p.icon(MAIN_X + 20, TOPBAR_H / 2, Icon::Back, back_ink, if back_on { 0x171d25 } else { TOPBAR });
-        p.label(Rect(MAIN_X + 44, 0, 56, TOPBAR_H), 16, back_ink, "Back");
+        // DOM (1024): the arrow is a 24 px SVG 20 px into its block, the label 8 px after it; a 1 px #23262e line
+        // separates the block from the search field.
+        p.icon_sized(MAIN_X + 32, TOPBAR_H / 2, 24, Icon::Back, back_ink, if back_on { 0x171d25 } else { TOPBAR });
+        p.label(Rect(MAIN_X + 52, 0, 52, TOPBAR_H), 16, back_ink, "Back");
+        p.block(Rect(MAIN_X + 107, 0, 1, TOPBAR_H), BORDER);
 
-        // The search field: the whole rest of the bar.
+        // The search field: the whole rest of the bar; its 18 px glyph sits 15 px in, the text 42 px in.
         let field = Rect(MAIN_X + 108, 0, MAIN_W - 108, TOPBAR_H);
         let sr_on = self.view != View::Search && self.zone(field, Go(View::Search));
         let sback = if sr_on { 0x171d25 } else { TOPBAR };
@@ -122,17 +131,18 @@ impl Panel {
         }
         let sink = if sr_on { LIGHT } else { MUTED };
         if self.view != View::Search {
-            p.icon(field.0 + 15, TOPBAR_H / 2, Icon::Search, sink, sback);
-            p.ital(Rect(field.0 + 40, 0, field.2 - 60, TOPBAR_H), 16, sink, "Search for games or profiles...");
+            p.icon_sized(field.0 + 24, TOPBAR_H / 2, 18, Icon::Search, sink, sback);
+            p.ital(Rect(field.0 + 42, 0, field.2 - 72, TOPBAR_H), 16, sink, "Search for games or profiles...");
         }
-        // Close stays at the far right, over the field's end, as our own panel needs it.
-        let close_r = Rect(RIGHT - 20, 6, 28, 28);
+        // Steam's clear button sits 26 px from the field's right end (a 18 px glyph at x=904 in the 948 px frame)
+        // and only appears when there is text. Ours closes the panel; it rests hidden like Steam's and shows,
+        // on the focused pill, when pointed at.
+        let close_r = Rect(RIGHT - 24, 6, 28, 28);
         let close_on = self.zone(close_r, Close);
-        let cback = if close_on { FOCUS } else { TOPBAR };
         if close_on {
-            p.round(close_r, cback, 2);
+            p.round(close_r, FOCUS, 2);
+            p.icon_sized(close_r.0 + 14, close_r.1 + 14, 18, Icon::Close, INK, FOCUS);
         }
-        p.icon(close_r.0 + 14, close_r.1 + 14, Icon::Close, if close_on { INK } else { MUTED }, cback);
     }
     /// The page's own buttons, in the top bar, from the right.
     pub(super) fn actions(&mut self, p: &Pen, list: &[(Icon, &str, Command)]) {
