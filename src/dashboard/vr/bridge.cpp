@@ -85,7 +85,7 @@ static void place_panel();
 // where SteamOS puts it: the page in front, the side menu carried round its left edge and closer, the dock under it,
 // closer still and tipped up to the eyes; a thin bar below takes hold of the whole. quickPanel is the page.
 struct Part { float x, y, w, h; }; // pixels of the texture, y from its top
-static const Part PAGE_PART = {76, 0, 948, 542}, RAIL_PART = {4, 82, 66, 506}, DOCK_PART = {112, 552, 860, 50};
+static const Part PAGE_PART = {76, 0, 948, 542}, RAIL_PART = {4, 38, 66, 500}, DOCK_PART = {112, 552, 860, 50};
 static VROverlayHandle_t railPanel, dockPanel, grabBar;
 static HmdMatrix34_t anchorM = {{{1, 0, 0, 0}, {0, 1, 0, 1.4f}, {0, 0, 1, -1.8f}}};
 static bool partsDirty = true, partsLayout = true, partsShown, grabLit, grabShownLit;
@@ -858,9 +858,10 @@ static void sync_parts()
     const float half = wide / 2 / radius;
     const float cx = (PAGE_PART.x + PAGE_PART.w / 2 - 512) * mpp, cy = (304 - PAGE_PART.h / 2) * mpp;
     cut(quickPanel, PAGE_PART, wide, panelCurve, pose(cx, cy, 0, 0, 0), layout);
-    // The side menu goes on round the same axis past the page's edge, 12 cm nearer.
-    const float near = radius - 0.12f, railWide = RAIL_PART.w * mpp;
-    const float round = half + (12 * mpp + railWide / 2) / near;
+    // The side menu goes on round the same axis past the page's edge, stuck to it: 3 cm nearer so the two do not
+    // cut into each other, 3 px of room between them.
+    const float near = radius - 0.03f, railWide = RAIL_PART.w * mpp;
+    const float round = half + (3 * mpp + railWide / 2) / near;
     cut(railPanel, RAIL_PART, railWide, railWide / (6.2832f * near),
         pose(cx - near * std::sin(round), (304 - RAIL_PART.y - RAIL_PART.h / 2) * mpp,
              radius - near * std::cos(round), round, 0),

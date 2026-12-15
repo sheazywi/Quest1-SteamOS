@@ -1270,3 +1270,13 @@ Material Icons (Apache 2.0) and Pictogrammers' MDI (the headset, Apache 2.0) and
 1.2 times the box (Material's glyphs fill 18 of 24 units). The licence is in `src/ui/icons/`. Steam's logo stays hand
 drawn (no open pack has it). The older hand-drawn arms and Steam-geometry consts in `pen.rs` are now unreachable
 fallbacks and can go. Checked: tests 58/58, previews of the library and VR Settings.
+
+## The side menu: small, translucent, stuck, extendable (2026-12-15)
+
+Asked for: the left menu small, extending, close to the dashboard, stuck to it, transparent. Now (`chrome.rs rail()`,
+`rail_peek()`, bridge.cpp `sync_parts`): the box is #0e141b at 60 % (the room shows through; the page, the dock
+and the grab bar stay solid, as asked earlier), its icons 54 px apart, drawn from y 44 so the avatar and the eight
+pages end inside the page's height; the overlay is carried 3 cm nearer than the page and 3 px from its edge (was
+12 cm and 12 px). Pointed at, it extends to the right over the page's edge with the names (190 px, 88 % opaque,
+drawn on the page's overlay; its zones are registered first, since the first target under the laser wins). It folds
+back when the laser leaves. Checked: tests 58/58, previews (`rail-peek`). Not checked: on the lenses.

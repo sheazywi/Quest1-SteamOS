@@ -36,8 +36,8 @@ const DOCK_X: i32 = 112;
 const DOCK_Y: i32 = 552;
 // The left rail column, measured on Steam's own VR dashboard (1024x608): a 54 px wide menu at (22, 88), 54 px per
 // entry, over a 76 px column of the page's own background.
-const RAIL_X: i32 = 10;
-const RAIL_Y: i32 = 88;
+const RAIL_X: i32 = 16;
+const RAIL_Y: i32 = 44;
 const RAIL_W: i32 = 54;
 // The main surface starts where the rail's column ends: x = 76, 948 wide. Content is inset 26.5 px, as measured.
 const MAIN_X: i32 = 76;
@@ -254,6 +254,9 @@ pub struct Panel {
     pub vr_live: Vec<Option<f32>>,
     pub vr_live_of: Option<usize>,
     pub vr_page: usize,
+    /// the rail is pointed at: it shows its names (this frame, and the next one's)
+    pub peek: bool,
+    pub peek_next: bool,
     pub vr_cache: Vec<((&'static str, &'static str), Option<f32>)>,
     pub vr_cached: bool,
     /// Home's rows: the recent games, the tab's own row, the library picks.
@@ -515,6 +518,7 @@ impl Panel {
         }
         self.header(p);
         p.cut_corners(Rect(MAIN_X, 0, MAIN_W, SURFACE), CORNER);
+        self.rail_peek(p);
         self.dock(p, false);
         self.messages(p);
         if self.menu {
@@ -736,7 +740,8 @@ mod tests {
             assert_eq!(alpha(DOCK_X, DOCK_Y), 0, "{view:?}");
             assert_eq!(alpha(W as i32 - 3, 300), 255, "{view:?}");
             assert_eq!(alpha(DOCK_X + 8, DOCK_Y + 25), 255, "{view:?}");
-            assert_eq!(alpha(RAIL_X + 3, RAIL_Y + 200), 255, "{view:?}");
+            // the side menu is translucent: seen, but the room shows through
+            assert!((100..255).contains(&alpha(RAIL_X + 3, RAIL_Y + 200)), "{view:?}");
         }
     }
     #[test]

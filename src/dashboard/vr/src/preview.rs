@@ -270,6 +270,7 @@ fn pages(ui: &Panel) -> Vec<(&'static str, View, Setup)> {
             ui.vr_stream_active = true
         }),
         ("menu", View::Home, |ui| ui.menu = true),
+        ("rail-peek", View::Home, none),
         ("warning", View::Home, |ui| ui.warning = true),
     ]
 }
@@ -289,6 +290,9 @@ fn preview() {
         let t = Instant::now();
         crate::art::wait(&mut ui.covers);
         let covers = t.elapsed().as_secs_f64() * 1e3;
+        if name == "rail-peek" {
+            ui.hover = ui.hit(40., H as f32 - 201.).map(|v| v.0);
+        }
         if name == "hover" {
             ui.hover = ui.hit(300., H as f32 - 201.).map(|v| v.0);
         }

@@ -20,6 +20,8 @@ const RAIL_ITEMS: [(&str, View, Icon); 9] = [
     ("Power", View::Power, Icon::Power),
 ];
 /// the avatar and the eight pages (Power is only in the menu)
+/// how far the side menu extends past its icons while it is pointed at
+const PEEK_W: i32 = 190;
 const RAIL_MAIN: usize = RAIL_ITEMS.len();
 
 impl View {
@@ -69,16 +71,36 @@ impl Panel {
         }
     }
     pub(super) fn rail(&mut self, p: &Pen) {
-        // Steam's own rail (measured, and the 2026-12-15 picture of SteamVR's dashboard): the player's avatar on top,
-        // then Home, Library, Store, Friends, Media, Downloads, Settings and VR Settings, 54 px each in one box.
+        // The side menu, after the 2026-12-15 pictures of SteamVR's dashboard and Pier's ask: small, translucent, stuck
+        // to the page's edge, and it extends to the right with the names while it is pointed at. The player's avatar
+        // first, then Home, Library, Store, Friends, Media, Downloads, Settings, VR Settings, 54 px each.
+        self.peek = self.peek_next;
+        self.peek_next = false;
         let cells = RAIL_MAIN as i32;
         let box_r = Rect(RAIL_X, RAIL_Y, RAIL_W, cells * RAIL_W);
-        p.round(box_r, 0x0e141b, CORNER);
+        // The extension's zones go first: the first target under the laser wins, and they cover the page's edge.
+        let mut places = vec![(Go(View::Profile), "Your profile")];
+        places.extend(RAIL_ITEMS.into_iter().take(RAIL_MAIN - 1).map(|(name, view, _)| (Go(view), name)));
+        let wide = |i: usize| Rect(RAIL_X, RAIL_Y + i as i32 * RAIL_W, RAIL_W + PEEK_W, RAIL_W);
+        if self.peek {
+            for (i, (cmd, _)) in places.iter().enumerate() {
+                self.push_target(wide(i), *cmd);
+            }
+        }
+        p.shade(box_r, 0x0e141b, 0.6, CORNER);
 
         let now = self.section();
+        let hot = |this: &mut Self, i: usize, cmd: Command| {
+            let cell = Rect(RAIL_X, RAIL_Y + i as i32 * RAIL_W, RAIL_W, RAIL_W);
+            let on = this.zone(cell, cmd) || (this.peek && this.is_hovered(wide(i)));
+            if on {
+                this.peek_next = true;
+            }
+            on
+        };
         // The avatar takes the first cell; it opens your profile.
         let cell = Rect(RAIL_X, RAIL_Y, RAIL_W, RAIL_W);
-        let on = self.zone(cell, Go(View::Profile));
+        let on = hot(self, 0, Go(View::Profile));
         if now == View::Profile {
             p.round(cell, 0xffffff, 6);
         }
@@ -88,7 +110,6 @@ impl Panel {
             self.picture(p, me, &art);
             if on {
                 self.ring(p, me);
-                self.hint = Some((Rect(MAIN_X + 8, cell.1, 0, cell.3), "Your profile"));
             }
         } else {
             // No picture yet: Steam's default avatar is a 26 px #222 square with a light question mark.
@@ -99,22 +120,44 @@ impl Panel {
             }
             p.put(Rect(box_r.0, box_r.1, box_r.2, box_r.3), 19, 0xdedede, false, Align::Center, "?");
         }
-        for (i, (name, view, icon)) in RAIL_ITEMS.into_iter().take(RAIL_MAIN - 1).enumerate() {
+        for (i, (_, view, icon)) in RAIL_ITEMS.into_iter().take(RAIL_MAIN - 1).enumerate() {
             let cell = Rect(RAIL_X, RAIL_Y + (i as i32 + 1) * RAIL_W, RAIL_W, RAIL_W);
-            let on = self.zone(cell, Go(view));
+            let on = hot(self, i + 1, Go(view));
             let here = now == view;
             if here {
                 p.round(cell, 0xffffff, 6);
             } else if on {
-                p.block(cell, 0x2d323d);
+                p.shade(cell, 0xffffff, 0.16, 6);
             }
             let ink = if here { 0x3d4450 } else if on { LIGHT } else { MUTED };
             let back = if here { 0xffffff } else if on { 0x2d323d } else { 0 };
             // Steam scales the whole entry 1.1 when it is the page's own: the cell is 59 px and the glyph 22 px.
             p.icon_sized(cell.0 + 27, cell.1 + 27, if here { 22 } else { 20 }, icon, ink, back);
+        }
+    }
+    /// The side menu extended: the names to the right of the icons, over the page's edge, while it is pointed at.
+    pub(super) fn rail_peek(&mut self, p: &Pen) {
+        if !self.peek {
+            return;
+        }
+        let rows = RAIL_MAIN as i32;
+        let r = Rect(MAIN_X, RAIL_Y, PEEK_W, rows * RAIL_W);
+        p.shade(r, 0x0e141b, 0.88, CORNER);
+        let now = self.section();
+        let names = std::iter::once(("Your profile", View::Profile))
+            .chain(RAIL_ITEMS.into_iter().take(RAIL_MAIN - 1).map(|(n, v, _)| (n, v)));
+        for (i, (name, view)) in names.enumerate() {
+            let wide = Rect(RAIL_X, RAIL_Y + i as i32 * RAIL_W, RAIL_W + PEEK_W, RAIL_W);
+            let on = self.is_hovered(wide);
+            let row = Rect(MAIN_X, wide.1, PEEK_W, RAIL_W);
             if on {
-                self.hint = Some((Rect(MAIN_X + 8, cell.1, 0, cell.3), name));
+                p.shade(row, 0xffffff, 0.12, 0);
             }
+            if now == view {
+                p.block(Rect(MAIN_X, row.1 + 12, 3, RAIL_W - 24), BLUE);
+            }
+            let ink = if on || now == view { 0xffffff } else { 0xb8bcbf };
+            p.put(Rect(MAIN_X + 14, row.1, PEEK_W - 20, RAIL_W), 16, ink, on || now == view, Align::Left, name);
         }
     }
     pub(super) fn header(&mut self, p: &Pen) {
