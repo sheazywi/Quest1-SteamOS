@@ -279,7 +279,9 @@ step package
 rm -rf $D/usr/local/include $D/usr/local/lib/pkgconfig $D/usr/local/lib/cmake $D/opt/monado/include
 find $D -name '*.a' -delete; find $D -name '*.la' -delete
 # no debug info in the image (Monado alone: 475 MB with it)
-find $D -type f -exec sh -c 'for f; do head -c4 "$f" | grep -q ELF && strip --strip-debug "$f"; done' sh {} +
+# The loop must end with status 0 whatever the last file is: with "&&" it ended with grep's 1 when the last file of a
+# batch was not an ELF, find then exited 1 and set -e stopped the build at this step.
+find $D -type f -exec sh -c 'for f; do if head -c4 "$f" | grep -q ELF; then strip --strip-debug "$f"; fi; done' sh {} +
 mkdir -p $D/usr/lib
 cat >$D/usr/lib/quest1-native.json <<EOF
 {"repo": "$(git -c safe.directory='*' -C "$R" rev-parse HEAD 2>/dev/null || echo unknown)",
