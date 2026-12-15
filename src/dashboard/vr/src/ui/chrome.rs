@@ -225,12 +225,11 @@ impl Panel {
         let mut name = None;
         for (x, w, icon, label, cmd, here, ink) in [
             (122, 42, Icon::Menu, "Menu", Menu, self.menu, LIGHT),
-            (176, 36, Icon::Minus, "Quieter", Run(Action::Volume(false)), false, SUB),
-            (212, 36, Icon::Sound, "Mute", Run(Action::Mute), false, LIGHT),
-            (248, 36, Icon::Plus, "Louder", Run(Action::Volume(true)), false, SUB),
-            (467, 52, Icon::Home, "Home", Go(View::Home), now == View::Home, LIGHT),
-            (525, 52, Icon::Headset, "VR & My PC", Go(View::Link), now == View::Link, LIGHT),
-            (583, 52, Icon::Steam, "Steam", Steam, false, LIGHT),
+            (176, 40, Icon::Friends, "Your profile", Go(View::Profile), now == View::Profile, LIGHT),
+            (222, 40, Icon::Sound, "Mute", Run(Action::Mute), false, LIGHT),
+            (467, 52, Icon::Steam, "Home", Go(View::Home), now == View::Home, LIGHT),
+            (525, 52, Icon::Screen, "VR & My PC", Go(View::Link), now == View::Link, LIGHT),
+            (583, 52, Icon::Cast, "Steam's dashboard", Steam, false, LIGHT),
             (694, 38, Icon::Bell, "Notifications", Go(View::Notifications), view == View::Notifications, LIGHT),
             (734, 38, Icon::Wifi, "Wi-Fi", Go(View::Wifi), view == View::Wifi, wifi),
         ] {
@@ -239,21 +238,23 @@ impl Panel {
             }
             let r = Rect(x, DOCK_Y + 5, w, 40);
             let on = self.zone(r, cmd);
+            // the page you are on is a white block with a dark glyph, as in SteamVR's dock (2026-12-15 pictures)
             let back = match (on, here) {
                 (true, _) => FOCUS,
-                (_, true) => RAISED,
+                (_, true) => 0xffffff,
                 _ => DOCK,
             };
             if on || here {
                 p.round(r, back, 4);
             }
-            p.icon(r.0 + w / 2, r.1 + 20, icon, if on { INK } else { ink }, back);
+            let ink = if here && !on { 0x3d4450 } else if on { INK } else { ink };
+            p.icon(r.0 + w / 2, r.1 + 20, icon, ink, back);
             if on {
                 name = Some((r, label));
             }
         }
         if self.live() {
-            p.circle(568, DOCK_Y + 13, 4, GREEN);
+            p.circle(571, DOCK_Y + 13, 4, GREEN);
         }
         if self.notices.iter().any(|n| n.active) {
             p.circle(722, DOCK_Y + 13, 4, BLUE);
