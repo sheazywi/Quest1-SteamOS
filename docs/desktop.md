@@ -1289,3 +1289,13 @@ before "NOT INSTALLED" and the green play mark before the playtime; a dark "VR" 
 art; the news cards carry "NEWS" in blue capitals above them and "POSTED Mon, September 11" under the title. The
 dock (menu, profile, volume, white Steam block, screen, bell, Wi-Fi, batteries, clock), the side menu with the
 avatar first, and VR Settings were matched earlier the same day. Checked: tests 59/59, previews.
+
+## The dock item by item after SteamVR's (2026-12-15)
+
+From the same two pictures: the dock is a lighter grey than the page (#262b32); on the left the menu, a standing figure
+(recentres the dashboard, `ResetPanel`) and the volume; in the middle the Steam block (white while Home is open), the
+screen (VR & My PC) and, with Steam's own dashboard available, its button; on the right the player's avatar (the
+profile), the bell, the two controllers (a hand-drawn tilted controller, Material has none) with their batteries
+under them, and the clock at 18 px. Gone from the dock: Wi-Fi (Settings > Internet) and the headset's battery (Power
+page and quick settings). The figure comes from Material Icons (`accessibility_new`, tools/gen_icons.py). Checked:
+tests 59/59, previews.

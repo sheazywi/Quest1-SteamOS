@@ -23,7 +23,7 @@ ICONS = [  # Rust name, pack, file
     ("CARD", MATERIAL, "credit_card"), ("HIDDEN", MATERIAL, "visibility_off"), ("PENCIL", MATERIAL, "edit"),
     ("LEAVE", MATERIAL, "logout"), ("PAD", MATERIAL, "sports_esports"), ("CART", MATERIAL, "shopping_cart"),
     ("KEYBOARD", MATERIAL, "keyboard"), ("SHARE", MATERIAL, "open_in_new"), ("CAST", MATERIAL, "present_to_all"),
-    ("DOTS", MATERIAL, "more_vert"),
+    ("DOTS", MATERIAL, "more_vert"), ("PERSON", MATERIAL, "accessibility_new"),
 ]
 
 def arc(x0, y0, rx, ry, phi, fa, fs, x, y):

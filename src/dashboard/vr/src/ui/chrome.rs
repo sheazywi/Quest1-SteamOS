@@ -4,7 +4,8 @@ use crate::device::Action;
 use kit::Look;
 
 const RAIL: u32 = 0x171d25;
-const DOCK: u32 = 0x0e141b;
+/// SteamVR's dock is a lighter grey than the page (2026-12-15 pictures)
+const DOCK: u32 = 0x262b32;
 const TOPBAR: u32 = 0x04070a;
 
 /// The screenshots of Steam Link VR's dashboard (2026-12-15): eight entries in one box, Power apart under it.
@@ -261,27 +262,28 @@ impl Panel {
     }
     /// The dock; `alone` is the bar shown over a running game, where names have no room above their icon.
     pub(super) fn dock(&mut self, p: &Pen, alone: bool) {
+        // SteamVR's own dock, after Pier's two pictures (2026-12-15): on the left the menu, the standing figure
+        // (recentre) and the volume; in the middle the Steam block, white while Home is open, and the screen; on the
+        // right the player's avatar, the bell, the two controllers with their batteries under them, and the clock.
         let bar = Rect(DOCK_X, DOCK_Y, BAR_W as i32, BAR_H as i32);
         p.round(bar, DOCK, CORNER);
         let (now, view) = (self.section(), self.view);
-        let wifi = if self.stats.wifi == "up" { LIGHT } else { DIM };
         let mut name = None;
-        for (x, w, icon, label, cmd, here, ink) in [
-            (122, 42, Icon::Menu, "Menu", Menu, self.menu, LIGHT),
-            (176, 40, Icon::Friends, "Your profile", Go(View::Profile), now == View::Profile, LIGHT),
-            (222, 40, Icon::Sound, "Mute", Run(Action::Mute), false, LIGHT),
-            (467, 52, Icon::Steam, "Home", Go(View::Home), now == View::Home, LIGHT),
-            (525, 52, Icon::Screen, "VR & My PC", Go(View::Link), now == View::Link, LIGHT),
-            (583, 52, Icon::Cast, "Steam's dashboard", Steam, false, LIGHT),
-            (694, 38, Icon::Bell, "Notifications", Go(View::Notifications), view == View::Notifications, LIGHT),
-            (734, 38, Icon::Wifi, "Wi-Fi", Go(View::Wifi), view == View::Wifi, wifi),
+        for (x, w, icon, label, cmd, here) in [
+            (122, 42, Icon::Menu, "Menu", Menu, self.menu),
+            (170, 42, Icon::Person, "Bring the dashboard here", ResetPanel, false),
+            (218, 42, Icon::Sound, "Mute", Run(Action::Mute), false),
+            (467, 52, Icon::Steam, "Home", Go(View::Home), now == View::Home),
+            (525, 52, Icon::Screen, "VR & My PC", Go(View::Link), now == View::Link),
+            (583, 52, Icon::Cast, "Steam's dashboard", Steam, false),
+            (722, 38, Icon::Bell, "Notifications", Go(View::Notifications), view == View::Notifications),
         ] {
             if cmd == Steam && !self.steam {
                 continue;
             }
             let r = Rect(x, DOCK_Y + 5, w, 40);
             let on = self.zone(r, cmd);
-            // the page you are on is a white block with a dark glyph, as in SteamVR's dock (2026-12-15 pictures)
+            // the page you are on is a white block with a dark glyph
             let back = match (on, here) {
                 (true, _) => FOCUS,
                 (_, true) => 0xffffff,
@@ -290,7 +292,7 @@ impl Panel {
             if on || here {
                 p.round(r, back, 4);
             }
-            let ink = if here && !on { 0x3d4450 } else if on { INK } else { ink };
+            let ink = if here && !on { 0x3d4450 } else if on { INK } else { LIGHT };
             p.icon(r.0 + w / 2, r.1 + 20, icon, ink, back);
             if on {
                 name = Some((r, label));
@@ -300,28 +302,42 @@ impl Panel {
             p.circle(571, DOCK_Y + 13, 4, GREEN);
         }
         if self.notices.iter().any(|n| n.active) {
-            p.circle(722, DOCK_Y + 13, 4, BLUE);
+            p.circle(750, DOCK_Y + 13, 4, BLUE);
         }
-        // Batteries: left controller, right controller, headset
-        let r = Rect(776, DOCK_Y + 5, 98, 40);
+        // The player's avatar, a small picture before the bell; it opens the profile.
+        let r = Rect(678, DOCK_Y + 5, 40, 40);
+        let on = self.zone(r, Go(View::Profile));
+        if on || now == View::Profile {
+            p.round(r, if on { FOCUS } else { RAISED }, 4);
+        }
+        let me = Rect(r.0 + 8, r.1 + 8, 24, 24);
+        if let Some(path) = self.avatar.clone() {
+            let art = self.covers.file(&path, me.2, me.3);
+            self.picture(p, me, &art);
+        } else {
+            p.round(me, 0x222222, 2);
+            p.put(me, 16, 0xdedede, false, Align::Center, "?");
+        }
+        if on {
+            name = Some((r, "Your profile"));
+        }
+        // The two controllers, each with its battery under it.
+        let r = Rect(764, DOCK_Y + 5, 66, 40);
         if self.zone(r, Go(View::Power)) {
             p.round(r, RAISED, 4);
             name = Some((r, "Batteries and power"));
         }
-        let own = self.stats.battery.trim_end_matches('%').parse::<u8>().ok();
-        for (i, (letter, level)) in
-            [("L", self.ctrl_bat[0]), ("R", self.ctrl_bat[1]), ("H", own)].into_iter().enumerate()
-        {
-            let x = 785 + i as i32 * 29;
+        for (i, level) in self.ctrl_bat.into_iter().enumerate() {
+            let x = 770 + i as i32 * 30;
             let ink = if level.is_some() { LIGHT } else { DIM };
-            p.put(Rect(x, DOCK_Y + 9, 22, 14), 11, ink, true, Align::Center, letter);
-            p.round(Rect(x, DOCK_Y + 28, 22, 9), RAISED, 2);
+            p.icon_sized(x + 11, DOCK_Y + 17, 18, Icon::Wand, ink, DOCK);
+            p.round(Rect(x, DOCK_Y + 30, 22, 9), RAISED, 2);
             if let Some(v) = level {
                 let fill = (v.min(100) as i32 * 18 / 100).max(3);
-                p.round(Rect(x + 2, DOCK_Y + 30, fill, 5), if v <= 20 { RED } else { GREEN }, 1);
+                p.round(Rect(x + 2, DOCK_Y + 32, fill, 5), if v <= 20 { RED } else { GREEN }, 1);
             }
         }
-        let r = Rect(878, DOCK_Y + 5, 86, 40);
+        let r = Rect(842, DOCK_Y + 5, 122, 40);
         let on = self.zone(r, Glance);
         if on || self.glance {
             p.round(r, if on { FOCUS } else { RAISED }, 4);
@@ -330,10 +346,10 @@ impl Panel {
             name = Some((r, "Quick settings"));
         }
         let clock = if self.clock.is_empty() { "—:—" } else { &self.clock };
-        p.put(r, 15, if on { INK } else { LIGHT }, true, Align::Center, clock);
+        p.put(r, 18, if on { INK } else { LIGHT }, false, Align::Center, clock);
 
         // Between the sound and the centre: what is streaming; in the bar alone, the messages and names too
-        let r = Rect(296, DOCK_Y + 7, 158, 36);
+        let r = Rect(274, DOCK_Y + 7, 180, 36);
         let text = if self.status.is_empty() { name.map_or("", |n| n.1) } else { self.status };
         if alone && !text.is_empty() {
             p.label(r, 12, SUB, text);

@@ -659,6 +659,14 @@ impl Pen {
                 self.circle(x, y, 2, n);
                 self.circle(x, y + 7, 2, n);
             }
+            // drawn from the pack (material()); nothing by hand
+            Icon::Person => {}
+            // A VR controller held tilted, as SteamVR's dock shows the controllers: a ring and its handle.
+            Icon::Wand => {
+                self.arc(fx + 3., fy - 4., 4.5, 0., tau);
+                path(&[(0, 0), (-6, 9)]);
+                path(&[(-2, 1), (-7, 8)]);
+            }
             Icon::Bluetooth => path(&[(-5, -4), (5, 4), (0, 9), (0, -9), (5, -4), (-5, 4)]),
             Icon::Chart => {
                 path(&[(-7, 7), (-7, 1)]);
@@ -679,7 +687,7 @@ pub enum Icon {
     Home, Library, Store, Friends, Media, Downloads, Settings, Screen, Power, Menu, Sound, Steam, Bell, Wifi, Search,
     Close, Back, Prev, Next, Plus, Minus, Refresh, Sort, Play, Headset, Bluetooth, Chart, News,
     Down, Sun, Pointer, Help, Globe,
-    Card, Hidden, Pencil, Leave, Pad, Cart, Keyboard, Share, Cast, Dots,
+    Card, Hidden, Pencil, Leave, Pad, Cart, Keyboard, Share, Cast, Dots, Person, Wand,
 }
 
 #[derive(Clone, Copy)]
@@ -738,7 +746,8 @@ fn material(icon: Icon) -> Option<&'static [Op]> {
         Icon::Share => M_SHARE,
         Icon::Cast => M_CAST,
         Icon::Dots => M_DOTS,
-        Icon::Steam => return None,
+        Icon::Person => M_PERSON,
+        Icon::Steam | Icon::Wand => return None,
     })
 }
 
