@@ -16,6 +16,7 @@ mod pen;
 mod remote;
 mod settings;
 mod steam_settings;
+mod vr_settings;
 use Command::*;
 use pen::*;
 pub use remote::SCREENS;
@@ -74,6 +75,9 @@ pub enum View {
     /// One of Steam's settings pages the panel has nothing for, by its place in the list.
     SteamSettings(u8),
     Profile,
+    /// SteamVR's settings, section by section (vrsettings.rs), and one section by its place in the tree.
+    VrSettings,
+    VrSection(u8),
     /// A game's page in the store.
     StoreItem(u32),
 }
@@ -184,6 +188,9 @@ pub enum Command {
     CloseSheet,
     /// the page's settings back to their defaults
     Defaults,
+    /// VR Settings: Valve internals on or off; a key of the open section, and its new value
+    VrInternals,
+    VrSet(u16, f32),
 }
 /// This panel in the room: width, distance, height over the eyes (metres), curve.
 pub struct Placed(pub [f32; 4]);
@@ -237,6 +244,11 @@ pub struct Panel {
     /// The settings' list of pages goes up and down on its own; the page it was last drawn for.
     pub side: Shelf,
     pub side_view: Option<View>,
+    pub vr: Vec<crate::vrsettings::Section>,
+    pub vr_loaded: bool,
+    pub vr_internals: bool,
+    pub vr_live: Vec<Option<f32>>,
+    pub vr_live_of: Option<usize>,
     /// Home's rows: the recent games, the tab's own row, the library picks.
     pub shelves: [Shelf; 3],
     pub home_friends: Vec<Row>,
@@ -490,6 +502,8 @@ impl Panel {
             | View::Blue
             | View::Performance
             | View::Power
+            | View::VrSettings
+            | View::VrSection(_)
             | View::SteamSettings(_) => self.settings_page(p),
         }
         self.header(p);

@@ -56,9 +56,13 @@ fn pages() -> Vec<Option<(&'static str, View, Icon)>> {
         Some(("Bluetooth", Blue, Icon::Bluetooth)),
         Some(("Performance", Performance, Icon::Chart)),
         Some(("Power", Power, Icon::Power)),
+        Some(("VR Settings", View::VrSettings, Icon::Settings)),
     ]
 }
 fn page_name(view: View) -> &'static str {
+    if matches!(view, View::VrSection(_)) {
+        return "VR Settings";
+    }
     pages().into_iter().flatten().find(|p| p.1 == view).map_or("Settings", |p| p.0)
 }
 /// The widest row of choices shown side by side; more of them open as a menu.
@@ -150,7 +154,10 @@ impl Panel {
     /// Whether the page shown is one of the settings.
     pub(super) fn settings(&self) -> bool {
         self.view.tab().is_some()
-            || matches!(self.view, View::Wifi | View::Blue | View::Performance | View::Power | View::SteamSettings(_))
+            || matches!(
+                self.view,
+                View::Wifi | View::Blue | View::Performance | View::Power | View::SteamSettings(_) | View::VrSettings | View::VrSection(_)
+            )
     }
     fn sections(&mut self, p: &Pen) {
         let list = Rect(MAIN_X, TOPBAR_H, SIDE_END - MAIN_X, SURFACE - TOPBAR_H);
@@ -190,7 +197,7 @@ impl Panel {
                 };
                 let r = Rect(MAIN_X, y, list.2, LIST_LINE);
                 let on = this.zone(r, Go(view));
-                let here = this.view == view;
+                let here = this.view == view || (view == View::VrSettings && matches!(this.view, View::VrSection(_)));
                 if here {
                     p.hgrad(r, 0x245c86, LIST, 0);
                     p.block(Rect(r.0, r.1, 2, r.3), BLUE);
@@ -206,7 +213,7 @@ impl Panel {
     pub(super) fn settings_page(&mut self, p: &Pen) {
         p.block(Rect(SIDE_END, TOPBAR_H, W as i32 - SIDE_END, SURFACE - TOPBAR_H), PAGE);
         self.sections(p);
-        if self.view.tab().is_none() && self.join.is_none() {
+        if self.view.tab().is_none() && self.join.is_none() && !matches!(self.view, View::VrSettings | View::VrSection(_)) {
             p.title(Rect(X, TOP, WIDE, 28), 22, 0xffffff, page_name(self.view));
         }
         match self.view {
@@ -214,6 +221,7 @@ impl Panel {
             View::Wifi | View::Blue => self.networks(p),
             View::Performance => self.performance(p),
             View::Power => self.power(p),
+            View::VrSettings | View::VrSection(_) => self.vr_page(p),
             view => {
                 let tab = view.tab().unwrap_or_default();
                 self.options_page(p, tab);

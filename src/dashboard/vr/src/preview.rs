@@ -26,6 +26,17 @@ fn save(px: &mut [u8], name: &str) {
 
 fn sample() -> Panel {
     let mut ui = Panel::default();
+    ui.vr_loaded = true;
+    ui.vr = crate::vrsettings::parse(
+        &serde_json::json!({
+            "steamvr": {"nightmode": false, "analogGain": 1.0, "allowDisplayLockedMode": false, "supersampleScale": 1.0,
+                "preferredRefreshRate": 72.0, "haveStartedTutorialForNativeChaperoneDriver": true, "activateMultipleDrivers": false},
+            "audio": {"onPlaybackDevice": "", "playbackMirrorDevice": ""},
+            "power": {"turnOffScreensTimeout": 5.0, "pauseCompositorOnStandby": true},
+            "driver_oculus": {"enable": true, "supersampleScale": 1.0}
+        }),
+        &serde_json::json!({"steamvr": {"analogGain": 0.8, "mySetting": 3}}),
+    );
     let row = |t: &str, d: &str, active| Row { title: t.into(), detail: d.into(), active, ..Default::default() };
     (ui.catalog, ui.collections) = library::load(&[]);
     if ui.catalog.is_empty() {
@@ -235,6 +246,10 @@ fn pages(ui: &Panel) -> Vec<(&'static str, View, Setup)> {
         })),
         ("performance", View::Performance, none),
         ("power", View::Power, none),
+        ("vr-settings", View::VrSettings, none),
+        ("vr-settings-advanced", View::VrSettings, |ui| ui.vr_internals = true),
+        ("vr-section", View::VrSection(0), none),
+        ("vr-driver", View::VrSection(3), |ui| ui.vr_internals = true),
         ("remote", View::Link, none),
         ("remote-pick", View::Link, |ui| ui.picking = true),
         ("hover", View::Library, none),

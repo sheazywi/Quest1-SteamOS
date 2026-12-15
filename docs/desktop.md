@@ -1218,3 +1218,19 @@ Checked: Rust tests 57/57 and the preview pictures of the four pages. **Not chec
 preview sample has no screenshot files) and the pages on the lenses. Not matched: PEAK/DISK USAGE and the
 "Installing files" bar (no such data), "Auto-updates enabled", six filter icons in Chat (we have three), the time
 ago in the Media captions.
+
+## VR Settings: SteamVR's whole settings tree (2026-12-15)
+
+Asked for: SteamVR's advanced settings panel as a settings page, Valve internals included. New page "VR Settings" in
+the settings list (after Power): `vrsettings.rs` reads SteamVR's defaults file on the headset at run time
+(`/opt/steamvr/resources/settings/default.vrsettings`, Valve's, never copied here) and the user's
+`steamvr.vrsettings`, and merges them into sections and keys (types from the JSON). `ui/vr_settings.rs` draws a list
+of sections, and a section's keys as cards: a switch for a bool, a minus and a plus (1, or a tenth of the default)
+for a number, a text shown as it is, a "Default" button once a value differs. Values are read and written live
+through IVRSettings (`setting_get` / `setting_set` in bridge.cpp), so a change acts at once. "Valve internals"
+(switch at the top, off by default) adds the drivers' sections (`driver_*`) and the ones SteamVR wrote on its own.
+**Held, shown but not changed** (`vrsettings::held`): the whole `dashboard` section (device/holo-frame-mode.sh
+rewrites it at every SteamVR start) and `steamvr` motionSmoothing, supersampleScale, supersampleManualOverride,
+renderTargetMultiplier and renderSystemLayerInDistortPass (AGENTS.md section 2). Checked: Rust tests 58/58 (the tree
+merge has its own) and the preview pictures; the tests stub IVRSettings, so reading the real tree is checked only on
+the headset.

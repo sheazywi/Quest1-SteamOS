@@ -367,16 +367,17 @@ pub fn of(tab: Tab) -> impl Iterator<Item = usize> {
     OPTIONS.iter().enumerate().filter(move |(_, o)| o.tab == tab).map(|v| v.0)
 }
 
+#[cfg(not(test))]
 unsafe extern "C" {
     fn setting_get(section: *const i8, key: *const i8, kind: i32, value: *mut f32) -> bool;
     fn setting_set(section: *const i8, key: *const i8, kind: i32, value: f32) -> bool;
 }
-fn vr_get(section: &str, key: &str, kind: Type) -> Option<f32> {
+pub fn vr_get(section: &str, key: &str, kind: Type) -> Option<f32> {
     let (s, k) = (CString::new(section).ok()?, CString::new(key).ok()?);
     let mut v = 0.;
     unsafe { setting_get(s.as_ptr().cast(), k.as_ptr().cast(), kind as i32, &mut v) }.then_some(v)
 }
-fn vr_set(section: &str, key: &str, kind: Type, v: f32) -> bool {
+pub fn vr_set(section: &str, key: &str, kind: Type, v: f32) -> bool {
     let (Ok(s), Ok(k)) = (CString::new(section), CString::new(key)) else { return false };
     unsafe { setting_set(s.as_ptr().cast(), k.as_ptr().cast(), kind as i32, v) }
 }
@@ -625,4 +626,14 @@ fn on_the_headset_what_is_read_is_written_back() {
         }
     }
     println!("{:?}", about());
+}
+
+// The tests link without bridge.cpp: SteamVR has no settings there.
+#[cfg(test)]
+unsafe fn setting_get(_: *const i8, _: *const i8, _: i32, _: *mut f32) -> bool {
+    false
+}
+#[cfg(test)]
+unsafe fn setting_set(_: *const i8, _: *const i8, _: i32, _: f32) -> bool {
+    false
 }

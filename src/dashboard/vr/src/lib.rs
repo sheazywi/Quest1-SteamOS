@@ -9,6 +9,7 @@ mod options;
 #[cfg(test)]
 mod preview;
 mod tasks;
+mod vrsettings;
 mod ui;
 use device::Action;
 use std::{
@@ -375,6 +376,11 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
             ui.status = "This page is back to its defaults"
         }
         Command::Defaults => ui.resetting = true,
+        Command::VrInternals => {
+            ui.vr_internals = !ui.vr_internals;
+            ui.reset_scroll()
+        }
+        Command::VrSet(key, v) => ui.vr_apply(key as usize, v),
         Command::Key(ui::SHIFT) => ui.shift = !ui.shift,
         Command::Key(ui::SYMBOLS) => ui.symbols = !ui.symbols,
         // the keyboard types a password while one is asked, the search otherwise
@@ -1313,6 +1319,8 @@ fn all_pages_stay_in_quest_and_warn_for_steam() {
         View::Blue,
         View::Performance,
         View::Power,
+        View::VrSettings,
+        View::VrSection(0),
         View::Link,
     ];
     for view in views {
