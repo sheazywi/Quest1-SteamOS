@@ -83,7 +83,7 @@ impl Panel {
             // Steam scales the whole entry 1.1 when it is the page's own: the cell is 59 px and the glyph 22 px.
             p.icon_sized(cell.0 + 27, cell.1 + 27, if here { 22 } else { 20 }, icon, ink, back);
             if on {
-                self.hint = Some((Rect(RAIL_X + RAIL_W + 8, cell.1, 0, cell.3), name));
+                self.hint = Some((Rect(MAIN_X + 8, cell.1, 0, cell.3), name));
             }
         }
         // The avatar takes the last cell, as Steam does; it opens your profile.
@@ -98,7 +98,7 @@ impl Panel {
             self.picture(p, me, &art);
             if on {
                 self.ring(p, me);
-                self.hint = Some((Rect(RAIL_X + RAIL_W + 8, cell.1, 0, cell.3), "Your profile"));
+                self.hint = Some((Rect(MAIN_X + 8, cell.1, 0, cell.3), "Your profile"));
             }
         } else {
             // No picture yet: Steam's default avatar is a 26 px #222 square with a light question mark.

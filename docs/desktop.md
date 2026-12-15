@@ -1150,3 +1150,25 @@ between and around them (an 85 % version was built and rejected).
   headset's dashboard); ours are rounder because they were asked to be.
 - cairo's pixels are premultiplied, so the overlays carry `VROverlayFlags_IsPremultiplied` for the rounded edges.
 - Checked: test `the_windows_are_solid_rounded_and_cut_apart` and the preview pages. Not yet seen on the lenses.
+
+## Three windows in the room and a grab bar (2026-12-14)
+
+Asked for: the side menu and the dock close and curved round the user, and SteamOS's thin bar to move the dashboard.
+The one 1024x608 texture is cut into overlays with `SetOverlayTextureBounds` (`bridge.cpp`, `sync_parts`):
+
+| window | place, from the page | curve |
+|---|---|---|
+| page (`quickPanel`) | where the panel was | the user's curvature setting |
+| side menu | round the page's own axis past its left edge, 12 cm nearer, facing the axis | a circle of that radius |
+| dock | 9 cm under, 25 cm nearer, tipped up 25 degrees, 0.9 of its width | a circle round the eyes |
+| grab bar | 10 cm under the dock; 12 px pill in 440x40, 0.5 m, grey, white and a tenth longer under the laser | as the dock |
+
+SteamVR's dashboard, read on the headset (`/opt/steamvr`, nothing copied): its grab handle is a 12 px pill, radius 20,
+that grows from 1/1.1 on hover; its distances are 0.925 / 1.05 / 1.2 m and its dashboard bar is tipped 40 degrees.
+Ours keeps the panel's own distance setting, so the offsets above are chosen, not measured.
+
+The bar: the trigger takes hold, the dashboard's place is kept in the controller's frame and it keeps facing the head
+(0.8 to 4 m); haptics through `TriggerLaserMouseHapticVibration` when the laser comes onto it, on taking hold and on
+letting go. Opening the dashboard again centres it in front, as before. Only in our own dashboard: with Steam's host
+as the dashboard, SteamVR places and moves the panel. Not yet judged worn (drag feel, haptics, offsets).
+
