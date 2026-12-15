@@ -304,8 +304,10 @@ impl Panel {
     }
     /// Home's row `i`, drawn from `top` to `bottom` and `max` px wider than the page: how far it is turned.
     pub(super) fn shelf(&mut self, i: usize, band: (i32, i32), max: i32) -> i32 {
+        // Only what shows counts: a row gone under the docked strip is not one to turn.
+        let seen = self.clip_rect.map_or(band, |c| (band.0.max(c.1), band.1.min(c.bottom())));
         let shelf = &mut self.shelves[i];
-        shelf.band = band;
+        shelf.band = seen;
         shelf.max = max.max(0) as f32;
         shelf.target = shelf.target.clamp(0.0, shelf.max);
         shelf.pos = shelf.pos.clamp(0.0, shelf.max);
@@ -321,7 +323,7 @@ impl Panel {
         const PX_PER_UNIT: f32 = 260.0;
         // Home goes up and down as one page; sideways turns the row under the laser, else the first one in sight.
         if self.view == View::Home && x.abs() > y.abs() {
-            let shown = |s: &Shelf| s.max > 0.0 && s.band.0 < s.band.1;
+            let shown = |s: &Shelf| s.max > 0.0 && s.band.1 - s.band.0 >= 40; // a sliver under the strip is not a row in sight
             let under = self.hover.map(|r| r.1 + r.3 / 2);
             let i = under
                 .and_then(|y| self.shelves.iter().position(|s| shown(s) && s.band.0 <= y && y < s.band.1))
@@ -707,6 +709,18 @@ mod tests {
         let page = |t: &&(Rect, Command)| matches!(t.1, Go(View::Friends)) && t.0.0 >= LEFT;
         assert!(ui.targets.iter().filter(page).any(|t| t.0.1 > TOPBAR_H + 58));
         assert!(!ui.targets.iter().any(|t| t.1 == Go(View::Game(1))), "the recent games are gone above");
+    }
+    #[test]
+    fn a_row_scrolled_away_does_not_turn() {
+        let mut ui = Panel { home_tab: 2, ..Default::default() };
+        ui.home_recommended = vec![Row::default(); 12];
+        ui.catalog = (1..20).map(|id| Game { id, ..Default::default() }).collect();
+        (ui.scroll, ui.scroll_target) = (9999., 9999.);
+        paint(&mut ui);
+        ui.hover = None;
+        ui.scroll_by(1.0, 0.0);
+        assert!(ui.shelves[2].target > 0.0, "the library picks, in sight");
+        assert_eq!(ui.shelves[1].target, 0.0, "the calendar, gone above");
     }
     #[test]
     fn home_chevrons_step_through_the_tabs() {

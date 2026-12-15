@@ -279,6 +279,20 @@ impl Pen {
         }
         total
     }
+    /// Steam's medium (500) weight, which Noto has no face for in cairo: the regular one struck twice, 0.4 px apart.
+    pub fn medium(&self, r: Rect, size: i32, n: u32, s: &str) {
+        let (s, _) = self.fit(size, false, s, r.2);
+        let Ok(s) = CString::new(s) else { return };
+        self.face(size, false);
+        self.color(n);
+        let y = (r.1 + r.3 / 2) as f64 + (size as f64 * 0.36).floor();
+        for x in [f64::from(r.0), f64::from(r.0) + 0.4] {
+            unsafe {
+                cairo_move_to(self.c, x, y);
+                cairo_show_text(self.c, s.as_ptr());
+            }
+        }
+    }
     /// An italic line, for a placeholder.
     pub fn ital(&self, r: Rect, size: i32, n: u32, s: &str) -> i32 {
         if s.is_empty() || r.2 <= 0 {

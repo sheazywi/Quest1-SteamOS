@@ -222,7 +222,7 @@ impl Panel {
             let on = self.zone(r, HomeTab(i));
             let chosen = self.home_tab == i;
             if on || chosen {
-                p.round(r, if on { 0x494d53 } else { 0x31353a }, 17);
+                p.round(r, 0x31353a, 17);
             }
             let ink = if on || chosen { 0xffffff } else { 0xdcdedf };
             p.spaced(Rect(r.0 + 16, r.1, r.2 - 16, r.3), 12, ink, 0.5, Align::Left, name);
@@ -241,9 +241,9 @@ impl Panel {
             p.icon_sized(r.0 + 16, r.1 + 16, 32, icon, if on { LIGHT } else { MUTED }, BG);
         }
     }
-    /// A section's heading, Steam's h2: 18 px in a 22 px line.
+    /// A section's heading, Steam's h2: 18 px / 500 in a 22 px line. Noto at 17 runs as wide as Motiva at 18.
     fn heading(&self, p: &Pen, y: i32, text: &str) {
-        p.title(Rect(LEFT, y, WIDTH, 22), 18, 0xdcdedf, text);
+        p.medium(Rect(LEFT, y, WIDTH, 22), 17, 0xdcdedf, text);
     }
     fn home_news(&mut self, p: &Pen, y: i32) {
         let posts = unique(&self.posts);
@@ -310,8 +310,14 @@ impl Panel {
                 if r.right() <= MAIN_X || r.0 >= W as i32 {
                     continue;
                 }
-                let on = self.zone(r, Go(View::Friends));
+                // Pointed at, Steam lights the friend's chip, not the card (2026-12-14).
+                let chip = Rect(r.0 + 108, r.1 + 66, 238, 52);
+                let on = self.zone(chip, Go(View::Friends));
+                self.zone(r, Go(View::Friends));
                 p.shade(r, 0xacb2c9, 0.14, 0);
+                if on {
+                    p.shade(chip, 0x6789a1, 0.2, 0);
+                }
                 let id = self.catalog.iter().find(|g| g.title.eq_ignore_ascii_case(title)).map_or(0, |g| g.id);
                 self.game_art(p, Rect(r.0 + 12, r.1 + 11, 86, 129), id, title);
                 let x = r.0 + 108;
@@ -325,9 +331,6 @@ impl Panel {
                 if id != 0 {
                     p.label(Rect(x, r.1 + 122, 248, 14), 11, MUTED, "In library");
                 }
-                if on {
-                    p.outline(r, FOCUS, 2, 2);
-                }
             }
             y += PLAYING;
         }
@@ -336,7 +339,7 @@ impl Panel {
         let banner = Rect(LEFT, y + HEAD, WIDTH, 80);
         p.dashed(banner, 0x616970, 0.6);
         let text = "There's no recent activity from the developers of this title or from your friends.";
-        p.put(banner, 13, 0x616970, false, Align::Center, text);
+        p.put(banner, 12, 0x616970, false, Align::Center, text);
     }
     fn home_store(&mut self, p: &Pen, y: i32, picks: &[Game]) {
         let rows: Vec<Row> = self.home_recommended.clone();

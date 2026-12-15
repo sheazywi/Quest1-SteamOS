@@ -18,6 +18,9 @@ first that can turn. The strip's chevrons step one tab back or on, as they do on
 | active pill | `#31353a` (white at 15 % over the page) | same value sampled at (386, 405) |
 | badge | 46x22, radius 11, `#59bf40` on the chosen tab, `#236c39` otherwise, 16 px people glyph and the count | by eye |
 | Friends body | heading 18 px, cards 378x152 every 388 px, art 86x129, `rgba(172,178,201,0.14)`; "Activity" and its dashed banner 895x80 | by eye: the web page's own Friends body crashes in the browser shim |
+| hover | a tab takes the chosen tab's pill; a player card lights only the friend's chip, `rgba(103,137,161,0.2)` (pointer moved over them in the browser) | by eye |
+| headings | 18 px / 500; drawn as Noto 17 px struck twice 0.4 px apart, the same ink width as the web page's | "3 friends are playing now" 200 px wide there |
+| What's New cards | 211 wide every 228 px, date above, 42 px caption: from the headset screenshot, not measured | by eye |
 | Recommended body | calendar 304 high, Discovery Queue 895x150 (22 px title, 19 px text), then "Play next from your library" | by eye |
 
 Two traps in the captures. The web page's Recent Games crashes when a tab is chosen, and the 176 px error box that
@@ -29,7 +32,7 @@ What the panel does not know, and so differs: the Favorites row lists the first 
 marked as favourites; the calendar's columns are the store's featured games without days; the activity feed is always
 the empty one. "Play next" shows the unplayed games of the library.
 
-Checked: `cargo test --lib` 44 passed, 2 ignored (WSL), and the preview pictures. Not checked: on the headset.
+Checked: `cargo test --lib` 45 passed, 2 ignored (WSL), and the preview pictures. Not checked: on the headset.
 
 ## 2026-12-14 — The panel's colours and layout from Steam's own stylesheets
 
