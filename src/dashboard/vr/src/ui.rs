@@ -462,8 +462,7 @@ impl Panel {
         }
         // Measured on Steam's dashboard: the rail's 76 px column keeps #0e141b, the page beside it is #090e13
         // (the art's blurred backdrop, darkened), the 40 px bar above it #04070a.
-        p.block(Rect(0, 0, W as i32, H as i32), BG);
-        p.block(Rect(MAIN_X, 0, MAIN_W, H as i32), SURFACE2);
+        p.glass(Rect(MAIN_X, 0, MAIN_W, SURFACE), SURFACE2, 0);
         self.rail(p);
         match self.view {
             View::Home => self.home_page(p),
@@ -694,6 +693,21 @@ mod tests {
         assert!(px[..DOCK_Y as usize * W as usize * 4].iter().all(|&b| b == 0));
         activate(&mut ui, Go(View::Library));
         assert!(!ui.bar_only);
+    }
+    #[test]
+    fn the_windows_are_seen_through_and_what_is_between_them_is_the_room() {
+        for view in [View::Home, View::Library, View::Controls, View::Downloads] {
+            let mut ui = Panel { view, ..Default::default() };
+            let px = paint(&mut ui);
+            // under the rail, and between the page and the dock: nothing at all
+            assert_eq!(pixel(&px, 30, 590)[3], 0, "{view:?}");
+            assert_eq!(pixel(&px, 600, (SURFACE + DOCK_Y) as usize / 2)[3], 0, "{view:?}");
+            // the dock's own ground, left of its first button: 85 %, not two backgrounds added up
+            assert_eq!(pixel(&px, DOCK_X as usize + 5, DOCK_Y as usize + 25)[3], 217, "{view:?}");
+            // the page's right edge, half way down
+            let page = pixel(&px, W as usize - 3, 300)[3];
+            assert!((216..=218).contains(&page), "{view:?} {page}");
+        }
     }
     #[test]
     fn menu_is_modal() {

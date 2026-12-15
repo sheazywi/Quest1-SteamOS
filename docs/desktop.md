@@ -1138,3 +1138,17 @@ itself now keeps only what is left ("Worn checks" and the area's section there).
   Valve's lifetime bug, triggered by clients that create and drop overlay textures (Steam's 2D stream, q1apps):
   look for the client call sequence that leads to it (overlay texture set then destroyed within a frame?) to avoid it
   in our clients.
+
+## The panel and the dock are seen through (2026-12-14)
+
+Asked for. The rail, the page and the dock are drawn at 85 % (`GLASS` in `ui/pen.rs`, the alpha Steam's own rail
+has); 85 % for the page and the dock is a choice, not a measurement: the headset captures show Steam's page about
+opaque. Only the backgrounds are: text, controls, cards and pictures stay solid.
+
+- One mechanism, `Pen::glass`: it replaces what is under it, so two backgrounds never add up to an opaque one and a
+  sticky bar still hides what scrolled under it.
+- The full-surface background is gone: between the rail, the page and the dock there is nothing.
+- cairo's pixels are premultiplied, so the three overlays now carry `VROverlayFlags_IsPremultiplied` (`bridge.cpp`).
+- Checked: the alpha of the painted pixels (test `the_windows_are_seen_through_and_what_is_between_them_is_the_room`)
+  and the preview pages composited over a picture of the room. Not yet seen on the lenses.
+

@@ -547,6 +547,9 @@ extern "C" bool show(uint32_t w, uint32_t h)
 {
     HmdVector2_t scale = {(float)w, (float)h};
     auto ov = VROverlay();
+    // cairo's pixels are premultiplied by their alpha: the see-through backgrounds need it said (2026-12-14).
+    if (panel) ov->SetOverlayFlag(panel, VROverlayFlags_IsPremultiplied, true);
+    if (quickPanel) ov->SetOverlayFlag(quickPanel, VROverlayFlags_IsPremultiplied, true);
     if (panel) {
         if (ov->SetOverlayWidthInMeters(panel, 2.25f) ||
             ov->SetOverlayInputMethod(panel, VROverlayInputMethod_Mouse) ||
@@ -612,6 +615,7 @@ static bool init_bar()
     ov->SetOverlayWidthInMeters(barPanel, 1.1f);
     ov->SetOverlayInputMethod(barPanel, VROverlayInputMethod_Mouse);
     ov->SetOverlayCurvature(barPanel, 0.18f);
+    ov->SetOverlayFlag(barPanel, VROverlayFlags_IsPremultiplied, true);
     ov->SetOverlayFlag(barPanel, VROverlayFlags_EnableClickStabilization, true);
     return true;
 }

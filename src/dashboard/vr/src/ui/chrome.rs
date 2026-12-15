@@ -66,8 +66,7 @@ impl Panel {
         // (the DOM's scale(1.1)), the others #8b929a at 20 px; the player's avatar takes the last cell.
         let cells = RAIL_ITEMS.len() as i32 + 1;
         let box_r = Rect(RAIL_X, RAIL_Y, RAIL_W, cells * RAIL_W);
-        p.round(box_r, 0x0e141b, 6);
-        p.shade(box_r, 0x0e141b, 0.85, 6);
+        p.glass(box_r, 0x0e141b, 6);
 
         let now = self.section();
         for (i, (name, view, icon)) in RAIL_ITEMS.into_iter().enumerate() {
@@ -114,11 +113,11 @@ impl Panel {
     pub(super) fn header(&mut self, p: &Pen) {
         // Steam's top bar (measured): 40 px, #04070a; "Back" with a 24 px arrow in a 108 px block at 16 px #8b929a;
         // the search field takes the rest of the bar, its glyph at 18 px and the question in italics, #8b929a.
-        p.block(Rect(MAIN_X, 0, MAIN_W, TOPBAR_H), TOPBAR);
+        p.glass(Rect(MAIN_X, 0, MAIN_W, TOPBAR_H), TOPBAR, 0);
 
         if matches!(self.view, View::Store | View::StoreItem(_)) {
             // Steam's browser bar (measured 2026-12-14): four 32 px glyphs from x=88, 40 px apart; no search field.
-            p.block(Rect(MAIN_X, 0, MAIN_W, TOPBAR_H), 0x000000);
+            p.glass(Rect(MAIN_X, 0, MAIN_W, TOPBAR_H), 0x000000, 0);
             let steam = self.steam;
             for (i, (icon, cmd)) in
                 [(Icon::Back, Some(Back)), (Icon::Next, None), (Icon::Refresh, Some(RefreshPage)), (Icon::Globe, steam.then_some(Steam))]
@@ -213,7 +212,7 @@ impl Panel {
     /// The dock; `alone` is the bar shown over a running game, where names have no room above their icon.
     pub(super) fn dock(&mut self, p: &Pen, alone: bool) {
         let bar = Rect(DOCK_X, DOCK_Y, BAR_W as i32, BAR_H as i32);
-        p.round(bar, DOCK, 4);
+        p.glass(bar, DOCK, 4);
         p.outline(Rect(bar.0 + 1, bar.1 + 1, bar.2 - 2, bar.3 - 2), BORDER, 4, 1);
         let (now, view) = (self.section(), self.view);
         let wifi = if self.stats.wifi == "up" { LIGHT } else { DIM };
@@ -417,7 +416,7 @@ impl Panel {
         self.push_target(Rect(0, 0, W as i32, H as i32), CloseGlance);
     }
     pub(super) fn warning_page(&mut self, p: &Pen) {
-        p.round(Rect(MAIN_X, 0, MAIN_W, SURFACE), BG, 2);
+        p.glass(Rect(MAIN_X, 0, MAIN_W, SURFACE), BG, 2);
         let Rect(x, y, w, h) = Rect(242, 118, 560, 290);
         p.round(Rect(x, y, w, h), 0x181e26, 2);
         p.outline(Rect(x, y, w, h), BORDER, 2, 1);

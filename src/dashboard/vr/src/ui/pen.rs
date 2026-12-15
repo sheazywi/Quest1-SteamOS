@@ -4,6 +4,7 @@ use std::cell::Cell;
 use std::ffi::{CString, c_char, c_void};
 
 // SteamOS's exact sp.css tokens: greyn 1..12 surfaces, the text-light ramp, Steam blue.
+pub const GLASS: f64 = 0.85;
 pub const BG: u32 = 0x0e141b; // greyn-2, the page
 pub const SURFACE2: u32 = 0x090e13; // the page's own body, darkened by the art backdrop
 pub const TOPBAR: u32 = 0x04070a; // the bar's scrim over it
@@ -148,6 +149,21 @@ impl Pen {
         self.color(n);
         self.path(r, radius);
         unsafe { cairo_fill(self.c) }
+    }
+    /// A window's background, seen through by 15 % (2026-12-14, asked for; 85 % is what Steam's own rail has).
+    /// It replaces what is under it rather than painting over it, so two backgrounds never add up to an opaque one
+    /// and a bar still hides what scrolled under it. Text and controls drawn on it stay solid.
+    pub fn glass(&self, r: Rect, n: u32, radius: i32) {
+        let (x, g, b) = rgb(n);
+        unsafe {
+            cairo_set_operator(self.c, 1); // SOURCE
+            cairo_set_source_rgba(self.c, x, g, b, GLASS);
+        }
+        self.path(r, radius);
+        unsafe {
+            cairo_fill(self.c);
+            cairo_set_operator(self.c, 2)
+        }
     }
     pub fn block(&self, r: Rect, n: u32) {
         self.round(r, n, 0)
