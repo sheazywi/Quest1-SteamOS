@@ -72,9 +72,17 @@ struct Tm {
 }
 fn clock(h24: bool) -> String {
     let mut now = 0i64;
+    unsafe { time(&mut now) };
+    clock_of(now, h24)
+}
+/// A time of day on the 12 h clock, "4:31 PM".
+pub(crate) fn clock_at(t: i64) -> String {
+    clock_of(t, false)
+}
+fn clock_of(now: i64, h24: bool) -> String {
     let mut tm = Tm::default();
     // the zone is a setting of ours: tzset sees a changed /etc/localtime, localtime_r does not
-    if unsafe { tzset(); time(&mut now); localtime_r(&now, &mut tm) }.is_null() {
+    if unsafe { tzset(); localtime_r(&now, &mut tm) }.is_null() {
         return String::new();
     }
     if h24 {
@@ -183,7 +191,7 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
         Command::Menu => ui.menu = !ui.menu,
         Command::MenuDismiss => ui.menu = false,
         Command::LibraryTab(tab) => {
-            ui.library_tab = tab;
+            ui.library_tab = tab.min(2);
             ui.reset_scroll()
         }
         Command::LibraryVr(vr) => {
@@ -673,7 +681,7 @@ fn run() -> Result<()> {
                 let posts = news::load();
                 let avatar = library::avatar();
                 let friends = View::Friends.fetch(false);
-                (catalog, posts, avatar, friends, library::screenshots())
+                (catalog, posts, avatar, friends, library::screenshots(), device::updates())
             })
             .ok()
     };
@@ -1105,7 +1113,8 @@ fn run() -> Result<()> {
             dirty = true;
         }
         if loading.as_ref().is_some_and(|w| w.is_finished())
-            && let Ok(((catalog, collections), posts, avatar, friends, shots)) = loading.take().unwrap().join()
+            && let Ok(((catalog, collections), posts, avatar, friends, shots, updated)) =
+                loading.take().unwrap().join()
         {
             if ui.status == "Loading library…" {
                 ui.status = ""
@@ -1117,6 +1126,7 @@ fn run() -> Result<()> {
             ui.posts = posts;
             ui.avatar = avatar;
             ui.shots = shots;
+            ui.updated = updated;
             if let Some(friends) = friends {
                 ui.home_friends = friends;
             }

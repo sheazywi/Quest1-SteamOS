@@ -260,8 +260,10 @@ pub struct Panel {
     pub vr_cache: Vec<((&'static str, &'static str), Option<f32>)>,
     pub vr_cached: bool,
     /// Home's rows: the recent games, the tab's own row, the library picks.
-    pub shelves: [Shelf; 3],
+    pub shelves: [Shelf; 4],
     pub home_friends: Vec<Row>,
+    /// Installed games' size and last update (app id, bytes, unix time), newest first.
+    pub updated: Vec<(u32, u64, u64)>,
     pub home_recommended: Vec<Row>,
     pub selected_friend: usize,
     pub friends_filter: usize,

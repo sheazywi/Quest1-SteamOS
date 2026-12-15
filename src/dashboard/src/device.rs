@@ -165,7 +165,8 @@ fn metadata_text(path: &Path) -> Option<String> {
     file.take(1024 * 1024).read_to_string(&mut text).ok()?;
     (text.len() < 1024 * 1024).then_some(text)
 }
-pub fn games() -> Vec<(u32, String)> {
+/// The text of every app manifest in every Steam library folder.
+fn manifest_texts() -> Vec<String> {
     let base = env::var_os("HOME")
         .map(std::path::PathBuf::from)
         .unwrap_or_default()
@@ -184,20 +185,51 @@ pub fn games() -> Vec<(u32, String)> {
     }
     paths.sort();
     paths.dedup();
-    let mut list = vec![];
+    let mut out = vec![];
     for p in paths {
         for f in fs::read_dir(p).into_iter().flatten().flatten() {
             let path = f.path();
             if path.extension().is_some_and(|s| s == "acf")
-                && let Some(entry) = metadata_text(&path).and_then(|s| manifest(&s))
+                && let Some(text) = metadata_text(&path)
             {
-                list.push(entry)
+                out.push(text)
             }
         }
     }
+    out
+}
+pub fn games() -> Vec<(u32, String)> {
+    let mut list: Vec<_> = manifest_texts().iter().filter_map(|s| manifest(s)).collect();
     list.sort_by_key(|(_, name)| name.to_lowercase());
     list.dedup();
     list
+}
+/// Installed games' size on disk and the time of their last update (Steam's manifest keys), newest first: Home's
+/// "Recently updated on this device".
+pub fn updates() -> Vec<(u32, u64, u64)> {
+    let mut list: Vec<_> = manifest_texts().iter().filter_map(|s| update(s)).collect();
+    list.sort_by_key(|u| std::cmp::Reverse(u.2));
+    list
+}
+fn update(text: &str) -> Option<(u32, u64, u64)> {
+    let (id, _) = manifest(text)?;
+    let number = |key: &str| {
+        text.lines().find_map(|l| {
+            let mut words = l.split('"');
+            words.next()?;
+            if words.next()? != key {
+                return None;
+            }
+            words.next()?;
+            words.next()?.parse::<u64>().ok()
+        })
+    };
+    Some((id, number("SizeOnDisk").unwrap_or(0), number("LastUpdated")?))
+}
+#[test]
+fn updates_read_the_manifest() {
+    let acf = "\"AppState\"\n{\n\t\"appid\"\t\t\"413150\"\n\t\"name\"\t\t\"Stardew Valley\"\n\t\"StateFlags\"\t\t\"4\"\n\t\"LastUpdated\"\t\t\"1765833060\"\n\t\"SizeOnDisk\"\t\t\"19971178496\"\n}\n";
+    assert_eq!(update(acf), Some((413150, 19_971_178_496, 1_765_833_060)));
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 #[allow(dead_code)]

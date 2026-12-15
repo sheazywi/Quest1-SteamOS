@@ -65,6 +65,8 @@ fn sample() -> Panel {
             time: 1_700_000_000,
         });
     }
+    let today = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    ui.updated = vec![(ui.catalog[3].id, 18_600_000_000, today - 3600), (ui.catalog[10].id, 2_100_000_000, today - 90_000)];
     let playing = ui.catalog[1].title.clone();
     ui.home_friends = vec![
         row("Alex", &playing, true),

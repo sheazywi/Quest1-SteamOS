@@ -1,7 +1,7 @@
 //! The first page: the recent games, then what is new, the friends, and the store's picks.
 use super::*;
 use crate::{art::Art, library::Game};
-use kit::{Look, Tab, is_playing, presence};
+use kit::{Look, Tab, is_playing};
 
 // Measured on Steam's own dashboard at 1024x608 (2026-12-14). Home is one page that goes up and down: the recent
 // games, then a strip of tabs that stays under the top bar once it gets there, then the tab's body. The row of
@@ -17,8 +17,10 @@ const DOCKED: i32 = STRIP_Y - TOPBAR_H; // how far the page goes before the stri
 const FOOT: i32 = SURFACE; // the page is cut above our dock
 // Offsets in the body, from the DOM: a heading of 22 and 10 under it, sections 24 apart.
 const HEAD: i32 = 32;
+const UPDATE_H: i32 = 106;
+/// "Recently updated" with its cards, above the news.
+const UPDATES: i32 = HEAD + UPDATE_H + GAP;
 const GAP: i32 = 24;
-const CHIPS: i32 = HEAD + 42 + GAP; // Favorites
 const FRIEND_W: i32 = 378;
 const FRIEND_H: i32 = 152;
 const PLAYING: i32 = HEAD + FRIEND_H + GAP;
@@ -116,11 +118,14 @@ impl Panel {
         let picks: Vec<Game> = self.catalog.iter().filter(|g| g.minutes == 0).take(12).cloned().collect();
         // How far the tab's body reaches under the strip's top: the page stops when its end shows above the dock.
         let tall = match self.home_tab {
-            1 if !friends.is_empty() => BODY_Y + CHIPS + if games.is_empty() { 0 } else { PLAYING } + ACTIVITY,
+            1 if !friends.is_empty() => BODY_Y + if games.is_empty() { 0 } else { PLAYING } + ACTIVITY,
             2 if !self.home_recommended.is_empty() => {
                 BODY_Y + CALENDAR + QUEUE + if picks.is_empty() { 0 } else { PICKS }
             }
-            _ => BODY_Y + 179,
+            _ => {
+                let fresh = self.updated.iter().any(|u| now().saturating_sub(u.2) < 7 * 86_400);
+                BODY_Y + 179 + if fresh { UPDATES } else { 0 }
+            }
         };
         let scroll = self.set_scroll_max((DOCKED + (tall + 8 - (FOOT - TOPBAR_H)).max(0)) as f32);
         for shelf in &mut self.shelves {
@@ -244,12 +249,47 @@ impl Panel {
     fn heading(&self, p: &Pen, y: i32, text: &str) {
         p.medium(Rect(LEFT, y, WIDTH, 22), 17, 0xdcdedf, text);
     }
+    /// The web copy's What's New (2026-12-15, Pier's screenshots): "Recently updated on this device", 300x106 cards
+    /// at white 15 %: the game's icon and name, then a band at white 5 % with its size and "Updated ...". Then news.
     fn home_news(&mut self, p: &Pen, y: i32) {
+        let time = now();
+        let fresh: Vec<(u32, u64, u64)> =
+            self.updated.iter().filter(|u| time.saturating_sub(u.2) < 7 * 86_400).take(6).cloned().collect();
+        let y = if fresh.is_empty() {
+            y
+        } else {
+            p.medium(Rect(LEFT, y, WIDTH, 22), 17, 0xffffff, "Recently updated on this device");
+            let cards = y + HEAD;
+            let turn = self.shelf(3, (cards, cards + UPDATE_H), fresh.len() as i32 * 338 - 38 - WIDTH);
+            for (i, &(id, size, when)) in fresh.iter().enumerate() {
+                let r = Rect(LEFT + i as i32 * 338 - turn, cards, 300, UPDATE_H);
+                if r.right() <= MAIN_X || r.0 >= W as i32 {
+                    continue;
+                }
+                let on = self.zone(r, Go(View::Game(id)));
+                p.shade(r, 0xffffff, 0.15, 0);
+                let band = Rect(r.0, r.1 + 64, r.2, 42);
+                p.shade(band, 0xffffff, 0.05, 0);
+                let title = self.game_title(id);
+                self.game_art(p, Rect(r.0 + 10, r.1 + 16, 32, 32), id, &title);
+                p.put(Rect(r.0 + 50, r.1 + 23, 240, 18), 16, 0xffffff, false, Align::Left, &title);
+                let size = gigabytes(size);
+                p.label(Rect(r.0 + 10, band.1 + 4, 60, 34), 12, 0xdcdedf, &size);
+                let at = p.width(12, false, &size) + 15;
+                p.label(Rect(r.0 + 10 + at, band.1 + 4, 240 - at, 34), 12, MUTED, &updated(when, time));
+                if on {
+                    p.outline(r, FOCUS, 2, 0);
+                }
+            }
+            cards + UPDATE_H + GAP
+        };
         let posts = unique(&self.posts);
         if posts.is_empty() {
-            return self.home_none(p, y, Icon::News, "No news from your games yet");
+            if fresh.is_empty() {
+                return self.home_none(p, y, Icon::News, "No news from your games yet");
+            }
+            return;
         }
-        let time = now();
         let turn = self.shelf(1, (y, y + 179), posts.len().min(8) as i32 * 228 - 17 - WIDTH);
         for (i, post) in posts.iter().take(8).enumerate() {
             let x = LEFT + i as i32 * 228 - turn;
@@ -286,20 +326,8 @@ impl Panel {
         if friends.is_empty() {
             return self.home_none(p, y, Icon::Friends, "Your friends show up here once Steam is signed in");
         }
-        // Favorites is in the headset's dashboard, not in the web one the sizes come from.
-        self.heading(p, y, "Favorites");
-        for (i, (_, row)) in friends.iter().take(6).enumerate() {
-            let r = Rect(LEFT + i as i32 * 150, y + HEAD, 144, 42);
-            let on = self.zone(r, Go(View::Friends));
-            p.shade(r, 0xacb2c9, 0.14, 0);
-            self.avatar(p, Rect(r.0 + 6, r.1 + 6, 30, 30), row);
-            p.title(Rect(r.0 + 44, r.1 + 6, r.2 - 50, 15), 12, LIGHT, &row.title);
-            p.label(Rect(r.0 + 44, r.1 + 22, r.2 - 50, 14), 10, presence(row), &row.detail);
-            if on {
-                p.outline(r, FOCUS, 2, 2);
-            }
-        }
-        let mut y = y + CHIPS;
+        // 2026-12-15: no Favorites row; the web copy (Pier's screenshots) starts with the friends playing.
+        let mut y = y;
         if !games.is_empty() {
             let playing: usize = games.iter().map(|g| g.1.len()).sum();
             let friends = if playing == 1 { "friend is" } else { "friends are" };
@@ -456,4 +484,25 @@ fn playing_friends_come_first() {
     let row = |t: &str, d: &str, active| Row { title: t.into(), detail: d.into(), active, ..Default::default() };
     let list = in_order(&[row("a", "Offline", false), row("b", "Online", true), row("c", "Portal 2", true)]);
     assert_eq!(list.iter().map(|v| v.0).collect::<Vec<_>>(), [2, 1, 0]);
+}
+/// Steam's size: "18.6 GB", "640 MB".
+fn gigabytes(bytes: u64) -> String {
+    let gb = bytes as f64 / 1e9;
+    if gb >= 1. { format!("{gb:.1} GB") } else { format!("{:.0} MB", bytes as f64 / 1e6) }
+}
+/// "Updated Today at 4:31 PM", "Updated Yesterday", "Updated 3 days ago" (in the panel's own clock's zone).
+fn updated(when: u64, now: u64) -> String {
+    let days = now / 86_400 - when / 86_400;
+    match days {
+        0 => format!("Updated Today at {}", crate::clock_at(when as i64)),
+        1 => "Updated Yesterday".into(),
+        d => format!("Updated {d} days ago"),
+    }
+}
+#[test]
+fn update_lines() {
+    assert_eq!(gigabytes(18_600_000_000), "18.6 GB");
+    assert_eq!(gigabytes(640_000_000), "640 MB");
+    assert_eq!(updated(86_400 * 10, 86_400 * 11 + 5), "Updated Yesterday");
+    assert_eq!(updated(86_400 * 10, 86_400 * 13), "Updated 3 days ago");
 }

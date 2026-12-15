@@ -1315,3 +1315,18 @@ and each controller's battery as an outlined battery with a nub, outline and fil
 when low). These four are drawn by hand in `pen.rs` (no Valve art); Material's filled person and monitor are no longer
 used for them. Checked on the previews; not seen on the lenses.
 
+## Home and Library after the web copy's screenshots (2026-12-15)
+
+Pier's nine screenshots of the web copy, compared page by page:
+
+- Home, What's New: "Recently updated on this device" first (18 px / 500, white), 300x106 cards at white 15 % with
+  the game's 32 px picture and name (16 px), then a 42 px band at white 5 % with the size (12 px, #dcdedf) and
+  "Updated Today at 4:31 PM" (12 px, #8b929a); cards every 338 px. The sizes and times come from the app manifests'
+  `SizeOnDisk` and `LastUpdated` (`device::updates()`), games updated in the last 7 days. The news cards follow.
+- Home, Friends: no Favorites row; the web copy starts with the friends playing.
+- Library: the tabs are the web copy's ALL GAMES, INSTALLED and NON-STEAM (a shortcut's app id has its top bit set),
+  not our PC GAMES and RECENT. The capsules lose our PC and VR tags; a green dot and the number of friends playing sit
+  at their bottom left, as in the web copy.
+
+Checked: `cargo test` (61 pass) and the previews. Not seen on the lenses.
+

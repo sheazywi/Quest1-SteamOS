@@ -306,17 +306,12 @@ impl Panel {
     /// A game's cover, with where it can be played from.
     pub(super) fn cover_art(&mut self, p: &Pen, r: Rect, g: &Game) {
         self.game_art(p, r, g.id, &g.title);
-        let tag = match (g.pc, g.vr) {
-            (true, true) => "PC · VR",
-            (true, false) => "PC",
-            (false, true) => "VR",
-            _ => "",
-        };
-        if !tag.is_empty() {
-            let w = p.width(11, true, tag) + 14;
-            let b = Rect(r.0 + 8, r.bottom() - 28, w, 20);
-            p.shade(b, 0x080b10, 0.8, 5);
-            p.put(b, 11, LIGHT, true, Align::Center, tag);
+        // 2026-12-15: the web copy's capsules carry no PC or VR tag; only, at the bottom left, a green dot and the
+        // number of friends playing the game (Pier's screenshots).
+        let playing = self.home_friends.iter().filter(|f| is_playing(&f.detail) && f.detail == g.title).count();
+        if playing > 0 {
+            p.circle(r.0 + 7, r.bottom() - 10, 3, GREEN);
+            p.put(Rect(r.0 + 13, r.bottom() - 18, 24, 16), 11, LIGHT, true, Align::Left, &playing.to_string());
         }
     }
     pub(super) fn ring(&self, p: &Pen, r: Rect) {

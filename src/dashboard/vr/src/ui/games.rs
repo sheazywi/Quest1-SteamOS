@@ -56,9 +56,11 @@ impl Panel {
     }
     pub(super) fn library_page(&mut self, p: &Pen) {
         let count = |f: fn(&Game) -> bool| self.catalog.iter().filter(|g| f(g)).count();
-        let counts = [self.catalog.len(), count(|g| g.installed), count(|g| g.pc), count(|g| g.recent > 0)];
+        // 2026-12-15: the web copy's three tabs (Pier's screenshots), not our PC GAMES and RECENT: a non-Steam game is a
+        // shortcut, whose app id Steam makes with the top bit set.
+        let counts = [self.catalog.len(), count(|g| g.installed), count(|g| g.id >= 1 << 31)];
         let (tab, vr, set_at) = (self.library_tab, self.library_vr, self.library_set);
-        let mut tabs: Vec<Tab> = ["ALL GAMES", "INSTALLED", "PC GAMES", "RECENT"]
+        let mut tabs: Vec<Tab> = ["ALL GAMES", "INSTALLED", "NON-STEAM"]
             .into_iter()
             .zip(counts)
             .enumerate()
@@ -72,7 +74,7 @@ impl Panel {
             let cmd = LibrarySets(true);
             tabs.push(Tab { name: "COLLECTIONS", width: 0, count, badge: None, chosen: set_at > 0, cmd });
         }
-        let step = (LibraryTab(tab.saturating_sub(1)), LibraryTab((tab + 1).min(3)));
+        let step = (LibraryTab(tab.saturating_sub(1)), LibraryTab((tab + 1).min(2)));
         self.tab_strip(p, TOPBAR_H, &tabs, step);
         let kinds = [("ALL", 107, LibraryVr(0)), ("VR", 109, LibraryVr(1)), ("NON-VR", 107, LibraryVr(2))];
         self.radio_bar(p, 98, &kinds, vr);
@@ -83,8 +85,7 @@ impl Panel {
                 let g = &self.catalog[i];
                 set.is_none_or(|s| s.contains(&g.id)) && (match tab {
                     1 => g.installed,
-                    2 => g.pc,
-                    3 => g.recent > 0,
+                    2 => g.id >= 1 << 31,
                     _ => true,
                 }) && (match vr {
                     1 => g.vr,
