@@ -9,7 +9,9 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 using namespace vr;
 
@@ -86,7 +88,9 @@ struct Part { float x, y, w, h; }; // pixels of the texture, y from its top
 static const Part PAGE_PART = {76, 0, 948, 542}, RAIL_PART = {4, 82, 66, 444}, DOCK_PART = {112, 552, 860, 50};
 static VROverlayHandle_t railPanel, dockPanel, grabBar;
 static HmdMatrix34_t anchorM = {{{1, 0, 0, 0}, {0, 1, 0, 1.4f}, {0, 0, 1, -1.8f}}};
-static bool partsDirty = true, partsShown, grabLit;
+static bool partsDirty = true, partsLayout = true, partsShown, grabLit, grabShownLit;
+// Where the hand will be at the display time of the frame being built (one panel period); see device_pose.
+static float poseAheadS = 1.f / 71.82f;
 static vr::TrackedDeviceIndex_t grabDevice = vr::k_unTrackedDeviceIndexInvalid;
 static float grabLocal[3];
 static bool grabPulled; // the trigger was seen down: seeing it up ends the drag
@@ -405,6 +409,86 @@ extern "C" void panel_wait(uint32_t ms)
     }
 }
 
+// The panels' real vsync, as Monado publishes it (quest1_direct_proto.h, /run/monado/quest1_vsync). The display scans
+// at ~71.82 Hz (13.924 ms), not 72: a dashboard loop on its own 13.9 ms clock drifts against it, and about every
+// 0.6 s one vsync shows the old pose again while the next shows two updates at once: the small steps the hand saw
+// while the grab bar moved the windows (2026-12-15). Ticking just after each of the panels' vsyncs gives every
+// displayed frame exactly one update. The same page feeds driver_quest1 and the Vulkan layer.
+struct Q1VsyncPage {
+    uint32_t seq, reserved;
+    int64_t vsync_ns, period_ns;
+    uint64_t count;
+};
+static const Q1VsyncPage *vsyncPage;
+static int64_t vsyncRetry, tickNext, tickPeriod;
+static int64_t mono_ns()
+{
+    timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000000000ll + ts.tv_nsec;
+}
+static bool real_vsync(int64_t *vsync, int64_t *period)
+{
+    if (!vsyncPage) {
+        int64_t t = mono_ns();
+        if (vsyncRetry > t) return false;
+        int fd = open("/run/monado/quest1_vsync", O_RDONLY | O_CLOEXEC);
+        struct stat st;
+        void *m = MAP_FAILED;
+        if (fd >= 0) {
+            if (fstat(fd, &st) == 0 && st.st_size >= (off_t)sizeof(Q1VsyncPage)) // smaller: SIGBUS on read
+                m = mmap(nullptr, sizeof(Q1VsyncPage), PROT_READ, MAP_SHARED, fd, 0);
+            close(fd);
+        }
+        if (m == MAP_FAILED) {
+            vsyncRetry = t + 1000000000ll;
+            return false;
+        }
+        vsyncPage = (const Q1VsyncPage *)m;
+    }
+    // Monado writes the page right at each vsync, possibly while it is read: retry until two equal even seqs
+    for (int i = 0; i < 200; i++) {
+        if (i >= 20) usleep(10);
+        uint32_t s0 = __atomic_load_n(&vsyncPage->seq, __ATOMIC_ACQUIRE);
+        if (s0 & 1) continue;
+        int64_t v = __atomic_load_n(&vsyncPage->vsync_ns, __ATOMIC_RELAXED);
+        int64_t p = __atomic_load_n(&vsyncPage->period_ns, __ATOMIC_RELAXED);
+        __atomic_thread_fence(__ATOMIC_ACQUIRE);
+        if (__atomic_load_n(&vsyncPage->seq, __ATOMIC_RELAXED) != s0) continue;
+        if (v <= 0 || p < 12000000 || p > 16000000 || mono_ns() - v > 500000000ll) return false;
+        *vsync = v;
+        *period = p;
+        return true;
+    }
+    return false;
+}
+// CLOCK_MONOTONIC nanoseconds of the next tick: 1 ms after the panels' next vsync, or on a free-running grid of the
+// panels' period when Monado publishes none (no headset, panels off). Called once per loop before frame_wait.
+extern "C" int64_t frame_tick(int64_t *period_ns)
+{
+    const int64_t lead = 1000000;
+    int64_t now = mono_ns(), vs, per;
+    if (real_vsync(&vs, &per)) {
+        tickPeriod = per;
+        int64_t from = now + lead;
+        tickNext = vs + (from > vs ? (from - vs + per - 1) / per : 0) * per;
+    } else {
+        if (tickPeriod == 0) tickPeriod = 13924000; // the panels' 71.82 Hz
+        if (tickNext == 0) tickNext = now;
+        while (tickNext <= now + lead) tickNext += tickPeriod;
+    }
+    poseAheadS = (float)(tickPeriod * 1e-9);
+    if (period_ns) *period_ns = tickPeriod;
+    return tickNext;
+}
+// Absolute CLOCK_MONOTONIC sleep: thread::sleep wakes a millisecond or more late under SteamVR's load, which jittered
+// the tick against the vsync; clock_nanosleep(TIMER_ABSTIME) waits for an instant on the clock.
+extern "C" void frame_wait(int64_t deadline_ns)
+{
+    timespec ts = {(time_t)(deadline_ns / 1000000000ll), (long)(deadline_ns % 1000000000ll)};
+    while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, nullptr) == EINTR) {}
+}
+
 static constexpr auto key = "quest1.native.panel";
 static constexpr auto steam = "valve.steam.gamepadui.main";
 // Steam's dashboard is several overlays, not one: the main panel, its bottom bar and a
@@ -688,18 +772,23 @@ static HmdMatrix34_t pose(float x, float y, float z, float yaw, float pitch)
     return {{{cy, sy * sp, sy * cp, x}, {0, cp, -sp, y}, {-sy, cy * sp, cy * cp, z}}};
 }
 
-static void cut(VROverlayHandle_t o, const Part &p, float metres, float curve, const HmdMatrix34_t &local)
+// `layout` sets the window's cut, size and curvature; without it only the place in the room moves. While the grab
+// bar drags the dashboard the anchor changes every tick and nothing else does: each SetOverlay* call is an IPC round
+// trip to vrserver, and the 16 extra ones per tick made the windows follow the hand in small lumps (2026-12-15).
+static void cut(VROverlayHandle_t o, const Part &p, float metres, float curve, const HmdMatrix34_t &local, bool layout)
 {
     auto ov = VROverlay();
-    VRTextureBounds_t bounds = {p.x / 1024.f, p.y / 608.f, (p.x + p.w) / 1024.f, (p.y + p.h) / 608.f};
-    // SteamVR's laser coordinates run over the whole texture, bounds or not (ComputeOverlayIntersection, probed on the
-    // headset 2026-12-15): with the texture's size as the scale they are the panel's own, in every window.
-    HmdVector2_t scale = {1024, 608};
+    if (layout) {
+        VRTextureBounds_t bounds = {p.x / 1024.f, p.y / 608.f, (p.x + p.w) / 1024.f, (p.y + p.h) / 608.f};
+        // SteamVR's laser coordinates run over the whole texture, bounds or not (ComputeOverlayIntersection, probed on the
+        // headset 2026-12-15): with the texture's size as the scale they are the panel's own, in every window.
+        HmdVector2_t scale = {1024, 608};
+        ov->SetOverlayTextureBounds(o, &bounds);
+        ov->SetOverlayMouseScale(o, &scale);
+        ov->SetOverlayWidthInMeters(o, metres);
+        ov->SetOverlayCurvature(o, curve);
+    }
     HmdMatrix34_t m = mul(anchorM, local);
-    ov->SetOverlayTextureBounds(o, &bounds);
-    ov->SetOverlayMouseScale(o, &scale);
-    ov->SetOverlayWidthInMeters(o, metres);
-    ov->SetOverlayCurvature(o, curve);
     ov->SetOverlayTransformAbsolute(o, vr::TrackingUniverseStanding, &m);
 }
 
@@ -739,7 +828,7 @@ static bool make_part(VROverlayHandle_t *o, const char *key, const char *name)
     ov->SetOverlayFlag(*o, VROverlayFlags_MakeOverlaysInteractiveIfVisible, true);
     ov->SetOverlayFlag(*o, VROverlayFlags_VisibleInDashboard, true);
     if (o != &grabBar) ov->SetOverlayFlag(*o, VROverlayFlags_IsPremultiplied, true);
-    partsDirty = true;
+    partsDirty = partsLayout = true;
     return true;
 }
 
@@ -760,38 +849,48 @@ static void sync_parts()
         !make_part(&dockPanel, "quest1.native.dock", "Quest Dock") ||
         !make_part(&grabBar, "quest1.native.grab", "Quest Grab Bar"))
         return;
-    if (!partsDirty && partsShown) return;
+    if (!partsDirty && !partsLayout && partsShown) return;
+    const bool layout = partsLayout || !partsShown;
     const float mpp = panelWidth / 1024.f; // metres per pixel of the texture
     const float wide = PAGE_PART.w * mpp;
     // The page's own cylinder: its radius from the curvature (width / 2 pi r), its left edge `half` round from the middle.
     const float radius = panelCurve > 0.01f ? wide / (6.2832f * panelCurve) : 50.f;
     const float half = wide / 2 / radius;
     const float cx = (PAGE_PART.x + PAGE_PART.w / 2 - 512) * mpp, cy = (304 - PAGE_PART.h / 2) * mpp;
-    cut(quickPanel, PAGE_PART, wide, panelCurve, pose(cx, cy, 0, 0, 0));
+    cut(quickPanel, PAGE_PART, wide, panelCurve, pose(cx, cy, 0, 0, 0), layout);
     // The side menu goes on round the same axis past the page's edge, 12 cm nearer.
     const float near = radius - 0.12f, railWide = RAIL_PART.w * mpp;
     const float round = half + (12 * mpp + railWide / 2) / near;
     cut(railPanel, RAIL_PART, railWide, railWide / (6.2832f * near),
         pose(cx - near * std::sin(round), (304 - RAIL_PART.y - RAIL_PART.h / 2) * mpp,
-             radius - near * std::cos(round), round, 0));
+             radius - near * std::cos(round), round, 0),
+        layout);
     // The dock: under the page, 25 cm nearer, tipped up 25 degrees, curved round the eyes.
     const float bottom = (304 - PAGE_PART.h) * mpp;
     const float dockWide = DOCK_PART.w * mpp * 0.9f, dockFar = panelDist - 0.25f > 0.5f ? panelDist - 0.25f : 0.5f;
-    cut(dockPanel, DOCK_PART, dockWide, dockWide / (6.2832f * dockFar), pose(cx, bottom - 0.09f, 0.25f, 0, -0.436f));
+    cut(dockPanel, DOCK_PART, dockWide, dockWide / (6.2832f * dockFar), pose(cx, bottom - 0.09f, 0.25f, 0, -0.436f),
+        layout);
     HmdMatrix34_t bar = mul(anchorM, pose(cx, bottom - 0.19f, 0.28f, 0, -0.436f));
     ov->SetOverlayTransformAbsolute(grabBar, vr::TrackingUniverseStanding, &bar);
-    ov->SetOverlayCurvature(grabBar, 0.5f / (6.2832f * dockFar));
-    grab_look(grabLit);
+    if (layout || grabLit != grabShownLit) {
+        if (layout) ov->SetOverlayCurvature(grabBar, 0.5f / (6.2832f * dockFar));
+        grab_look(grabLit);
+        grabShownLit = grabLit;
+    }
     if (!partsShown)
         for (auto o : {railPanel, dockPanel, grabBar}) ov->ShowOverlay(o);
     partsShown = true;
-    partsDirty = false;
+    partsDirty = partsLayout = false;
 }
 
 static bool device_pose(vr::TrackedDeviceIndex_t d, HmdMatrix34_t *m, HmdVector3_t *head)
 {
     vr::TrackedDevicePose_t poses[vr::k_unMaxTrackedDeviceCount]{};
-    VRSystem()->GetDeviceToAbsoluteTrackingPose(vr::TrackingUniverseStanding, 0, poses, vr::k_unMaxTrackedDeviceCount);
+    // Predicted one panel period ahead (where the hand and the head will be when this update is scanned out): at
+    // time 0 the controller pose is the last sample, so a hand moving at 0.5 m/s moved 7 mm a frame and the dashboard
+    // followed in steps of one sample per panel frame (2026-12-15).
+    VRSystem()->GetDeviceToAbsoluteTrackingPose(vr::TrackingUniverseStanding, poseAheadS, poses,
+                                                vr::k_unMaxTrackedDeviceCount);
     if (d >= vr::k_unMaxTrackedDeviceCount || !poses[d].bPoseIsValid) return false;
     *m = poses[d].mDeviceToAbsoluteTracking;
     const auto &h = poses[vr::k_unTrackedDeviceIndex_Hmd].mDeviceToAbsoluteTracking;
@@ -884,7 +983,7 @@ extern "C" void panel_config(float width, float dist, float height, float curve,
     if (!quickPanel) return;
     auto ov = VROverlay();
     (void)ov;
-    partsDirty = true;
+    partsDirty = partsLayout = true;
     if (place && quickState == 2) place_panel();
 }
 
@@ -1249,6 +1348,9 @@ extern "C" void theater_focus()
 
 // Held by the grab bar: the loop keeps to the display's pace.
 extern "C" bool grabbing() { return grabDevice != vr::k_unTrackedDeviceIndexInvalid; }
+// Laser on the bar or holding it: the loop should already be ticking on the vsync, so the press and the first
+// move of a drag are not held up by the 25 ms idle wait.
+extern "C" bool grab_hot() { return grabDevice != vr::k_unTrackedDeviceIndexInvalid || (partsShown && grabLit); }
 
 static bool visible_state();
 extern "C" bool visible()

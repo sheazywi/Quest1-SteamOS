@@ -26,6 +26,9 @@ unsafe extern "C" {
     fn show(w: u32, h: u32) -> bool;
     fn visible() -> bool;
     fn grabbing() -> bool;
+    fn grab_hot() -> bool;
+    fn frame_tick(period_ns: *mut i64) -> i64;
+    fn frame_wait(deadline_ns: i64);
     fn panel_wait(ms: u32);
     fn dashboard_action(stock: bool) -> bool;
     fn steam_requested() -> bool;
@@ -692,8 +695,8 @@ fn run() -> Result<()> {
     let mut settled = last - Duration::from_secs(2);
     loop {
         let frame = Instant::now();
-        let active =
-            unsafe { visible() } && !std::path::Path::new("/tmp/quest1-panels-off").exists();
+        let shown_now = unsafe { visible() };
+        let active = shown_now && !std::path::Path::new("/tmp/quest1-panels-off").exists();
         let streaming_now = unsafe { stream_active() };
         let vr_now = unsafe { vr_stream_active() };
         if vr_now != ui.vr_stream_active {
@@ -705,7 +708,7 @@ fn run() -> Result<()> {
             ui.steam = steam;
             dirty = true;
         }
-        if unsafe { !visible() } {
+        if !shown_now {
             ui.glance = false;
         }
         if streaming_now != ui.stream_active {
@@ -1144,14 +1147,22 @@ fn run() -> Result<()> {
             }
             dirty = false;
         }
-        // Pointed at or scrolling: one turn per image of the panels, what the drawing took included. Open and left
-        // alone: 40 Hz, for the first move of the laser. Closed or panels off: 4 Hz is enough to notice the dashboard
-        // opening, and cuts the resident wakeups to 4 a second.
+        // Pointed at, scrolling, or holding the grab bar: one tick per vsync of the panels (frame_tick: 1 ms after
+        // their own vsync as Monado publishes it, ~71.82 Hz, not a timer of our own that beats against it), what the
+        // drawing took included, woken at an absolute instant (frame_wait) so it does not slip under load. Open and
+        // left alone: 40 Hz, for the first move of the laser. Closed or panels off: 4 Hz is enough to notice the
+        // dashboard opening, and cuts the resident wakeups to 4 a second.
         if active {
-            let moving = scrolling || unsafe { grabbing() } || input.elapsed() < Duration::from_secs(1);
-            let turn = if moving { 13_900 } else { 25_000 };
-            let left = Duration::from_micros(turn).saturating_sub(frame.elapsed());
-            thread::sleep(left.max(Duration::from_millis(1)));
+            let moving =
+                scrolling || unsafe { grab_hot() } || input.elapsed() < Duration::from_secs(1);
+            if moving {
+                let deadline = unsafe { frame_tick(std::ptr::null_mut()) };
+                unsafe { frame_wait(deadline) };
+            } else {
+                let turn = 25_000u64;
+                let left = Duration::from_micros(turn).saturating_sub(frame.elapsed());
+                thread::sleep(left.max(Duration::from_millis(1)));
+            }
         } else {
             unsafe { panel_wait(250) }; // ends early when a button of the dashboard changes
         }

@@ -1176,3 +1176,25 @@ The bar: the trigger takes hold, the dashboard's place is kept in the controller
 letting go. Opening the dashboard again centres it in front, as before. Only in our own dashboard: with Steam's host
 as the dashboard, SteamVR places and moves the panel. Not yet judged worn (clicks on each window, drag feel, haptics, offsets).
 
+## The dashboard's loop on the panels' vsync (2026-12-15)
+
+Asked for: 75 fps exactly and smooth motion — moving the dashboard showed small steps. The panels cannot scan at
+75 Hz: `q1_panel_rate()` (`quest1_refresh.h`) is 72 (or 90 with the 90 Hz panel mode), and the measured rate is
+71.82 Hz (`/run/monado/quest1_vsync`, 13.924 ms, docs/performance.md 2026-11-09). A 75 Hz loop would beat against
+71.82 Hz 3.2 times a second and step more, not less. The steps had two causes in `q1-panel`:
+
+- The loop slept `13.9 ms` (or 25 ms idle) from its own clock, so it drifted against the 13.924 ms vsync: about every
+  0.6 s a vsync showed the same transform again and the next showed two at once. It also used `thread::sleep`, which
+  woke up to a few ms late under SteamVR's load.
+- Every drag tick re-sent the window cuts, sizes and curvatures with the transform: 16 extra `SetOverlay*` IPC calls
+  per tick (`cut`, `sync_parts`), and the controller pose was sampled at prediction time 0.
+
+Now (`bridge.cpp`, `lib.rs`): `frame_tick` / `frame_wait` read Monado's vsync page (the one `driver_quest1` and the
+layer use) and wake `clock_nanosleep(TIMER_ABSTIME)` 1 ms after each of the panels' vsyncs, one update per displayed
+frame, with a free-running grid of the measured 13.924 ms period when no page exists (no headset, panels off). The
+grab bar's hover already enters that pace (`grab_hot`), so the press and the first move of a drag wait one vsync, not
+25 ms. `sync_parts` sends only the four transforms while the anchor moves and the cuts/sizes/curvature only when the
+layout changes or `grabLit` toggles; `device_pose` predicts one panel period ahead. `visible()` is called once per
+loop instead of twice. Checked: Rust tests 57/57, `bridge.cpp` compiles with the public OpenVR header and -Wall.
+**Not checked on the headset** (unreachable when written): actual drag smoothness and frame timing.
+
