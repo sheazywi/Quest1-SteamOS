@@ -163,6 +163,17 @@ def main():
     # shader, which the layer does not replace, and the whole stream turned green (user, 2026-11-17). The layer's sRGB
     # output for them (quest1_modifier.c, qcp_srgb_out) stays, unused while this is off (docs/streaming.md).
     d["steamvr"]["enableSimplifiedShaders"] = False
+    # 2026-12-16: Steam Link VR asks the PC for the panels' own rate. The user file held 72 while the panels ran the
+    # 90 Hz boot image. 90 by quest1_refresh.h's rule (the Samsung panel's device tree and its DSI clock), else 72.
+    try:
+        with open("/proc/device-tree/soc/qcom,mdss_mdp@c900000/qcom,mdss_dsi_sdc_lightman_video/"
+                  "qcom,mdss-dsi-panel-framerate", "rb") as f:
+            high = f.read(4) == b"\x00\x00\x00\x5a"
+        with open("/sys/class/graphics/fb0/dynamic_bitclk") as f:
+            high = high and 790000000 <= int(f.read()) <= 806000000
+    except (OSError, ValueError):
+        high = False
+    d.setdefault("vrlink.client", {})["preferredRefreshRate"] = 90.0 if high else 72.0
     # safe mode after a crash (same as /root/vrunsafe.py)
     s = d.setdefault("steamvr", {})
     s["enableSafeMode"] = False

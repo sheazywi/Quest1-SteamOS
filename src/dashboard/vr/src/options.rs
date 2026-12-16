@@ -298,7 +298,7 @@ pub static OPTIONS: &[Opt] = &[
     opt(Tab::Stream, "", "Resolution", "Automatic is only 720p on this headset",
         Pick(&[("Automatic", 0.), ("720p", 720.), ("1080p", 1080.), ("1440p", 1440.), ("4K", 2160.)]),
         Remote("height"), 0.),
-    opt(Tab::Stream, "", "Frame rate", "The headset shows 72 pictures a second",
+    opt(Tab::Stream, "", "Frame rate", "The headset shows 72 or 90 a second, set at boot",
         Pick(&[("Automatic", 0.), ("30", 3000.), ("60", 6000.), ("72", 7200.), ("90", 9000.), ("120", 12000.)]),
         Remote("rate"), 0.),
     opt(Tab::Stream, "", "Bandwidth", "The most your Wi-Fi may carry",
