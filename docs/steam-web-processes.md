@@ -17,7 +17,7 @@ are quoted.
 | --- | --- | --- | --- | --- |
 | `vrdashboard` | `/opt/steamvr/bin/linuxarm64/vrdashboard` | 406,160 B | 2026-11-13 | ELF64 PIE, arm64, entry `0x92ac`; `dynsym` has 312 entries, almost all imports, and exports no API (only weak `_ZT*PFbcE` typeinfo names and linker `__bss_start`/`_end` symbols); NEEDED `libopenvr_api.so`, `libsteam_api.so`, `libdl`, `libpthread`, `libstdc++`, `libm`, `libgcc_s`, `libc`; RUNPATH `$ORIGIN`; `.gnu_debuglink` `vrdashboard.dbg` **[V]** |
 | `vrwebhelper` | `/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper` | 3,883,432 B | 2026-11-13 | CEF 126.0.6478.183 (`126.0.0-6478v.3183+g659afd3+chromium-126.0.6478.183`), `libcef.so` 218 MB beside it **[V]** |
-| `steamwebhelper` | `~steamos/.local/share/Steam/steamrtarm64/steamwebhelper` | 10,311,400 B | 2026-12-08 | same CEF 126.0.6478.183, same-size `libcef.so` (218,132,264 B) **[V]** |
+| `steamwebhelper` | `~/.local/share/Steam/steamrtarm64/steamwebhelper` (user `steamos`) | 10,311,400 B | 2026-12-08 | same CEF 126.0.6478.183, same-size `libcef.so` (218,132,264 B) **[V]** |
 
 The two CEF copies are the same upstream build, but each program has its own `libcef.so`, `icudtl.dat`, `resources.pak`
 and locale packs. `vrwebhelper` is a separate, smaller app (3.9 MB binary plus CEF); `steamwebhelper` is Chromium with
@@ -26,7 +26,7 @@ Steam's client code.
 ## 1. vrdashboard — the SteamVR-side host
 
 - **Entry and OpenVR init [V]**. Main is at `0xa15c`; it calls `VR_InitInternal2` with `w1 = 2`
-  (`VRApplication_Background`), then `VR_IsInterfaceVersionValid("IVRSystem_026")`, `"IVRCompositor_029"`,
+  (`VRApplication_Overlay`, as `tools/headset-dev/pcmarker.py` also uses 2), then `VR_IsInterfaceVersionValid("IVRSystem_026")`, `"IVRCompositor_029"`,
   `"IVROverlay_029"`. The init argument string at `0x4a110` is `{"is_system_process" : true }`. Failure strings:
   `VR_Init failed with %s`, `Unable to initialize necessary OpenVR interface (system|compositor|overlay|settings|mailbox)`.
 - **Strings it carries [V]**: interfaces `IVRSystem_026`, `IVRCompositor_029`, `IVROverlay_029`, `IVROverlayInternal_XXX`,
@@ -72,12 +72,14 @@ Steam's client code.
   `/usr/local/lib/quest1-vk-steam:/opt/hybris/lib:…`, `QUEST1_STEAMVR_COMPAT=1`, `QUEST1_VKSHIM_WSI=1`; with
   `/tmp/q1-webdebug` present it adds `--remote-debugging-port=9333 --remote-allow-origins=*`, then `nice -n 10`.
   Its own option parser rejects anything else: `[VRWebHelper] Failed to initialize OnPaint type. (Unsupported Value:
-  '%s')`, `… (Switch not in args)` — `forceOnPaint=cpu` selects CPU painting. Other accepted CEF switches visible in
-  the binary: `--log-severity`, `--ignore-gpu-blocklist`, `--use-vulkan`, `--disable-gpu`.
+  '%s')`, `… (Switch not in args)` — `forceOnPaint=cpu` selects CPU painting. Other CEF switch names in the binary's
+  strings: `log-severity`, `ignore-gpu-blocklist`, `use-vulkan`, `disable-gpu`, `disable-smooth-scrolling`,
+  `remote-allow-origins`, `enable-features`, `password-store` (whether each is passed through is [I]).
 - **Process tree [V]**. One main browser process plus `--type=zygote`, `--type=utility --utility-sub-type=network.mojom.NetworkService`,
   `--type=utility --utility-sub-type=audio.mojom.AudioService`; with GPU painting also a gpu-process. On the headset
   the group is 8 processes, ~300-500 MB RSS (docs/desktop.md, 2026-12-13). Cache directory:
-  `$XDG_CACHE_HOME/.cache/SteamVR/htmlcache` (`Using htmlcache path %s`).
+  `$XDG_CACHE_HOME/SteamVR/htmlcache`, or `$HOME/.cache/SteamVR/htmlcache` when unset (strings `XDG_CACHE_HOME`,
+  `HOME`, `.cache`, `SteamVR/htmlcache`; log `Using htmlcache path %s`).
 - **Overlay configuration: `/opt/steamvr/resources/webhelperoverlays.json` [V, file on device]**. Each entry is an
   overlay the helper can host: `url` (`/dashboard/<page>.html`), `type` (`overlay`, `dashboard`, `window`), `pixel_size`,
   optional `overlay_key`, `parameters`, `setting` (`["dashboard","sceneGraphTest"]`), `preload`, `preload_setting`
@@ -112,7 +114,7 @@ Steam's client code.
   shared textures come from our layer like other SteamVR clients (docs/desktop.md, docs/passthrough.md).
 - **The JavaScript bridge: `window.VRHTML` and its objects [V strings; names from the symbol table and the
   renderer handler]**. `CVRWebHelperRendererHandler::RegisterVRHTMLFunctions1` / `…2` register one V8 closure per
-  function (`RegisterVRHTMLFunctions…EUl…_` symbols, 86 + N), and `RegisterEventCallback` /
+  function: the mangled lambda symbols number 87 in `…1` (indices 0-86) and 100 in `…2` (0-99), 187 in all. `RegisterEventCallback` /
   `RegisterPathPropertyChangedEventCallback` subscribe to OpenVR events. The names the pages can call include:
   - `VROverlay.*`: `FindOverlay`, `ThisOverlayHandle`, `ThisOverlayKey`, `GetOverlayName`, `SetFlag`,
     `GetVisibleTimeInSeconds`, `ShowKeyboard`, `ShowKeyboardForOverlay`, `HideKeyboard`, `SetKeyboardPositionForOverlay`,
@@ -199,11 +201,12 @@ Steam's client code.
   `Started VRWebhelper '%s' with pid %u`, arguments `-lang="` and `-forceOnPaint`. `vrclient.so` also carries
   `bin/linuxarm64/vrdashboard`, `Unable to find VRDashboard at %s`, `Failed to start VRDashboard from %s because %s`,
   `Skipping VRDashboard startup because of settings.`, settings key `startDashboardFromAppLaunch`, and the
-  `IVRDashboardManager_001` interface (`CVRDashboardManager_001`). So each scene app connecting starts the web helpers
-  unless `STEAMVR_WEBHELPER=0`, and vrserver starts `vrdashboard` unless `dashboard.enableDashboard` is false. That is
-  the chain the repo documents on 2026-12-13 in `docs/desktop.md` and uses in `src/dashboard/vr/bridge.cpp`
-  (`hostWanted`, `--dashboard-host`).
-- **Two independent CEF stacks [V]**. SteamVR's (`vrdashboard` + `vrwebhelper` + its `libcef.so`, 8 processes, the
+  `IVRDashboardManager_001` interface (`CVRDashboardManager_001`). So each scene app connecting can start the web
+  helpers unless `STEAMVR_WEBHELPER=0`, and `vrclient.so` also gates the dashboard on `startDashboardFromAppLaunch`
+  (which binary acts on that setting is [I]). The `enableDashboard` string is in `vrcompositor` (in a table beside `/actions/…` names), not in
+  `vrclient.so` or `vrserver`; `disableUnifiedDashboard_2` is in `vrserver`. That is the chain the repo documents on
+  2026-12-13 in `docs/desktop.md` and uses in `src/dashboard/vr/bridge.cpp` (`hostWanted`, `--dashboard-host`).
+- **Two independent CEF stacks [V processes, I explanation]**. SteamVR's (`vrdashboard` + `vrwebhelper` + its `libcef.so`, 8 processes, the
   `system.systemui`/dashboard overlays) and Steam's (`steamwebhelper` + its `libcef.so`, 9 processes, the `valve.steam.gamepadui.*`
   overlays when `QUEST1_STEAM_VR=1`). They share nothing but OpenVR: `vrwebhelper` talks to vrserver through
   `IVROverlay_029`/`IVRWebHelperApp` and the mailbox; `steamwebhelper`'s browser process talks through its own
@@ -231,8 +234,9 @@ Steam's client code.
   creates on the Frame profile, and whether `browserType=2` (main) is the only one with a GPU backing — the CDP target
   list shows ten targets, but the per-target memory split was not measured this session.
 - **`webhelperoverlays.json` entries without `overlay_key`** (`messageoverlay`, `controllerbinding`, …): whether they
-  get a generated `system.vrwebhelper.<name>` key (the prefix string exists) or are presented only via thumbnail
-  overlays; not executed.
+  get a generated `system.vrwebhelper.<name>` key — the binary has both the prefix `system.vrwebhelper.` and the full
+  string `system.vrwebhelper.controllerbinding`, which suggests the name is generated — or are presented only via
+  thumbnail overlays; not executed.
 
 Not investigated: `vrmonitor`, `vrurlhandler`, `vrprismhost`; the `steamui.so`/`friendsui.so` client side of the
 `CMsg*` pipe; CEF-internal behaviour (only the Valve layer around `libcef.so` was read).
