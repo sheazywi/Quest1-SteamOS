@@ -118,12 +118,13 @@ g++ -std=c++17 -O2 -s -Wl,--gc-sections -I/opt/steamvr/tools/hellovr_vulkan_linu
 
 - Code is on the branch `dashboard/rust-steam-home` (last dashboard commit `3a227d5`). No pull request. That commit
   is also on the local `passthrough-depth` branch, where other work continues.
-- Installed on the development headset on 2026-12-15. **Nobody has yet reported how it looks on the lenses.**
+- Installed on the development headset on 2026-12-15; the settings write-back build on 2026-12-16 (backups in
+  `/var/tmp/q1dash`). **Nobody has yet reported how it looks on the lenses.**
 - Game Recording's red low-disk warning is not reproduced.
 - ~~With no Wi-Fi network listed, the Internet page shows the empty state and hides its advanced rows.~~ Fixed 2026-12-16: `wifi-empty` preview keeps the header, the note and the advanced rows.
 - Steam's settings pages now write back through `q1-ui set <key> <value> [kind]` (switches, menu sheets, sliders,
   text fields, voice, community/friend keys, `enable_remote_play`, `bSingleWindowMode`, `_toasts`); verified in the
-  unit tests and previews only, not yet against the headset's Steam client. Rows with no setting key found are still
+  unit tests, previews and on the headset (2026-12-16: `q1-ui set accessibility_minimum_font_size` round-trip). Rows with no setting key found are still
   display-only: keyboard theme, haptics and initial locations, microphone test/hotkey/copy logs, the Store/Personal/
   Wishlist notification menus, and informational buttons (Offline Mode, HTTP Proxy, Delete Web Browser Data,
   Manage/Add).

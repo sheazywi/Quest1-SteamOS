@@ -1442,7 +1442,10 @@ and Internet). Rows with no setting key found stay display-only: keyboard theme,
 microphone test/hotkey/copy logs, the Store/Personal/Wishlist notification menus, the Store page's Manage buttons,
 Remote Play's FAQ and the Controller add/advanced buttons. Checked: `cargo test --lib` in the panel (63 pass, 2
 ignored), `cargo test` in `src/ui-services` (8 pass, 1 ignored), the settings previews, and the arm64 cross-build of
-both. Not yet tried against the headset's Steam client or seen on the lenses.
+both. Installed on the headset 2026-12-16 (panel and `q1-ui` replaced with a backup in `/var/tmp/q1dash`,
+`quest1-home` restarted through `q1restart.sh`): `q1-ui settings` returns the JSON and
+`q1-ui set accessibility_minimum_font_size 1 i` then `0 i` reads back 0 -> 1 -> 0 (a bad kind is rejected). Not yet
+seen on the lenses.
 
 ## Steam's dashboard icons: where they come from (2026-12-16)
 
