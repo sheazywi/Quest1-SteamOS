@@ -164,7 +164,53 @@ fn pages(ui: &Panel) -> Vec<(&'static str, View, Setup)> {
         ("set-steam-keyboard", View::SteamSettings(7), none),
         ("set-page-10", View::SteamSettings(10), none),
         ("set-page-11", View::SteamSettings(11), none),
+        ("set-page-11-values", View::SteamSettings(11), |ui| {
+            let row = |k: &str, v: &str| Row { key: k.into(), detail: v.into(), ..Default::default() };
+            ui.rows = vec![
+                row("download_region", "14"),
+                row("@regions", "[{\"id\":14,\"label\":\"Vienna\"},{\"id\":2,\"label\":\"London\"}]"),
+                row("download_throttle_rate", "1000"),
+                row("download_rate_bits_per_s", "1"),
+                row("default_app_update_behavior", "3"),
+                row("restrict_auto_updates", "1"),
+                row("@hours", "[{\"id\":0,\"label\":\"12:00 AM\"},{\"id\":6,\"label\":\"6:00 AM\"}]"),
+                row("restrict_auto_updates_start", "0"),
+                row("restrict_auto_updates_end", "6"),
+                row("download_peer_content", "2"),
+                row("enable_shader_precache", "1"),
+                row("enable_shader_background_processing", "1"),
+                row("shader_precached_size", "120"),
+            ];
+        }),
+        ("set-page-12", View::SteamSettings(12), |ui| {
+            let row = |k: &str| Row { key: k.into(), detail: "1".into(), ..Default::default() };
+            ui.rows = vec![row("cloud_enabled"), row("show_screenshot_manager")];
+        }),
         ("set-page-13", View::SteamSettings(13), none),
+        ("set-page-13-end", View::SteamSettings(13), |ui| {
+            let row = |k: &str, v: &str| Row { key: k.into(), detail: v.into(), ..Default::default() };
+            ui.rows = vec![
+                row("overlay_fps_counter_corner", "1"),
+                row("overlay_fps_counter_detail_level", "3"),
+                row("overlay_fps_counter_scale_factor", "1"),
+                row("overlay_fps_counter_saturation_factor", "0.5"),
+                row("overlay_fps_counter_bgopacity", "0.6"),
+                row("server_ping_rate", "0"),
+                row("default_ping_rate", "5000"),
+                row("steam_networking_share_ip", "2"),
+            ];
+            ui.scroll_target = 9999.;
+            ui.scroll = 9999.;
+        }),
+        ("set-page-19", View::SteamSettings(19), |ui| {
+            let row = |k: &str, v: &str| Row { key: k.into(), detail: v.into(), ..Default::default() };
+            ui.rows = vec![
+                row("library_display_size", "2"),
+                row("library_display_icon_in_game_list", "1"),
+                row("ready_to_play_includes_streaming", "1"),
+                row("library_low_perf_mode", "0"),
+            ];
+        }),
         ("set-page-14", View::SteamSettings(14), none),
         ("set-page-16", View::SteamSettings(16), none),
         ("set-page-17", View::SteamSettings(17), none),

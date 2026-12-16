@@ -48,14 +48,14 @@ fn pages() -> Vec<Option<(&'static str, View, Icon)>> {
         None,
         Some(("Home", S(18), Icon::Home)),
         Some(("Library", S(19), Icon::Library)),
-        Some(("Store", S(20), Icon::Store)),
+        Some(("Store", S(20), Icon::Cart)),
         Some(("Interface", S(21), Icon::Screen)),
         None,
         Some(("Room", Options(Tab::Room), Icon::Headset)),
         Some(("Panel & Screen", Options(Tab::Theater), Icon::Screen)),
         Some(("Bluetooth", Blue, Icon::Bluetooth)),
         Some(("Performance", Performance, Icon::Chart)),
-        Some(("Power", Power, Icon::Power)),
+        Some(("Power", Power, Icon::Bolt)),
         Some(("VR Settings", View::VrSettings, Icon::Settings)),
     ]
 }
@@ -223,7 +223,12 @@ impl Panel {
             p.title(Rect(X, TOP, WIDE, 28), 22, 0xffffff, page_name(self.view));
         }
         match self.view {
-            View::SteamSettings(page) => self.steams_own(p, page),
+            View::SteamSettings(page) => {
+                self.steams_own(p, page);
+                if self.steam_sheet.is_some() {
+                    self.steam_sheet_popup(p);
+                }
+            }
             View::Wifi | View::Blue => self.networks(p),
             View::Performance => self.performance(p),
             View::Power => self.power(p),
@@ -261,7 +266,7 @@ impl Panel {
             })
             .collect();
         let below = height;
-        height += steam_settings::extra_height(page);
+        height += steam_settings::extra_height(page, &self.rows);
         let area = Rect(X, TOP, WIDE, SURFACE - TOP);
         let scroll = self.set_scroll_max((height - area.3).max(0) as f32);
         let page_title = page_name(self.view);
@@ -395,7 +400,6 @@ impl Panel {
         }
         let rows = self.rows.clone();
         // the web copy's Internet page: "Active Networks", the networks, then its Advanced Settings rows
-        let extras = if wifi { steam_settings::extra_height(103) } else { 0 };
         let more = if wifi { 4 } else { 0 };
         let lead = usize::from(wifi);
         self.list(p, area, if wifi { 70 } else { 64 }, rows.len() + lead + more, |this, i, y| {
@@ -404,11 +408,10 @@ impl Panel {
             }
             if wifi && i >= rows.len() + lead {
                 if let Some(item) = steam_settings::extra_item(103, i - rows.len() - lead) {
-                    this.unread(p, 103, item, y);
+                    this.steam_row(p, 103, item, y);
                 }
                 return;
             }
-            let _ = extras;
             let row = &rows[i - lead];
             let known = !row.saved.is_empty();
             let r = Rect(X, y, if known { WIDE - 108 } else { WIDE }, 56);

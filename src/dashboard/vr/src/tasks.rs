@@ -34,6 +34,8 @@ pub enum Task {
     /// pause, resume, now, remove
     Transfer(&'static str, u32),
     ReadAll,
+    /// one of Steam's own settings: its key, its new value, its kind (b, i, f, s)
+    Setting { key: String, value: String, kind: &'static str },
 }
 /// A question over the page; the task is done on "yes".
 #[derive(Clone, PartialEq, Debug)]
@@ -174,7 +176,7 @@ impl Task {
             Task::Check(..) => "Asking Steam for its size…",
             Task::Install(_) => "Starting the download…",
             Task::Uninstall(_) => "Uninstalling…",
-            Task::Transfer(..) | Task::ReadAll => "",
+            Task::Transfer(..) | Task::ReadAll | Task::Setting { .. } => "",
         }
     }
     pub fn run(self) -> Outcome {
@@ -245,6 +247,14 @@ impl Task {
             }
             Task::Transfer(what, id) => list(q1_ui("8", &["download", what, &id.to_string()]).is_ok(), ""),
             Task::ReadAll => list(q1_ui("8", &["notifications", "read"]).is_ok(), ""),
+            Task::Setting { key, value, kind } => {
+                let ok = q1_ui("8", &["set", &key, &value, kind]).is_ok();
+                Outcome {
+                    said: if ok { "" } else { "That setting could not be changed" },
+                    refresh: true,
+                    ..Default::default()
+                }
+            }
         }
     }
 }

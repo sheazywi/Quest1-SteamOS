@@ -120,6 +120,15 @@ g++ -std=c++17 -O2 -s -Wl,--gc-sections -I/opt/steamvr/tools/hellovr_vulkan_linu
   is also on the local `passthrough-depth` branch, where other work continues.
 - Installed on the development headset on 2026-12-15. **Nobody has yet reported how it looks on the lenses.**
 - Game Recording's red low-disk warning is not reproduced.
-- With no Wi-Fi network listed, the Internet page shows the empty state and hides its advanced rows.
-- Some Steam rows are drawn dimmed: they show what Steam has, but the panel cannot change them.
+- ~~With no Wi-Fi network listed, the Internet page shows the empty state and hides its advanced rows.~~ Fixed 2026-12-16: `wifi-empty` preview keeps the header, the note and the advanced rows.
+- Steam's settings pages now write back through `q1-ui set <key> <value> [kind]` (switches, menu sheets, sliders,
+  text fields, voice, community/friend keys, `enable_remote_play`, `bSingleWindowMode`, `_toasts`); verified in the
+  unit tests and previews only, not yet against the headset's Steam client. Rows with no setting key found are still
+  display-only: keyboard theme, haptics and initial locations, microphone test/hotkey/copy logs, the Store/Personal/
+  Wishlist notification menus, and informational buttons (Offline Mode, HTTP Proxy, Delete Web Browser Data,
+  Manage/Add).
+- Steam's dashboard icons are Valve's own inline SVGs in `steamui/sp.js` (module 69385); per the repo rule none of
+  their path data is copied. The open pack icons are mapped to the closest matches by Steam's settings tab in
+  `tools/gen_icons.py` (Library -> MDI view-grid, Storage -> MDI harddisk, Cloud -> MDI cloud-sync, Game Recording ->
+  MDI record-rec, Family -> Material family_restroom, Store -> Material shopping_cart, Power -> Material bolt).
 - News labels, favourites, calendar days and the activity feed of the web copy have no data source in the panel.

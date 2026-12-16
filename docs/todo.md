@@ -95,8 +95,13 @@ Changes made and checked on the table, waiting for someone to wear the headset:
   switched on in a live Steam Link VR session (2026-12-13, docs/desktop.md "Steam's dashboard during Steam Link VR"):
   cause not known. Also open there: Theater's cinema with a real PC stream since its start/stop loop was fixed.
 - The one-to-one copy of Steam's dashboard (docs/desktop.md, 2026-12-14): still to do are real favourites, the
-  calendar's days, the activity feed, unread news' blue dot, and a few settings values with no key found (voice output,
-  download region, update timing). News and Notifications have no capture to compare with. The store front still comes from the public web API: try Steam's StoreQuery.
+  calendar's days, the activity feed, unread news' blue dot. News and Notifications have no capture to compare with.
+  The store front still comes from the public web API: try Steam's StoreQuery.
+- Steam's settings pages now write through `q1-ui set` (docs/desktop.md, 2026-12-16): check every row on the headset
+  once it is on USB (toggles, menu sheets, sliders, the on-screen keyboard, the Download limit's KB/s conversion).
+  Rows with no setting key found are still display-only: keyboard theme, haptics, initial locations, microphone test
+  and hotkey, the Store/Personal/Wishlist notification menus, and informational buttons (Offline Mode, HTTP Proxy,
+  Delete Web Browser Data, Manage/Add).
   Worn: legibility and the laser on every page. The News page
   cannot be reached in the panel: Home has not offered it since it stopped having a "see all" button.
 - The redrawn dashboard (docs/desktop.md, 2026-12-14), worn: the size of the text, the laser on every page, sliders

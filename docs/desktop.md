@@ -1417,3 +1417,45 @@ VR Settings > Developer has a switch that keeps VR open with nobody wearing the 
 - The panels stay lit unworn (OLED burn-in), so `quest1-dev-vr-off.timer` turns the switch off 2 hours after it was set.
   Brightness is left to the user: set it to the minimum before leaving the headset on.
 
+## Steam's settings written back (2026-12-16)
+
+`q1-ui settings` now reads every key the panel's rows use, plus `@regions`, `@hours`, `@mics`, `@outputs` for the
+region, auto-update-hour and device lists and `_toasts`, Steam's two-character (all toasts, in-game toasts) pair.
+`q1-ui set <key> <value> [kind]` writes a value back into the running client: `GetClientSetting(key)[1](v)` for the
+`CMsgClientSettings` keys (the kind is `b`, `i`, `f`, `s`, `u` or omitted to keep the current type), the community
+preferences for `bParenthesizeNicknames`, `eTextFilterSetting` and `bTextFilterIgnoreFriends`, the friend-settings
+list, the voice interface's setters for the ten `voice_*` keys (including the mutually exclusive push-to-talk and
+push-to-mute modes), `SteamClient.RemotePlay.SetRemotePlayEnabled` for `enable_remote_play`,
+`SteamClient.Messaging.PostMessage("LibraryCommands", "ToggleDockedMode", ...)` for `bSingleWindowMode`, and
+`_clear_download_cache` for the cache button. Keys are checked to be plain names (`[A-Za-z0-9_@]`, at most 96
+characters) and the call reports success or throws; a wrong write shows "That setting could not be changed".
+
+In the panel every row that has a key is now live: a switch or paired toast/sound toggle writes at once, a bar picks
+its cell, a menu opens a sheet of its choices over the page, a slider follows the laser and commits its quantised
+value on release, a text or number row opens the on-screen keyboard (with a number check), and `_toasts` is one
+menu of three choices ("Anytime", "When I'm not in-game", "Never"). The row takes the new value at once and the page
+is re-read from the client once the write returns. Downloads' speed limit is entered in kilobytes per second, as
+Steam shows it, and saved as kbit/s (times 8), switching its heading to kilobits if `download_rate_bits_per_s` is 1.
+The Accessibility page now also has Minimum Font Size, High Contrast Mode, Reduce Motion and Mono Audio; the same
+pass filled the remaining row tables (pages 5, 7-14, 16-21 and the web copy's extras under System, Audio, Controller
+and Internet). Rows with no setting key found stay display-only: keyboard theme, haptics and initial locations,
+microphone test/hotkey/copy logs, the Store/Personal/Wishlist notification menus, the Store page's Manage buttons,
+Remote Play's FAQ and the Controller add/advanced buttons. Checked: `cargo test --lib` in the panel (63 pass, 2
+ignored), `cargo test` in `src/ui-services` (8 pass, 1 ignored), the settings previews, and the arm64 cross-build of
+both. Not yet tried against the headset's Steam client or seen on the lenses.
+
+## Steam's dashboard icons: where they come from (2026-12-16)
+
+Steam's dashboard draws its icons as inline SVG components in `steamui/sp.js` (module 69385, about 493 of them,
+mostly in a 36x36 or 24x24 box with the colours in the path): Valve's own artwork, not an open pack, and `steamui/`
+ships no icon font or SVG files. Per the repository rule (no extracted Valve assets), the path data is not copied;
+the panel keeps its open-pack icons (`tools/gen_icons.py`: Material Icons and MDI) mapped to the closest match for
+Steam's settings tabs: Internet -> Material `rss_feed` (Steam's arcs), Storage -> MDI `harddisk`, Cloud -> MDI
+`cloud-sync`, Game Recording -> MDI `record-rec`, Library -> MDI `view-grid` (four solid squares, also in the rail),
+Family -> Material `family_restroom`, Store -> Material `shopping_cart`, Power -> Material `bolt` (the settings tab
+and the headset's Power page), Accessibility -> Material `accessibility`, Notifications -> Material `error`, Voice
+and In-Game Voice -> Material `mic`, Remote Play -> Material `cast`, In Game -> Material `picture_in_picture_alt`,
+Controller -> Material `sports_esports`, Keyboard -> Material `keyboard`, Downloads -> Material `download`,
+Settings -> Material `settings`. `tools/gen_icons.py` regenerated `material_icons.rs` (54 icons). Checked on the
+previews and `cargo test --lib`; not yet seen on the lenses.
+

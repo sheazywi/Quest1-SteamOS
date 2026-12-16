@@ -15,7 +15,7 @@ mod pages;
 mod pen;
 mod remote;
 mod settings;
-mod steam_settings;
+pub(crate) mod steam_settings;
 mod vr_settings;
 use Command::*;
 use pen::*;
@@ -119,6 +119,33 @@ pub struct Join {
     pub sae: bool,
     pub shown: bool,
 }
+/// A Steam setting's slider being held: its key, kind, track and range.
+#[derive(Clone)]
+pub struct SteamDrag {
+    pub key: &'static str,
+    pub code: u8,
+    pub track: Rect,
+    pub min: f32,
+    pub max: f32,
+    pub step: f32,
+}
+/// A Steam setting's menu, over the page.
+#[derive(Clone)]
+pub struct SteamSheet {
+    pub key: &'static str,
+    pub title: &'static str,
+    pub kind: steam_settings::Kind,
+    pub options: Vec<(String, String)>,
+}
+/// A Steam setting's text being typed on the on-screen keyboard.
+#[derive(Clone)]
+pub struct SteamText {
+    pub key: &'static str,
+    pub title: &'static str,
+    pub kind: steam_settings::Kind,
+    pub numeric: bool,
+    pub value: String,
+}
 // What the keyboards' wide keys type
 pub const DELETE: char = '\u{8}';
 pub const SHIFT: char = '\u{e}';
@@ -197,6 +224,18 @@ pub enum Command {
     VrPage(u8),
     VrAdvanced(bool),
     VrPut(u8, u8, f32),
+    /// Steam's own settings: a setting's key, its new value, its kind code; a slider's least, most and step;
+    /// a menu to open (key, title, kind code), a choice in it, closing it; a text field and saving it;
+    /// a button that runs one of a few actions.
+    SteamPut(&'static str, &'static str, u8),
+    SteamSlide(&'static str, u8, f32, f32, f32),
+    SteamSheet(&'static str, &'static str, u8),
+    SteamPick(usize),
+    SteamClose,
+    SteamField(&'static str, &'static str, u8, bool),
+    SteamSave,
+    SteamCancel,
+    SteamAct(&'static str),
 }
 /// This panel in the room: width, distance, height over the eyes (metres), curve.
 pub struct Placed(pub [f32; 4]);
@@ -305,6 +344,11 @@ pub struct Panel {
     pub drag: Option<(usize, Rect)>,
     /// The setting whose menu is open.
     pub sheet: Option<usize>,
+    /// Steam's own settings: a slider held, an open menu, a text being typed, a write waiting for the worker.
+    pub steam_drag: Option<SteamDrag>,
+    pub steam_sheet: Option<SteamSheet>,
+    pub steam_text: Option<SteamText>,
+    pub steam_commit: Option<crate::tasks::Task>,
     pub resetting: bool,
     pub reading: bool,
     pub about: Vec<(&'static str, String)>,
@@ -331,6 +375,7 @@ impl Panel {
     pub fn close_popups(&mut self) {
         (self.menu, self.glance, self.library_sets) = (false, false, false);
         (self.sheet, self.ask, self.join) = (None, None, None);
+        (self.steam_sheet, self.steam_text, self.steam_drag) = (None, None, None);
         (self.shift, self.symbols) = (false, false);
     }
     pub fn cinema_on(&self) -> bool {

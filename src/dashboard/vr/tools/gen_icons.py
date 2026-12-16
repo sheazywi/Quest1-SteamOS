@@ -9,7 +9,7 @@ import math, re, urllib.request
 MATERIAL = "https://cdn.jsdelivr.net/npm/@material-design-icons/svg@0.14.13/filled/%s.svg"
 MDI = "https://cdn.jsdelivr.net/npm/@mdi/svg@7.4.47/svg/%s.svg"
 ICONS = [  # Rust name, pack, file
-    ("HOME", MATERIAL, "home"), ("LIBRARY", MATERIAL, "grid_view"), ("STORE", MATERIAL, "sell"),
+    ("HOME", MATERIAL, "home"), ("LIBRARY", MDI, "view-grid"), ("STORE", MATERIAL, "sell"),
     ("FRIENDS", MATERIAL, "group"), ("MEDIA", MATERIAL, "photo"), ("DOWNLOADS", MATERIAL, "download"),
     ("SETTINGS", MATERIAL, "settings"), ("SCREEN", MATERIAL, "desktop_windows"),
     ("POWER", MATERIAL, "power_settings_new"), ("MENU", MATERIAL, "menu"), ("SOUND", MATERIAL, "volume_up"),
@@ -25,10 +25,12 @@ ICONS = [  # Rust name, pack, file
     ("KEYBOARD", MATERIAL, "keyboard"), ("SHARE", MATERIAL, "open_in_new"), ("CAST", MATERIAL, "present_to_all"),
     ("DOTS", MATERIAL, "more_vert"), ("PERSON", MATERIAL, "accessibility_new"),
     # the settings menu, after the web copy's list (2026-12-15)
-    ("CLOUD", MATERIAL, "cloud"), ("MIC", MATERIAL, "mic"), ("RSS", MATERIAL, "rss_feed"),
-    ("DRIVE", MATERIAL, "storage"), ("ACCESS", MATERIAL, "accessibility"), ("ALERT", MATERIAL, "error"),
-    ("OVERLAY", MATERIAL, "picture_in_picture_alt"), ("FAMILY", MATERIAL, "groups"), ("REMOTE", MATERIAL, "cast"),
-    ("REC", MATERIAL, "fiber_dvr"),
+    ("CLOUD", MDI, "cloud-sync"), ("MIC", MATERIAL, "mic"), ("RSS", MATERIAL, "rss_feed"),
+    ("DRIVE", MDI, "harddisk"), ("ACCESS", MATERIAL, "accessibility"), ("ALERT", MATERIAL, "error"),
+    ("OVERLAY", MATERIAL, "picture_in_picture_alt"), ("FAMILY", MATERIAL, "family_restroom"),
+    ("REMOTE", MATERIAL, "cast"), ("REC", MDI, "record-rec"),
+    # 2026-12-16: the settings tabs' glyphs, chosen against Steam's own dashboard icons
+    ("BOLT", MATERIAL, "bolt"),
 ]
 
 def arc(x0, y0, rx, ry, phi, fa, fs, x, y):

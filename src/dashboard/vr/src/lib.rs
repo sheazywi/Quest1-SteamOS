@@ -363,7 +363,12 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
         }
         Command::Back => {
             // out of a password, a question or a menu first
-            let held = ui.join.is_some() || ui.ask.is_some() || ui.glance || ui.library_sets;
+            let held = ui.join.is_some()
+                || ui.ask.is_some()
+                || ui.glance
+                || ui.library_sets
+                || ui.steam_sheet.is_some()
+                || ui.steam_text.is_some();
             ui.close_popups();
             if held {
             } else if ui.quick {
@@ -426,8 +431,55 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
         }
         Command::VrAdvanced(on) => ui.vr_advanced(on),
         Command::VrPut(page, line, v) => ui.vr_put(page as usize, line as usize, v),
+        Command::SteamSheet(key, title, code) => {
+            let options = ui::steam_settings::options_of(key, &ui.rows);
+            if !options.is_empty() {
+                ui.steam_sheet = Some(ui::SteamSheet { key, title, kind: ui::steam_settings::Kind::of(code), options });
+                ui.steam_drag = None;
+            }
+            ui.hover = None;
+        }
+        Command::SteamClose => {
+            ui.steam_sheet = None;
+            ui.hover = None;
+        }
+        Command::SteamField(key, title, code, numeric) => {
+            let mut raw = ui.rows.iter().find(|r| r.key == key).map(|r| r.detail.clone()).unwrap_or_default();
+            if key == "download_throttle_rate" && ui::steam_settings::get(&ui.rows, "download_rate_bits_per_s") != Some("1") {
+                raw = raw.parse::<i64>().map(|v| (v / 8).to_string()).unwrap_or(raw);
+            }
+            ui.steam_text = Some(ui::SteamText {
+                key,
+                title,
+                kind: ui::steam_settings::Kind::of(code),
+                numeric,
+                value: if raw == "—" { String::new() } else { raw },
+            });
+            ui.steam_sheet = None;
+            ui.hover = None;
+            ui.reset_scroll();
+        }
+        Command::SteamCancel => {
+            ui.steam_text = None;
+            ui.hover = None;
+        }
         Command::Key(ui::SHIFT) => ui.shift = !ui.shift,
         Command::Key(ui::SYMBOLS) => ui.symbols = !ui.symbols,
+        // a Steam setting's text is typed on the keyboard first
+        Command::Key(c) if ui.steam_text.is_some() => {
+            if let Some(t) = ui.steam_text.as_mut() {
+                if c == ui::DELETE {
+                    t.value.pop();
+                } else if t.numeric {
+                    if c.is_ascii_digit() && t.value.len() < 9 {
+                        t.value.push(c);
+                    }
+                } else if (c.is_ascii_graphic() || c == ' ') && t.value.len() < 240 {
+                    t.value.push(c);
+                }
+            }
+            ui.shift = false
+        }
         // the keyboard types a password while one is asked, the search otherwise
         Command::Key(c) => {
             let (text, most) = match &mut ui.join {
@@ -527,6 +579,37 @@ fn begin(ui: &mut Panel, command: Command) -> Option<Task> {
     if let Command::Run(a) = command {
         return activate(ui, command).filter(|_| !quiet(a)).map(Task::Act);
     }
+    if let SteamPick(n) = command {
+        let picked = ui.steam_sheet.take().and_then(|s| {
+            let value = s.options.get(n)?.1.clone();
+            Some((s.key, s.kind, value))
+        });
+        ui.hover = None;
+        ui.status = "";
+        let (key, kind, value) = picked?;
+        ui.steam_set_row(key, &value);
+        return Some(Task::Setting { key: key.into(), value, kind: kind.name() });
+    }
+    if command == SteamSave {
+        let t = ui.steam_text.take()?;
+        ui.hover = None;
+        ui.status = "";
+        if t.numeric && (t.value.is_empty() || !t.value.bytes().all(|b| b.is_ascii_digit())) {
+            ui.steam_text = Some(t);
+            ui.status = "Type a number";
+            return None;
+        }
+        // Steam keeps the limit in kbit/s: the field shows KB/s when rates are not shown in bits
+        let value = if t.key == "download_throttle_rate"
+            && ui::steam_settings::get(&ui.rows, "download_rate_bits_per_s") != Some("1")
+        {
+            (t.value.parse::<i64>().unwrap_or(0) * 8).to_string()
+        } else {
+            t.value.clone()
+        };
+        ui.steam_set_row(t.key, &value);
+        return Some(Task::Setting { key: t.key.into(), value, kind: t.kind.name() });
+    }
     activate(ui, command);
     let ask = |ui: &mut Panel, title: String, text: &str, yes, task| {
         ui.ask = Some(Ask { title, text: text.into(), yes, danger: true, task });
@@ -584,6 +667,16 @@ fn begin(ui: &mut Panel, command: Command) -> Option<Task> {
         }
         Transfer(what, id) => Some(Task::Transfer(what, id)),
         ReadAll => Some(Task::ReadAll),
+        SteamPut(key, value, code) => {
+            ui.steam_set_row(key, value);
+            Some(Task::Setting { key: key.into(), value: value.into(), kind: ui::steam_settings::Kind::of(code).name() })
+        }
+        SteamAct("_clear_download_cache") => {
+            let title = "Clear Download Cache?".to_string();
+            let text = "This will clear your local download cache and restart Steam. You will need to login to Steam again. Do you wish to continue?";
+            let task = Task::Setting { key: "_clear_download_cache".into(), value: "1".into(), kind: "b" };
+            ask(ui, title, text, "Clear Cache", task)
+        }
         Yes => ui.ask.take().map(|a| a.task),
         _ => None,
     }
@@ -854,12 +947,27 @@ fn run() -> Result<()> {
             // 9: the trigger let go, or the laser off the panel. A slider held follows the laser until then.
             if event == 9 {
                 dirty |= ui.drag.take().is_some();
+                if let Some(d) = ui.steam_drag.take() {
+                    if let Some(r) = ui.rows.iter().find(|r| r.key == d.key) {
+                        ui.steam_commit = Some(Task::Setting {
+                            key: d.key.to_string(),
+                            value: r.detail.clone(),
+                            kind: ui::steam_settings::Kind::of(d.code).name(),
+                        });
+                    }
+                    dirty = true;
+                }
                 continue;
             }
             if let Some((i, track)) = ui.drag
                 && matches!(event, 1 | 7)
             {
                 ui.slide_to(i, track, x);
+                dirty = true;
+                continue;
+            }
+            if ui.steam_drag.is_some() && matches!(event, 1 | 7) {
+                ui.steam_slide_to(x);
                 dirty = true;
                 continue;
             }
@@ -902,6 +1010,12 @@ fn run() -> Result<()> {
                     dirty = true;
                     continue;
                 }
+                if let Command::SteamSlide(key, code, min, max, step) = cmd {
+                    ui.steam_drag = Some(ui::SteamDrag { key, code, track: rect, min, max, step });
+                    ui.steam_slide_to(x);
+                    dirty = true;
+                    continue;
+                }
                 // Connecting takes up to 35 s: meanwhile the pages still open, only a second request has to wait.
                 if worker.is_some()
                     && (matches!(
@@ -913,6 +1027,10 @@ fn run() -> Result<()> {
                             | Command::Install(_)
                             | Command::Transfer(..)
                             | Command::ReadAll
+                            | Command::SteamPut(..)
+                            | Command::SteamPick(_)
+                            | Command::SteamSave
+                            | Command::SteamAct(_)
                     ) || matches!(cmd, Command::Run(a) if !quiet(a)))
                 {
                     ui.status = "Still working on the last one…";
@@ -1001,6 +1119,18 @@ fn run() -> Result<()> {
         }
         if !active {
             ui.drag = None;
+            ui.steam_drag = None;
+        }
+        if worker.is_none() && let Some(task) = ui.steam_commit.take() {
+            ui.status = match task.saying() {
+                "" => ui.status,
+                text => text,
+            };
+            worker = thread::Builder::new().stack_size(512 * 1024).spawn(move || task.run()).ok();
+            if worker.is_none() {
+                ui.status = "That did not work"
+            }
+            dirty = true;
         }
         if ui.glance != glance_read {
             glance_read = ui.glance;
@@ -1322,6 +1452,39 @@ fn controls() {
     }
     assert!(activate(&mut ui, Command::Run(Action::Mute)) == Some(Action::Mute));
 }
+#[test]
+fn steam_setting_rows_write_and_update_at_once() {
+    let mut ui = Panel::default();
+    ui.view = View::SteamSettings(12);
+    ui.rows = vec![Row { key: "cloud_enabled".into(), detail: "1".into(), ..Default::default() }];
+    let task = begin(&mut ui, Command::SteamPut("cloud_enabled", "0", 0));
+    assert!(matches!(
+        task,
+        Some(Task::Setting { ref key, ref value, kind }) if key == "cloud_enabled" && value == "0" && kind == "b"
+    ));
+    assert_eq!(ui.rows[0].detail, "0");
+    // a menu opens with the options the client knows and picking writes the value
+    ui.rows.push(Row {
+        key: "@regions".into(),
+        detail: "[{\"id\":14,\"label\":\"Vienna\"}]".into(),
+        ..Default::default()
+    });
+    ui.rows.push(Row { key: "download_region".into(), detail: "14".into(), ..Default::default() });
+    activate(&mut ui, Command::SteamSheet("download_region", "Download region", 1));
+    assert_eq!(ui.steam_sheet.as_ref().unwrap().options.len(), 1);
+    let task = begin(&mut ui, Command::SteamPick(0));
+    assert!(matches!(task, Some(Task::Setting { .. })));
+    assert!(ui.steam_sheet.is_none());
+    // a text field opens on the current value and saves what is typed
+    ui.rows.push(Row { key: "download_throttle_rate".into(), detail: "1000".into(), ..Default::default() });
+    activate(&mut ui, Command::SteamField("download_throttle_rate", "Limit", 1, true));
+    let task = begin(&mut ui, Command::SteamSave);
+    assert!(matches!(task, Some(Task::Setting { ref value, kind: "i", .. }) if value == "1000"));
+    // clearing the download cache asks first
+    assert!(begin(&mut ui, Command::SteamAct("_clear_download_cache")).is_none());
+    assert!(ui.ask.is_some());
+}
+
 #[test]
 fn all_pages_stay_in_quest_and_warn_for_steam() {
     let mut ui = Panel::default();

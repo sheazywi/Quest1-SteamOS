@@ -70,29 +70,89 @@ pub fn page(kind: &str) -> Result<()> {
           String(App.m_CurrentUser?.strAccountName || '').slice(0, 64),
           !!settingsStore.m_FriendSettings?.bDoNotDisturbMode];"#
         }
-        // Steam's settings as its own pages show them; the panel only reads them.
+        // Steam's settings as its own pages show them, plus what its web stores hold for the pages the panel draws.
         "settings" => {
             r#"const c = settingsStore.m_ClientSettings ?? {}, f = settingsStore.m_FriendSettings ?? {};
+        const p = settingsStore.communityPreferences ?? {};
         const mine = ['voice_mic_device_name','voice_mic_input_gain','voice_speaker_output_gain','voice_push_to_talk_setting',
-          ...[0,1,2,3,4,5,6,7].map(i => 'controller_chat_radial_menu_option_' + i), 'accessibility_desktop_ui_scale',
+          ...[0,1,2,3,4,5,6,7].map(i => 'controller_chat_radial_menu_option_' + i),
+          'accessibility_desktop_ui_scale','accessibility_minimum_font_size','accessibility_high_contrast_mode',
+          'accessibility_reduce_motion','accessibility_mono_audio','accessibility_screen_reader_enabled',
           'disable_all_toasts','disable_toasts_in_game','play_sound_on_toast','achievement_notification_toast',
-          'controllerconnect_notification_toast','controller_low_battery_notification_toast','logged_in_as_user_notification_toast',
-          'download_rate_bits_per_s','download_throttle_rate','download_while_app_running','download_throttle_while_streaming',
-          'show_screenshot_manager','enable_overlay','overlay_toolbar_list_view','overlay_restore_browser_tabs',
-          'always_use_gamepadui_overlay','overlay_scale_interface','web_browser_home','overlay_fps_counter_corner',
-          'enable_screenshot_notification','enable_screenshot_sound','save_uncompressed_screenshots','default_ping_rate',
-          'steam_networking_share_ip','gamerecording_background_mode','library_home_big_art','show_store_content_on_home',
-          'library_whats_new_show_only_product_updates','enable_dpi_scaling','run_at_startup','start_in_big_picture_mode',
-          'always_show_user_chooser','enable_marketing_messages','smooth_scroll_webviews','enable_gpu_accelerated_webviews',
-          'enable_hardware_video_decoding'];
-        const friends = ['bNotifications_ShowIngame','bNotifications_ShowOnline','bNotifications_ShowMessage',
-          'bNotifications_ShowChatRoomNotification','nChatFlashMode','nChatFontSize','bCategorizeInGameFriendsByGame',
-          'bHideOfflineFriendsInTagGroups','bHideCategorizedFriends','bSignIntoFriends','bAnimatedAvatars','bCompactFriendsList',
-          'bCompactQuickAccess','bAlwaysNewChatWindow','bDisableEmbedInlining','bRememberOpenChats','bDisableSpellcheck',
-          'bDisableRoomEffects'];
-        return [...mine.map(k => [k, c[k]]), ...friends.map(k => [k, f[k]])]
-          .filter(v => ['boolean','number','string'].includes(typeof v[1]))
-          .map(([k, v]) => [k, String(typeof v === 'boolean' ? +v : v).slice(0, 120)]);"#
+          'achievement_notification_sound','controllerconnect_notification_toast','controllerconnect_notification_sound',
+          'controller_low_battery_notification_toast','controller_low_battery_notification_sound',
+          'logged_in_as_user_notification_toast','logged_in_as_user_notification_sound',
+          'download_region','download_throttle_rate','download_rate_bits_per_s','default_app_update_behavior',
+          'restrict_auto_updates','restrict_auto_updates_start','restrict_auto_updates_end','download_while_app_running',
+          'download_throttle_while_streaming','download_peer_content','enable_shader_precache',
+          'enable_shader_background_processing','shader_precached_size','cloud_enabled','show_screenshot_manager',
+          'enable_overlay','overlay_toolbar_list_view','overlay_restore_browser_tabs','always_use_gamepadui_overlay',
+          'overlay_scale_interface','overlay_key','web_browser_home','overlay_fps_counter_corner',
+          'overlay_fps_counter_detail_level','overlay_fps_counter_fps_graph','overlay_fps_counter_cpu_graph',
+          'overlay_fps_counter_allow_km_driver','overlay_fps_counter_scale_factor','overlay_fps_counter_saturation_factor',
+          'overlay_fps_counter_bgopacity','overlay_fps_counter_high_contrast','default_ping_rate','server_ping_rate',
+          'steam_networking_share_ip','enable_screenshot_notification','enable_screenshot_sound',
+          'save_uncompressed_screenshots','enable_avif_screenshots','screenshots_path',
+          'gamescope_include_steamui_in_screenshots','gamerecording_background_mode','library_home_big_art',
+          'show_store_content_on_home','library_whats_new_show_only_product_updates','show_copy_count_in_library',
+          'library_display_size','library_low_bandwidth_mode','library_low_perf_mode',
+          'library_disable_community_content','library_display_icon_in_game_list',
+          'ready_to_play_includes_streaming','show_steam_deck_info','start_page','enable_dpi_scaling',
+          'run_at_startup','start_in_big_picture_mode','always_show_user_chooser','enable_marketing_messages',
+          'smooth_scroll_webviews','enable_gpu_accelerated_webviews','enable_hardware_video_decoding',
+          'broadcast_permissions','broadcast_output_width','broadcast_output_height','broadcast_bitrate',
+          'broadcast_encoding_option','broadcast_record_all_video','broadcast_record_all_audio',
+          'broadcast_record_microphone','broadcast_show_upload_stats','broadcast_show_live_reminder',
+          'broadcast_chat_corner'];
+        const friends = ['bNotifications_ShowIngame','bSounds_PlayIngame','bNotifications_ShowOnline','bSounds_PlayOnline',
+          'bNotifications_ShowMessage','bSounds_PlayMessage','bNotifications_ShowChatRoomNotification',
+          'bSounds_PlayChatRoomNotification','bNotifications_EventsAndAnnouncements','bSounds_EventsAndAnnouncements',
+          'nChatFlashMode','nChatFontSize','bCategorizeInGameFriendsByGame','bHideOfflineFriendsInTagGroups',
+          'bHideCategorizedFriends','bForceAlphabeticFriendSorting','bSignIntoFriends','bAnimatedAvatars',
+          'bCompactFriendsList','bCompactQuickAccess','bAlwaysNewChatWindow','bDisableEmbedInlining','bRememberOpenChats',
+          'bDisableSpellcheck','bDisableRoomEffects','bSingleWindowMode'];
+        const community = ['bParenthesizeNicknames','eTextFilterSetting','bTextFilterIgnoreFriends'];
+        const out = [...mine.map(k => [k, c[k]]), ...friends.map(k => [k, f[k]]), ...community.map(k => [k, p[k]])];
+        const V = window.g_FriendsUIApp?.GetVoiceInterface?.() ?? window.g_FriendsUIApp?.m_VoiceChatStore;
+        if (V) {
+          const b = v => v ? 1 : 0;
+          const ptt = !!V.GetPushToTalkEnabled?.(), ptm = !!V.GetPushToMuteEnabled?.();
+          const voice = {
+            voice_input_gain: V.GetVoiceInputGain?.(),
+            voice_output_gain: V.GetVoiceOutputGain?.(),
+            voice_selected_mic: V.GetSelectedMic?.(),
+            voice_selected_output: V.GetSelectedOutputDevice?.(),
+            voice_transmission_type: ptm ? 2 : ptt ? 1 : 0,
+            voice_noise_gate: V.GetUseNoiseGateLevel?.(),
+            voice_ptt_sounds: b(V.GetPushToTalkOrMuteSoundsEnabled?.()),
+            voice_echo_cancellation: b(V.GetUseEchoCancellation?.()),
+            voice_noise_cancellation: b(V.GetUseNoiseCancellation?.()),
+            voice_agc: b(V.GetUseAutoGainControl?.())
+          };
+          for (const k in voice) out.push([k, voice[k]]);
+        }
+        const rp = window.RemotePlayStore_SteamUI?.settings?.bRemotePlayEnabled;
+        if (typeof rp === 'boolean') out.push(['enable_remote_play', rp]);
+        const st = settingsStore.settings ?? {};
+        if (Array.isArray(st.vecValidDownloadRegions)) {
+          out.push(['@regions', JSON.stringify(st.vecValidDownloadRegions.map(r => ({id: r.nRegionID, label: String(r.strRegionName ?? '')})))]);
+        }
+        if (Array.isArray(st.vecValidAutoUpdateRestrictHours)) {
+          out.push(['@hours', JSON.stringify(st.vecValidAutoUpdateRestrictHours.map(h => ({id: h.nHour, label: String(h.strDisplay ?? '')})))]);
+        }
+        try {
+          const devs = await navigator.mediaDevices.enumerateDevices();
+          const mic = [{label: 'Default', data: 'default'}], outs = [{label: 'Default', data: 'default'}];
+          for (const d of devs) {
+            const name = d.deviceId === 'communications' ? 'Communications' : (d.label || (d.kind === 'audioinput' ? 'Microphone' : 'Output'));
+            if (d.kind === 'audioinput' && d.deviceId !== 'default') mic.push({label: name, data: d.deviceId});
+            if (d.kind === 'audiooutput' && d.deviceId !== 'default') outs.push({label: name, data: d.deviceId});
+          }
+          out.push(['@mics', JSON.stringify(mic)], ['@outputs', JSON.stringify(outs)]);
+        } catch {}
+        out.push(['_toasts', (c.disable_all_toasts ? '1' : '0') + (c.disable_toasts_in_game ? '1' : '0')]);
+        return out.filter(v => ['boolean','number','string'].includes(typeof v[1]))
+          .map(([k, v]) => [k, String(typeof v === 'boolean' ? +v : v).slice(0, 8000)]);"#
         }
         "downloads" => {
             r#"const now = downloadsStore.LocalDownloadOverview ?? {};
@@ -132,6 +192,114 @@ pub fn page(kind: &str) -> Result<()> {
 }
 pub fn catalog() -> Result<()> {
     page("catalog")
+}
+
+/// Checks a setting's key (the panel only passes its own names) and writes the JS string.
+fn js_str(text: &str) -> String {
+    serde_json::to_string(text).unwrap_or_else(|_| "\"\"".into())
+}
+/// Writes one of Steam's settings. `kind` is the protobuf field's kind: b bool, i int, f float, s/u string.
+/// Voice and Friends settings go through the stores Steam's own pages use; a client setting through the setter
+/// its own hook hands out (`GetClientSetting`), which builds the typed message the client expects.
+pub fn set(key: &str, value: &str, kind: &str) -> Result<()> {
+    if key.is_empty() || key.len() > 96 || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'@') {
+        return Err("bad setting".into());
+    }
+    if !matches!(kind, "" | "b" | "i" | "f" | "s" | "u") {
+        return Err("bad setting kind".into());
+    }
+    let body = format!(
+        r#"const key = {}, raw = {}, kind = {};
+        const S = window.settingsStore;
+        const truth = raw === '1' || raw === 'true';
+        const num = Number(raw);
+        const val = k => k === 'b' ? truth : (k === 'i' ? Math.trunc(num) : (k === 'f' ? num : raw));
+        if (key === '_toasts') {{
+          if (!S) throw new Error('unavailable');
+          const a = S.GetClientSetting('disable_all_toasts'), g = S.GetClientSetting('disable_toasts_in_game');
+          if (!a || !g) throw new Error('unknown');
+          a[1](raw[0] === '1');
+          g[1](raw[1] === '1');
+          return true;
+        }}
+        if (key === '_clear_download_cache') {{
+          await SteamClient.Settings.ClearDownloadCache();
+          return true;
+        }}
+        if (key === 'enable_remote_play') {{
+          await SteamClient.RemotePlay.SetRemotePlayEnabled(truth);
+          return true;
+        }}
+        if (key === 'bSingleWindowMode') {{
+          await SteamClient.Messaging.PostMessage('LibraryCommands', 'ToggleDockedMode', JSON.stringify({{checked: truth}}));
+          return true;
+        }}
+        if (key.startsWith('voice_')) {{
+          const V = window.g_FriendsUIApp?.GetVoiceInterface?.() ?? window.g_FriendsUIApp?.m_VoiceChatStore;
+          if (!V) throw new Error('voice unavailable');
+          switch (key) {{
+            case 'voice_input_gain': V.SetVoiceInputGain(num); break;
+            case 'voice_output_gain': V.SetVoiceOutputGain(num); break;
+            case 'voice_selected_mic': V.SetSelectedMic(raw); break;
+            case 'voice_selected_output': V.SetSelectedOutput(raw); break;
+            case 'voice_transmission_type': {{
+              const t = Math.trunc(num);
+              if (t === 2) {{
+                SteamClient.WebChat?.SetPushToMuteEnabled?.(true);
+                V.SetPushToMuteEnabled(true);
+              }} else {{
+                const ptt = t === 1;
+                SteamClient.WebChat?.SetPushToTalkEnabled?.(ptt);
+                V.SetPushToTalkEnabled(ptt);
+              }}
+              break;
+            }}
+            case 'voice_noise_gate': V.SetUseNoiseGateLevel(Math.trunc(num)); break;
+            case 'voice_ptt_sounds': V.SetPushToTalkOrMuteSoundsEnabled(truth); break;
+            case 'voice_echo_cancellation': V.SetUseEchoCancellation(truth); break;
+            case 'voice_noise_cancellation': V.SetUseNoiseCancellation(truth); break;
+            case 'voice_agc': V.SetUseAutoGainControl(truth); break;
+            default: throw new Error('unknown voice setting');
+          }}
+          return true;
+        }}
+        if (!S) throw new Error('unavailable');
+        const community = ['bParenthesizeNicknames', 'eTextFilterSetting', 'bTextFilterIgnoreFriends'];
+        if (community.includes(key)) {{
+          S.UpdateCommunityPreference(key, val(kind));
+          return true;
+        }}
+        const friends = ['bNotifications_ShowIngame','bSounds_PlayIngame','bNotifications_ShowOnline','bSounds_PlayOnline',
+          'bNotifications_ShowMessage','bSounds_PlayMessage','bNotifications_ShowChatRoomNotification',
+          'bSounds_PlayChatRoomNotification','bNotifications_EventsAndAnnouncements','bSounds_EventsAndAnnouncements',
+          'nChatFlashMode','nChatFontSize','bCategorizeInGameFriendsByGame','bHideOfflineFriendsInTagGroups',
+          'bHideCategorizedFriends','bForceAlphabeticFriendSorting','bSignIntoFriends','bAnimatedAvatars',
+          'bCompactFriendsList','bCompactQuickAccess','bAlwaysNewChatWindow','bDisableEmbedInlining','bRememberOpenChats',
+          'bDisableSpellcheck','bDisableRoomEffects'];
+        if (friends.includes(key)) {{
+          S.UpdateFriendSetting(key, val(kind));
+          return true;
+        }}
+        const g = S.GetClientSetting(key);
+        if (!g || typeof g[1] !== 'function') throw new Error('unknown setting');
+        let v = raw;
+        if (kind === 'b') v = truth;
+        else if (kind === 'i') v = Math.trunc(num);
+        else if (kind === 'f') v = num;
+        else if (kind === 's' || kind === 'u') v = raw;
+        else if (typeof g[0] === 'boolean') v = truth;
+        else if (typeof g[0] === 'number' && Number.isInteger(g[0])) v = Math.trunc(num);
+        else if (typeof g[0] === 'number') v = num;
+        await g[1](v);
+        return true;"#,
+        js_str(key),
+        js_str(value),
+        js_str(kind),
+    );
+    if call(&body)? != true {
+        return Err("the setting was not changed".into());
+    }
+    Ok(())
 }
 
 /// What Steam asks while a game starts on the PC (2026-12-14). It asks through callbacks whose dialogs are drawn in
@@ -370,6 +538,13 @@ fn names_as_the_kernel_keeps_them() {
     assert!(is_comm("streaming_clien\n", STREAM));
     assert!(is_comm("vrlinkrunthread\n", VRLINK));
     assert!(!is_comm("streaming\n", STREAM));
+}
+#[test]
+fn setting_keys_are_plain_and_values_are_escaped() {
+    assert_eq!(js_str("a\"b\\c\nd"), "\"a\\\"b\\\\c\\nd\"");
+    assert!(set("bad key", "1", "b").is_err());
+    assert!(set("enable_overlay", "1", "x").is_err());
+    assert!(set("", "1", "b").is_err());
 }
 #[test]
 fn selection() {
