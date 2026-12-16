@@ -32,6 +32,10 @@ fn read(path: &str) -> String {
 /// The panels' rate chosen at boot, by the rule of quest1_refresh.h: 90 only when the Samsung panel's device tree
 /// says 90 and the DSI bit clock matches it.
 pub fn panel_rate() -> u32 {
+    static RATE: std::sync::OnceLock<u32> = std::sync::OnceLock::new(); // fixed for the boot
+    *RATE.get_or_init(read_panel_rate)
+}
+fn read_panel_rate() -> u32 {
     let mode = fs::read(
         "/proc/device-tree/soc/qcom,mdss_mdp@c900000/qcom,mdss_dsi_sdc_lightman_video/qcom,mdss-dsi-panel-framerate",
     )

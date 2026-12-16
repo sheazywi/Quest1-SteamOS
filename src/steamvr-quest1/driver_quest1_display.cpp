@@ -399,6 +399,7 @@ void XrBackend::FrameThread()
 		fei.layers = layers;
 		pxrEndFrame(session, &fei);
 
+		static const int panelHz = q1_panel_rate(); // chosen at boot
 		double now = MonotonicSeconds();
 		// With direct scanout (the default) vrcompositor's frames go to Monado through the compat layer, not through
 		// this loop: it only keeps the OpenXR session going. After a second without a frame through it, one frame
@@ -406,7 +407,7 @@ void XrBackend::FrameThread()
 		// 2026-12-05: at 72 Hz, ~12 IPC round trips a frame to Monado (715 context switches a second, 5.8 % of a core
 		// here and as much in Monado's IPC thread) for 0 frames through it.
 		if (now - lastThrough > 1.0) {
-			std::this_thread::sleep_for(std::chrono::microseconds(7 * 1000000 / q1_panel_rate()));
+			std::this_thread::sleep_for(std::chrono::microseconds(7 * 1000000 / panelHz));
 		} else if (access("/tmp/quest1-panels-off", F_OK) == 0) {
 			// Panels off (Monado's /tmp/quest1-panels-off: not worn, or standby) and no Steam Link VR stream: the
 			// rate the compat layer then holds vrcompositor to (quest1_display_present.c). While a stream runs it
@@ -415,7 +416,7 @@ void XrBackend::FrameThread()
 			const bool streaming = stat("/tmp/quest1-streaming", &st) == 0 &&
 			                       time(nullptr) - st.st_mtime < 3; // refreshed every second by the layer
 			if (!streaming)
-				std::this_thread::sleep_for(std::chrono::microseconds(7 * 1000000 / q1_panel_rate()));
+				std::this_thread::sleep_for(std::chrono::microseconds(7 * 1000000 / panelHz));
 		}
 		if (now - statsSince > 5.0) {
 			Log("quest1: %.1f SteamVR frames/s shown, %llu without their render pose\n", shown / (now - statsSince),
