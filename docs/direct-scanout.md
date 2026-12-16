@@ -26,6 +26,30 @@ pixel clock, vsync intervals, dropped frames, temperatures and wake cycles
 to a stock boot. A 90 Hz label alone proves nothing. Stop streaming before
 testing. Use the stock RAM boot image for recovery. Never flash the test.
 
+## 2026-12-16 — 90 Hz on the headset
+
+First boot of the 90 Hz image (`fastboot boot`, nothing flashed), on the Samsung Lightman panel, about two
+minutes worn. Device tree 90, `dynamic_bitclk` 798,033,600, no MDSS underrun or timeout in dmesg, Monado and the
+layer at 90.000 Hz. The wearer's verdict on the picture is not recorded yet. The image also carries the kernel
+changes of 2026-12-01 to 12-05 (ION pool cap, kgsl-lazy, boot logo), which the kernel booted before did not.
+
+- Monado: warped + kept (not re-warped, head still) stayed at about 90 a second. Vsyncs missed: 34 as the
+  headset was put on, 3 six seconds later, none after. 4 late commits, at the start. Warp 2.1-2.2 ms of GPU
+  (max 3.4).
+- vrcompositor: 65-89 new frames a second, about 68 in the last minute. It does not fill 90. Frames shown a
+  period late (queued) reached 35 in a 2 s window.
+- `measured_fps` follows the commit rate (it drops when Monado keeps a frame): 89.7 in 10 of 24 worn samples,
+  69-89 in the others.
+- Hottest tsens 44 to 52 C while worn.
+
+Not measured: a 72 Hz run of the same scenes, the dashboard closed (it was shown nearly all the time), GPU load
+(`gpubusy` sampled this way gave constant, impossible values), a long soak, streaming.
+
+The panel rate is now also followed by q1apps, the dashboard and the driver's idle sleep, and VR Settings >
+General shows it. The stream client's mode stays at 72 Hz. Only the dashboard was installed on the headset: the
+installed driver, layer and Monado already had the 90 Hz guard. The driver's idle-sleep change has not been
+compiled (the headset's OpenVR headers are older than the driver needs).
+
 How SteamVR's frames reach the Quest 1 panels, and the plan for smooth head motion when vrcompositor
 renders below 72 fps.
 
