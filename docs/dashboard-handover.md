@@ -44,10 +44,13 @@ The method, page by page:
 4. Render the page to a PNG on the PC (below), look at it next to the reference, correct, repeat.
 5. Install on the headset and check the logs.
 
-Only numbers, colours and strings were taken. No Valve or Meta CSS, JavaScript, fonts, icons or images are in the
-repository, and Motiva Sans is not used. Keep it that way (AGENTS.md, section 3).
+No Valve or Meta CSS, JavaScript, fonts, icons or images are in the repository (AGENTS.md, section 3). Since
+2026-12-16 the panel ("Orbit") asks the user's own installed Steam and SteamVR for them **at run time**: `q1-ui fonts`
+pipes Steam's four Motiva Sans faces into the panel's memory (`ui/fonts.rs`), and `ui/icons.rs` reads named vector
+icons from `steamui/sp.js` and SteamVR's dashboard SVGs. Nothing of theirs is written to disk. After a client update a
+glyph that no longer resolves falls back on its own.
 
-**Icons** come from Google's Material Icons and two of Material Design Icons (both Apache 2.0, licences in
+**Fallback icons** (previews, or a name that no longer resolves) come from Google's Material Icons and two of Material Design Icons (both Apache 2.0, licences in
 `src/ui/icons/`). `tools/gen_icons.py` downloads the SVGs and turns them into Cairo path operations
 (`ui/material_icons.rs`). A few marks are drawn by hand in `ui/pen.rs`. To add one: add a line in `gen_icons.py`,
 run it, add the `Icon` variant and its arm in `material()`.
@@ -100,7 +103,7 @@ The C++ bridge is compiled **on the headset**, which has the OpenVR headers. To 
 ```sh
 g++ -std=c++17 -O2 -s -Wl,--gc-sections -I/opt/steamvr/tools/hellovr_vulkan_linux/src/openvr/headers \
   bridge.cpp libq1_panel.a -L/opt/steamvr/bin/linuxarm64 -Wl,-rpath,/opt/steamvr/bin/linuxarm64 \
-  -l:libopenvr_api.so -lvulkan -l:libcairo.so.2 -l:libturbojpeg.so.0 -lpthread -ldl -lm -o q1-panel
+  -l:libopenvr_api.so -lvulkan -l:libcairo.so.2 -l:libfreetype.so.6 -l:libturbojpeg.so.0 -lpthread -ldl -lm -o q1-panel
 ```
 
 4. Keep a copy of the two installed files, install each as `X.new` then `mv`, and restart only the dashboard:

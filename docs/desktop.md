@@ -1462,3 +1462,13 @@ Controller -> Material `sports_esports`, Keyboard -> Material `keyboard`, Downlo
 Settings -> Material `settings`. `tools/gen_icons.py` regenerated `material_icons.rs` (54 icons). Checked on the
 previews and `cargo test --lib`; not yet seen on the lenses.
 
+## Orbit: Steam's fonts and icons at run time, the layout of the headset captures (2026-12-16)
+
+The panel is now called Orbit. It takes Motiva Sans from the running Steam client (`q1-ui fonts`, a pipe into memory)
+and its icons from the installed client (`steamui/sp.js`, read in bounded 32 KiB pieces) and SteamVR's dashboard
+SVGs; nothing of Valve's is in the repository or written to disk. Layout follows the headset captures: a small rail that
+opens to the left, a wide dock, 2 px corners; Steam's own dashboard is in Quick settings. Merged with the 90 Hz refresh
+row. Checked: 65 tests; installed on the headset, 59/59 icons resolved, `q1-ui fonts` returns the four faces, q1-panel
+PSS 21 MB just after start (33 MB for the previous build after an hour, so not a like-for-like comparison). Not yet seen
+on the lenses.
+
