@@ -22,10 +22,11 @@
 //    headset shows (comp_window_mdp.c spect_tick, src/q1screencast). The cover turns dark blue for the session: that
 //    is what the stream shows when no VR frame comes (headset taken off and asleep), as the Frame's stream does. Its
 //    cursor is empty, and it takes the pointer 1 s after the last laser input, so no app's cursor is streamed either.
-// Usage (as steamos, SteamVR running): DISPLAY=:1 q1apps. Env: Q1A_HZ (max uploads per second per app, 72),
+// Usage (as steamos, SteamVR running): DISPLAY=:1 q1apps. Env: Q1A_HZ (max uploads per second per app, panel rate),
 // Q1A_WIDTH (overlay width in m, 2.67), Q1A_DEBUG=1. Exits when SteamVR quits (systemd starts it again).
 #include "q1frames.h"
 #include "q1overlay.h"
+#include "../monado/src/xrt/compositor/main/quest1_refresh.h"
 
 #include <X11/Xatom.h>
 #include <X11/Xlib-xcb.h>
@@ -102,8 +103,8 @@ static XID front; // the app raised under the cover, with the keyboard focus
 static Gfx gfx;
 static bool gfx_ready;
 static float width_m = 2.67f;
-static double min_dt = 1.0 / 72; // the panels refresh at 72 Hz: a 60 fps app whose frames come a little unevenly
-                                 // lost some under a 60 cap (2026-12-05)
+static double min_dt = 1.0 / q1_panel_rate(); // the panels' refresh rate: a 60 fps app whose frames come a little
+                                               // unevenly lost some under a 60 cap (2026-12-05)
 static Atom a_pid, a_net_name, a_utf8, a_icon, a_protocols, a_delete;
 
 struct Shm {

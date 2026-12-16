@@ -59,6 +59,8 @@ struct crtc {
 	int gamma_size;
 };
 
+// HZ stays 72 with 90 Hz panels too: it is the mode the stream client asks the PC to encode, and the decoder
+// has no room for more (2026-12-16).
 enum { CRTC = 31, ENCODER = 32, CONNECTOR = 33, W = 1920, H = 1080, HZ = 72 };
 
 static char node[] = "/dev/null";

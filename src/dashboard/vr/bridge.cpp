@@ -14,6 +14,7 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#include "../../monado/src/xrt/compositor/main/quest1_refresh.h"
 using namespace vr;
 
 struct Q1SysBtnShm {
@@ -95,7 +96,8 @@ static VROverlayHandle_t railPanel, dockPanel, grabBar;
 static HmdMatrix34_t anchorM = {{{1, 0, 0, 0}, {0, 1, 0, 1.4f}, {0, 0, 1, -1.8f}}};
 static bool partsDirty = true, partsLayout = true, partsShown, grabLit, grabShownLit;
 // Where the hand will be at the display time of the frame being built (one panel period); see device_pose.
-static float poseAheadS = 1.f / 71.82f;
+// Until the first tick: one period of the panels' nominal rate (frame_tick then uses the measured one).
+static float poseAheadS = 1.f / q1_panel_rate();
 static vr::TrackedDeviceIndex_t grabDevice = vr::k_unTrackedDeviceIndexInvalid;
 static float grabLocal[3];
 static bool grabPulled; // the trigger was seen down: seeing it up ends the drag
@@ -462,7 +464,7 @@ static bool real_vsync(int64_t *vsync, int64_t *period)
         int64_t p = __atomic_load_n(&vsyncPage->period_ns, __ATOMIC_RELAXED);
         __atomic_thread_fence(__ATOMIC_ACQUIRE);
         if (__atomic_load_n(&vsyncPage->seq, __ATOMIC_RELAXED) != s0) continue;
-        if (v <= 0 || p < 12000000 || p > 16000000 || mono_ns() - v > 500000000ll) return false;
+        if (v <= 0 || !q1_valid_period(p) || mono_ns() - v > 500000000ll) return false;
         *vsync = v;
         *period = p;
         return true;
@@ -480,7 +482,8 @@ extern "C" int64_t frame_tick(int64_t *period_ns)
         int64_t from = now + lead;
         tickNext = vs + (from > vs ? (from - vs + per - 1) / per : 0) * per;
     } else {
-        if (tickPeriod == 0) tickPeriod = 13924000; // the panels' 71.82 Hz
+        if (tickPeriod == 0) // no vsync published: 72 Hz panels run at 71.82, the 90 Hz mode at its nominal rate
+            tickPeriod = q1_panel_rate() == 90 ? 1000000000 / 90 : 13924000;
         if (tickNext == 0) tickNext = now;
         while (tickNext <= now + lead) tickNext += tickPeriod;
     }

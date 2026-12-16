@@ -29,6 +29,20 @@ fn read(path: &str) -> String {
         .trim()
         .to_string()
 }
+/// The panels' rate chosen at boot, by the rule of quest1_refresh.h: 90 only when the Samsung panel's device tree
+/// says 90 and the DSI bit clock matches it.
+pub fn panel_rate() -> u32 {
+    let mode = fs::read(
+        "/proc/device-tree/soc/qcom,mdss_mdp@c900000/qcom,mdss_dsi_sdc_lightman_video/qcom,mdss-dsi-panel-framerate",
+    )
+    .is_ok_and(|b| b == [0, 0, 0, 90]);
+    let clock = number(&read("/sys/class/graphics/fb0/dynamic_bitclk"));
+    if mode && clock.is_some_and(|hz| (790_000_000..=806_000_000).contains(&hz)) {
+        90
+    } else {
+        72
+    }
+}
 fn number(text: &str) -> Option<u64> {
     text.split_whitespace().next()?.parse().ok()
 }

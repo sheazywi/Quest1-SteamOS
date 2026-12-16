@@ -49,7 +49,7 @@ const PAGES: [&str; 9] =
 const DEVELOPER: usize = 7;
 const STEAM_LINK: usize = 8;
 const GENERAL: &[Line] = &[
-    info("Refresh Rate", "72 Hz", "", ""),
+    info("Refresh Rate", "", "", ""), // the text is the boot's rate, filled in when drawn
     info("Motion Smoothing", "Not Supported", "steamvr", "motionSmoothing"),
     info("Render Resolution", "Auto", "steamvr", "supersampleManualOverride"),
     sw("SteamVR Home", "steamvr", "enableHomeApp", false),
@@ -210,6 +210,11 @@ impl Panel {
             let v = this.vr_line(l);
             match l.control {
                 Control::Info(text) => {
+                    let text = match l.label {
+                        "Refresh Rate" if crate::device::panel_rate() == 90 => "90 Hz, set at boot",
+                        "Refresh Rate" => "72 Hz, set at boot",
+                        _ => text,
+                    };
                     p.put(Rect(right - 260, y, 260, 52), 14, 0xffffff, true, Align::Right, text);
                 }
                 _ if held => {

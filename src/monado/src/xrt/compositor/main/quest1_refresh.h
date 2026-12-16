@@ -29,5 +29,11 @@ static inline int q1_panel_rate(void)
 	unsigned int bitclk = 0;
 	int ok = fscanf(f, "%u", &bitclk) == 1;
 	fclose(f);
+	static int warned;
+	if ((!ok || q1_clock_rate(90, bitclk) != 90) && !warned) {
+		warned = 1;
+		fprintf(stderr, "quest1: WARNING: the device tree says 90 Hz but the DSI bit clock is %u Hz, "
+		                "not 790-806 MHz: pacing at 72 Hz\n", bitclk);
+	}
 	return ok ? q1_clock_rate(90, bitclk) : 72;
 }

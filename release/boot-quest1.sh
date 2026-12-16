@@ -3,7 +3,7 @@
 # Only "fastboot boot": the image goes to RAM, nothing is written to the headset.
 # Rebooting the headset brings back its normal system.
 HERE=$(cd "$(dirname "$0")" && pwd)
-IMG=$HERE/boot-native-holo.img
+IMG=$HERE/${Q1_IMAGE:-boot-native-holo.img}
 cd "$HERE" || exit 1
 
 echo
@@ -11,7 +11,7 @@ echo " Quest1-SteamOS - boot native SteamOS on an Oculus Quest 1"
 echo " Nothing is flashed: the headset goes back to its normal system on the next reboot."
 echo
 die() { echo "[!] $*"; exit 1; }
-[ -f "$IMG" ] || die "boot-native-holo.img must be in the same folder as this script."
+[ -f "$IMG" ] || die "${IMG##*/} must be in the same folder as this script."
 
 # fastboot/adb: ./platform-tools, then PATH, else Google's platform-tools
 if [ -x "$HERE/platform-tools/fastboot" ]; then
