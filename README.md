@@ -121,6 +121,7 @@ the headset they are used from its own partitions, mounted read-only.
 | Page | Contents |
 | --- | --- |
 | [Steam Frame stack](docs/steamframe-stack.md) | How the Steam Frame's software is put together, and what the Quest needs from it |
+| [Steam web processes](docs/steam-web-processes.md) | vrdashboard, vrwebhelper and steamwebhelper: launch chain, overlay config, the VRHTML JavaScript bridge |
 | [SteamVR port](docs/steamvr-port.md) | Running Valve's arm64 SteamVR on the Quest 1 |
 | [Steam on the GPU](docs/steam-gpu.md) | The Steam client UI on the Adreno |
 | [Adreno Vulkan extensions](docs/adreno-vk-extensions.md) | The Adreno 540 driver's hidden extensions and timeline semaphores |
