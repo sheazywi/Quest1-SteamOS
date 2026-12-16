@@ -36,7 +36,6 @@ impl Rect {
     }
 }
 /// The pill of the tab a page is on, or pointed at: white at 15 % over the page.
-const TAB_LIT: u32 = 0x31353a;
 /// One tab of a strip. `width` 0: as wide as its words.
 pub(super) struct Tab<'a> {
     pub name: &'a str,
@@ -119,69 +118,74 @@ impl Panel {
         }
         total
     }
-    /// Steam's strip of tabs, `y` its top (58 high): the pills centred 2 apart, between the chevrons that step a tab
-    /// back and on, as the controllers' LB and RB do (measured on Home and the Library, 2026-12-14).
+    /// Library and Home share a 42 px strip. Derive widths from the selected
+    /// face, including counts, before centring the group between the arrows.
     pub(super) fn tab_strip(&mut self, p: &Pen, y: i32, tabs: &[Tab], step: (Command, Command)) {
-        let wide = |s: &str| p.width(12, true, s) + (s.chars().count() as i32 - 1) / 2;
-        let widths: Vec<i32> = tabs
-            .iter()
-            .map(|t| match (t.width, &t.count) {
-                (0, Some(count)) => 16 + wide(t.name) + 8 + wide(count) + 16,
-                (0, None) => 16 + wide(t.name) + 16,
-                (width, _) => width,
-            })
-            .collect();
-        let total: i32 = widths.iter().sum::<i32>() + 2 * (tabs.len() as i32 - 1);
+        let sz = if self.view == View::Home { 9 } else { 10 };
+        let wide = |s: &str| p.width(sz, true, s) + (s.chars().count() as i32 * 3 / 10);
+        let unread = self.vr_stream_active && self.posts.iter().any(|post| post.time > self.news_seen);
+        let dot = |t: &Tab| t.cmd == HomeTab(0) && unread;
+        let width = |t: &Tab| {
+            let count = t.count.as_deref().map_or(0, |s| 6 + wide(s));
+            let badge = t.badge.map_or(0, |n| 31 + wide(&n.to_string()));
+            (22 + wide(t.name) + count + badge + if dot(t) { 12 } else { 0 }).max(t.width)
+        };
+        let total = tabs.iter().map(width).sum::<i32>() + 2 * (tabs.len() as i32 - 1);
         let mut x = MAIN_X + (MAIN_W - total) / 2;
-        for (t, w) in tabs.iter().zip(widths) {
-            let r = Rect(x, y + 12, w, 34);
+        for t in tabs {
+            let w = width(t);
+            let r = Rect(x, y + 9, w, 25);
             x += w + 2;
-            let lit = self.zone(r, t.cmd) || t.chosen;
-            if lit {
-                p.round(r, TAB_LIT, 17);
+            let pointed = self.zone(r, t.cmd);
+            if pointed || t.chosen {
+                p.shade(r, 0xffffff, if pointed { 0.27 } else { 0.15 }, 13);
             }
-            let ink = if lit { 0xffffff } else { 0xdcdedf };
-            p.spaced(Rect(r.0 + 16, r.1, r.2 - 16, r.3), 12, ink, 0.5, Align::Left, t.name);
+            let ink = if pointed || t.chosen { 0xffffff } else { BODY };
+            let label = Rect(r.0 + 11, r.1, w - 11, r.3);
+            let end = label.0 + p.spaced(label, sz, ink, 0.30, Align::Left, t.name);
             if let Some(count) = &t.count {
-                let at = r.0 + 16 + wide(t.name) + 8;
-                p.spaced(Rect(at, r.1, r.right() - at, r.3), 12, MUTED, 0.5, Align::Left, count);
+                p.spaced(Rect(end + 6, r.1, w, r.3), sz, MUTED, 0.3, Align::Left, count);
+            }
+            if dot(t) {
+                p.circle(r.right() - 10, r.1 + 12, 4, BLUE);
             }
             if let Some(playing) = t.badge {
-                let b = Rect(r.0 + 80, r.1 + 6, 46, 22);
-                p.round(b, if t.chosen { GREEN } else { 0x236c39 }, 11);
-                p.icon_sized(b.0 + 17, b.1 + 11, 16, Icon::Friends, 0xffffff, GREEN);
-                p.put(Rect(b.0 + 27, b.1, 16, b.3), 12, 0xffffff, true, Align::Center, &playing.to_string());
+                let b = Rect(end + 6, r.1 + 4, r.right() - end - 12, 17);
+                p.round(b, if t.chosen { GREEN } else { 0x236c39 }, 9);
+                p.icon_sized(b.0 + 11, b.1 + 8, 12, Icon::Friends, LIGHT, GREEN);
+                p.put(Rect(b.0 + 18, b.1, b.2 - 20, b.3), 10, LIGHT, true, Align::Center, &playing.to_string());
             }
         }
-        for (x, icon, cmd) in [(LEFT, Icon::Prev, step.0), (965, Icon::Next, step.1)] {
-            let r = Rect(x, y + 13, 32, 32);
+        for (x, icon, cmd) in [(LEFT, Icon::Prev, step.0), (RIGHT - 32, Icon::Next, step.1)] {
+            let r = Rect(x, y + 5, 32, 32);
             let on = self.zone(r, cmd);
-            p.icon_sized(r.0 + 16, r.1 + 16, 32, icon, if on { LIGHT } else { MUTED }, BG);
+            // On the local Home page the arrows appear only on focus.
+            if self.view != View::Home || self.vr_stream_active || on {
+                p.icon_sized(r.0 + 16, r.1 + 16, 22, icon, if on { LIGHT } else { MUTED }, BG);
+            }
         }
     }
-    /// Steam's radio row: joined segments 40 high in a 2 px frame, the chosen one white with black text.
     pub(super) fn radio_bar(&mut self, p: &Pen, y: i32, list: &[(&str, i32, Command)], now: usize) {
         let total: i32 = list.iter().map(|v| v.1).sum();
         let mut x = MAIN_X + (MAIN_W - total) / 2;
-        let whole = Rect(x, y, total, 40);
-        p.round(whole, 0x282c2f, 20);
-        p.round(Rect(whole.0 + 2, y + 2, total - 4, 36), SURFACE2, 18);
+        let whole = Rect(x, y, total, 30);
+        p.round(whole, 0x282c2f, 15);
+        p.round(Rect(whole.0 + 2, y + 2, total - 4, 26), SURFACE2, 13);
         for (i, &(text, w, cmd)) in list.iter().enumerate() {
-            let r = Rect(x, y, w, 40);
+            let r = Rect(x, y, w, 30);
             x += w;
             let lit = self.zone(r, cmd) || i == now;
             if i > 0 {
-                p.block(Rect(r.0, y, 2, 40), 0x282c2f);
+                p.block(Rect(r.0, y, 2, 30), 0x282c2f);
             }
             if lit {
-                // round at the bar's ends only
                 p.clip(r, || {
-                    let left = if i == 0 { 0 } else { 20 };
-                    let right = if i + 1 == list.len() { 0 } else { 20 };
-                    p.round(Rect(r.0 - left, y, w + left + right, 40), 0xffffff, 20);
+                    let left = if i == 0 { 0 } else { 15 };
+                    let right = if i + 1 == list.len() { 0 } else { 15 };
+                    p.round(Rect(r.0 - left, y, w + left + right, 30), 0xffffff, 15);
                 });
             }
-            p.put(r, 14, if lit { 0 } else { 0xdcdedf }, true, Align::Center, text);
+            p.put(r, 10, if lit { INK } else { BODY }, true, Align::Center, text);
         }
     }
     /// SteamVR's switch: two equal halves, the one that holds lit.

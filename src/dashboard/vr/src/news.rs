@@ -8,6 +8,19 @@ pub struct Post {
     pub summary: String,
     pub time: u64,
 }
+impl Post {
+    /// Older local caches have titles and summaries but no event type.
+    pub fn heading(&self) -> (&'static str, u32) {
+        let text = self.title.to_ascii_lowercase();
+        if text.contains("event") {
+            ("IN-GAME EVENT", 0xe1eab8)
+        } else if text.contains("update") || text.contains("patch") || text.contains("hotfix") {
+            ("REGULAR UPDATE", 0x8bc7ef)
+        } else {
+            ("NEWS", 0xdcdedf)
+        }
+    }
+}
 fn parse(bytes: &[u8], out: &mut Vec<Post>) {
     let Ok(value) = serde_json::from_slice::<Value>(bytes) else {
         return;

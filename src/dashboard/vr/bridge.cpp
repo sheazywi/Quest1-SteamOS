@@ -1,4 +1,5 @@
 #include <openvr.h>
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <chrono>
@@ -81,11 +82,15 @@ static void place_overlay(VROverlayHandle_t o, float dist, float down);
 // With the PC's screen behind it, it comes a little closer and lower.
 static float panelWidth = 2.25f, panelDist = 1.8f, panelDown = 0.06f, panelCurve = 0.24f;
 static void place_panel();
-// The dashboard is three windows cut out of the one 1024x608 texture (ui.rs), each an overlay of its own so it can sit
-// where SteamOS puts it: the page in front, the side menu carried round its left edge and closer, the dock under it,
-// closer still and tipped up to the eyes; a thin bar below takes hold of the whole. quickPanel is the page.
-struct Part { float x, y, w, h; }; // pixels of the texture, y from its top
-static const Part PAGE_PART = {76, 0, 948, 542}, RAIL_PART = {4, 38, 66, 500}, DOCK_PART = {112, 552, 860, 50};
+// Rust supplies the three cuts in logical panel pixels. The clear gutter to the
+// left lets the menu grow outwards while the page and dock stay under the laser.
+struct Part { int32_t x, y, w, h; };
+struct Layout { Part page, rail, dock, linkDock; uint32_t gutter; };
+static Layout layoutPx;
+static float texWidth, texHeight;
+static bool railExpanded, linkLayout;
+static constexpr float barWidth = 1.1f;
+static float barPixels, barHandle;
 static VROverlayHandle_t railPanel, dockPanel, grabBar;
 static HmdMatrix34_t anchorM = {{{1, 0, 0, 0}, {0, 1, 0, 1.4f}, {0, 0, 1, -1.8f}}};
 static bool partsDirty = true, partsLayout = true, partsShown, grabLit, grabShownLit;
@@ -327,7 +332,9 @@ static void poll_trigger(bool dashboardOpen)
     VREvent_t sev{};
     while (sys->PollNextEvent(&sev, sizeof(sev))) {
         if (standalone) {
-            if (sev.eventType == VREvent_DashboardRequested) {
+            // OpenVR 2.15.6 documents event 505 but omits the old enum name.
+            constexpr uint32_t dashboardRequested = 505;
+            if (sev.eventType == dashboardRequested) {
                 fprintf(stderr, "q1-panel: VREvent_DashboardRequested\n");
                 steam_tap();
             } else if (sev.eventType == VREvent_ButtonPress &&
@@ -649,15 +656,18 @@ extern "C" bool submit(uint64_t instance, uint64_t gpu, uint64_t device, uint64_
     return ok;
 }
 
-extern "C" bool show(uint32_t w, uint32_t h)
+extern "C" bool show(uint32_t w, uint32_t h, const Layout *layout)
 {
+    layoutPx = *layout;
+    texWidth = (float)w;
+    texHeight = (float)h;
     HmdVector2_t scale = {(float)w, (float)h};
     auto ov = VROverlay();
     // cairo's pixels are premultiplied by their alpha: the see-through backgrounds need it said (2026-12-14).
     if (panel) ov->SetOverlayFlag(panel, VROverlayFlags_IsPremultiplied, true);
     if (quickPanel) ov->SetOverlayFlag(quickPanel, VROverlayFlags_IsPremultiplied, true);
     if (panel) {
-        if (ov->SetOverlayWidthInMeters(panel, 2.25f) ||
+        if (ov->SetOverlayWidthInMeters(panel, 2.25f * texWidth / (texWidth - layoutPx.gutter)) ||
             ov->SetOverlayInputMethod(panel, VROverlayInputMethod_Mouse) ||
             ov->SetOverlayMouseScale(panel, &scale))
             return false;
@@ -677,7 +687,7 @@ extern "C" bool show(uint32_t w, uint32_t h)
     // The main panel as a normal overlay too: primary UI when SteamVR's dashboard
     // host is disabled (standalone), or shown by long press when it is enabled.
     if (!quickPanel)
-        ov->CreateOverlay("quest1.native.quick", "Quest Quick Panel", &quickPanel);
+        ov->CreateOverlay("quest1.native.quick", "Orbit", &quickPanel);
     if (quickPanel) {
         HmdMatrix34_t m = {{{1, 0, 0, 0}, {0, 1, 0, -panelDown}, {0, 0, 1, -panelDist}}};
         ov->SetOverlayTransformTrackedDeviceRelative(quickPanel, k_unTrackedDeviceIndex_Hmd, &m);
@@ -690,9 +700,9 @@ extern "C" bool show(uint32_t w, uint32_t h)
         ov->SetOverlayFlag(quickPanel, VROverlayFlags_MakeOverlaysInteractiveIfVisible, true);
         ov->SetOverlayFlag(quickPanel, VROverlayFlags_VisibleInDashboard, true);
         // made now, so that the first picture submitted reaches them too
-        make_part(&railPanel, "quest1.native.rail", "Quest Menu");
-        make_part(&dockPanel, "quest1.native.dock", "Quest Dock");
-        make_part(&grabBar, "quest1.native.grab", "Quest Grab Bar");
+        make_part(&railPanel, "quest1.native.rail", "Orbit Menu");
+        make_part(&dockPanel, "quest1.native.dock", "Orbit Dock");
+        make_part(&grabBar, "quest1.native.grab", "Orbit Handle");
     }
     if (standalone) {
         if (!quickPanel) return false;
@@ -720,9 +730,9 @@ static bool init_bar()
 {
     if (barPanel) return true;
     auto ov = VROverlay();
-    if (ov->CreateOverlay("quest1.native.bar", "Quest Bar", &barPanel) != VROverlayError_None)
+    if (ov->CreateOverlay("quest1.native.bar", "Orbit Bar", &barPanel) != VROverlayError_None)
         return false;
-    ov->SetOverlayWidthInMeters(barPanel, 1.1f);
+    ov->SetOverlayWidthInMeters(barPanel, barWidth);
     ov->SetOverlayInputMethod(barPanel, VROverlayInputMethod_Mouse);
     ov->SetOverlayCurvature(barPanel, 0.18f);
     ov->SetOverlayFlag(barPanel, VROverlayFlags_IsPremultiplied, true);
@@ -779,10 +789,11 @@ static void cut(VROverlayHandle_t o, const Part &p, float metres, float curve, c
 {
     auto ov = VROverlay();
     if (layout) {
-        VRTextureBounds_t bounds = {p.x / 1024.f, p.y / 608.f, (p.x + p.w) / 1024.f, (p.y + p.h) / 608.f};
+        const float x = (float)p.x + layoutPx.gutter;
+        VRTextureBounds_t bounds = {x / texWidth, p.y / texHeight, (x + p.w) / texWidth, (p.y + p.h) / texHeight};
         // SteamVR's laser coordinates run over the whole texture, bounds or not (ComputeOverlayIntersection, probed on the
         // headset 2026-12-15): with the texture's size as the scale they are the panel's own, in every window.
-        HmdVector2_t scale = {1024, 608};
+        HmdVector2_t scale = {texWidth, texHeight};
         ov->SetOverlayTextureBounds(o, &bounds);
         ov->SetOverlayMouseScale(o, &scale);
         ov->SetOverlayWidthInMeters(o, metres);
@@ -792,7 +803,7 @@ static void cut(VROverlayHandle_t o, const Part &p, float metres, float curve, c
     ov->SetOverlayTransformAbsolute(o, vr::TrackingUniverseStanding, &m);
 }
 
-// The grab bar: SteamVR's is a 12 px pill, grey, white and a tenth longer under the laser. The clear rows above and
+// The grab bar: a thin pill, grey, white and a tenth longer under the laser. The clear rows above and
 // below it are what the laser can hit.
 static void grab_look(bool lit)
 {
@@ -803,7 +814,7 @@ static void grab_look(bool lit)
         for (int y = 0; y < 40; y++)
             for (int x = 0; x < 440; x++) {
                 float nx = x + 0.5f < 6 ? 6 : x + 0.5f > 434 ? 434 : x + 0.5f;
-                float cover = 6.5f - std::hypot(x + 0.5f - nx, y + 0.5f - 20);
+                float cover = 2.5f - std::hypot(x + 0.5f - nx, y + 0.5f - 20);
                 uint8_t *p = px + (y * 440 + x) * 4;
                 p[0] = p[1] = p[2] = 255;
                 p[3] = (uint8_t)(255 * (cover < 0 ? 0 : cover > 1 ? 1 : cover));
@@ -814,7 +825,7 @@ static void grab_look(bool lit)
         drawn = err == VROverlayError_None;
     }
     ov->SetOverlayColor(grabBar, lit ? 1.f : 0.2f, lit ? 1.f : 0.22f, lit ? 1.f : 0.26f);
-    ov->SetOverlayWidthInMeters(grabBar, lit ? 0.55f : 0.5f);
+    ov->SetOverlayWidthInMeters(grabBar, lit ? 0.44f : 0.4f);
 }
 
 static bool make_part(VROverlayHandle_t *o, const char *key, const char *name)
@@ -845,36 +856,48 @@ static void sync_parts()
         grabDevice = vr::k_unTrackedDeviceIndexInvalid;
         return;
     }
-    if (!make_part(&railPanel, "quest1.native.rail", "Quest Menu") ||
-        !make_part(&dockPanel, "quest1.native.dock", "Quest Dock") ||
-        !make_part(&grabBar, "quest1.native.grab", "Quest Grab Bar"))
+    if (!make_part(&railPanel, "quest1.native.rail", "Orbit Menu") ||
+        !make_part(&dockPanel, "quest1.native.dock", "Orbit Dock") ||
+        !make_part(&grabBar, "quest1.native.grab", "Orbit Handle"))
         return;
     if (!partsDirty && !partsLayout && partsShown) return;
     const bool layout = partsLayout || !partsShown;
-    const float mpp = panelWidth / 1024.f; // metres per pixel of the texture
-    const float wide = PAGE_PART.w * mpp;
+    const Part &page = layoutPx.page;
+    const Part &dock = linkLayout ? layoutPx.linkDock : layoutPx.dock;
+    Part rail = layoutPx.rail;
+    if (railExpanded) {
+        rail.x -= (int)layoutPx.gutter;
+        rail.w += (int)layoutPx.gutter;
+    }
+    const float panelPixels = texWidth - layoutPx.gutter;
+    const float mpp = panelWidth / panelPixels;
+    const float wide = page.w * mpp;
     // The page's own cylinder: its radius from the curvature (width / 2 pi r), its left edge `half` round from the middle.
     const float radius = panelCurve > 0.01f ? wide / (6.2832f * panelCurve) : 50.f;
     const float half = wide / 2 / radius;
-    const float cx = (PAGE_PART.x + PAGE_PART.w / 2 - 512) * mpp, cy = (304 - PAGE_PART.h / 2) * mpp;
-    cut(quickPanel, PAGE_PART, wide, panelCurve, pose(cx, cy, 0, 0, 0), layout);
-    // The side menu goes on round the same axis past the page's edge, stuck to it: 3 cm nearer so the two do not
-    // cut into each other, 3 px of room between them.
-    const float near = radius - 0.03f, railWide = RAIL_PART.w * mpp;
-    const float round = half + (3 * mpp + railWide / 2) / near;
-    cut(railPanel, RAIL_PART, railWide, railWide / (6.2832f * near),
-        pose(cx - near * std::sin(round), (304 - RAIL_PART.y - RAIL_PART.h / 2) * mpp,
+    const float cx = (page.x + page.w * 0.5f - panelPixels * 0.5f) * mpp, cy = (texHeight * 0.5f - page.h * 0.5f) * mpp;
+    cut(quickPanel, page, wide, panelCurve, pose(cx, cy, 0, 0, 0), layout);
+    // Anchor the menu at its right edge so opening it never moves the page.
+    const float near = radius - 0.03f, railWide = rail.w * mpp;
+    const float round = half + ((page.x - rail.x - rail.w) * mpp + railWide / 2) / near;
+    cut(railPanel, rail, railWide, railWide / (6.2832f * near),
+        pose(cx - near * std::sin(round), (texHeight * 0.5f - rail.y - rail.h * 0.5f) * mpp,
              radius - near * std::cos(round), round, 0),
         layout);
-    // The dock: under the page, 25 cm nearer, tipped up 25 degrees, curved round the eyes.
-    const float bottom = (304 - PAGE_PART.h) * mpp;
-    const float dockWide = DOCK_PART.w * mpp * 0.9f, dockFar = panelDist - 0.25f > 0.5f ? panelDist - 0.25f : 0.5f;
-    cut(dockPanel, DOCK_PART, dockWide, dockWide / (6.2832f * dockFar), pose(cx, bottom - 0.09f, 0.25f, 0, -0.436f),
-        layout);
-    HmdMatrix34_t bar = mul(anchorM, pose(cx, bottom - 0.19f, 0.28f, 0, -0.436f));
+    // Local SteamVR has a wide taskbar on its own closer cylinder. The
+    // Steam Link control strip sits just below the page, at nearly its depth.
+    const float bottom = (texHeight * 0.5f - page.h) * mpp;
+    const float lift = linkLayout ? 0.03f : 0.25f;
+    const float tilt = linkLayout ? -0.18f : -0.436f;
+    const float dockWide = dock.w * mpp * (linkLayout ? 1.f : 0.90f);
+    const float dockFar = std::max(0.5f, panelDist - lift);
+    const float dockY = bottom - (linkLayout ? (dock.y - page.h + dock.h / 2) * mpp : 0.09f);
+    cut(dockPanel, dock, dockWide, dockWide / (6.2832f * dockFar),
+        pose(cx, dockY, lift, 0, tilt), layout);
+    HmdMatrix34_t bar = mul(anchorM, pose(cx, dockY - 0.084f, lift + 0.01f, 0, tilt));
     ov->SetOverlayTransformAbsolute(grabBar, vr::TrackingUniverseStanding, &bar);
     if (layout || grabLit != grabShownLit) {
-        if (layout) ov->SetOverlayCurvature(grabBar, 0.5f / (6.2832f * dockFar));
+        if (layout) ov->SetOverlayCurvature(grabBar, 0.4f / (6.2832f * dockFar));
         grab_look(grabLit);
         grabShownLit = grabLit;
     }
@@ -1011,12 +1034,23 @@ extern "C" bool setting_set(const char *section, const char *name, int kind, flo
     return err == VRSettingsError_None;
 }
 
+extern "C" void panel_layout(bool open, bool link)
+{
+    if (railExpanded == open && linkLayout == link) return;
+    railExpanded = open;
+    linkLayout = link;
+    partsLayout = true;
+    sync_parts();
+}
+
 extern "C" bool bar_submit(const uint8_t *pixels, uint32_t w, uint32_t h)
 {
     if (!pixels || !w || !h || !init_bar()) return false;
     auto ov = VROverlay();
     if (!barReady) {
         HmdVector2_t scale = {(float)w, (float)h};
+        barPixels = (float)w;
+        barHandle = h - layoutPx.dock.h;
         ov->SetOverlayMouseScale(barPanel, &scale);
     }
     if (ov->SetOverlayRaw(barPanel, (void *)pixels, w, h, 4) != VROverlayError_None) return false;
@@ -1596,8 +1630,13 @@ extern "C" int next_event(float *x, float *y)
             VRSystem()->AcknowledgeQuit_Exiting();
             return -1;
         }
-    // The three windows are cuts of the same 1024x608 texture as the dashboard overlay, and give its coordinates
-    // (see cut): same event numbers.
+    // A queued leave from the previous window can arrive after the new focus.
+    static VROverlayHandle_t pointerWindow;
+    auto left = [&](VROverlayHandle_t o) {
+        if (ev.eventType != VREvent_FocusLeave || pointerWindow != o) return false;
+        pointerWindow = 0;
+        return true;
+    };
     for (auto o : {quickPanel, railPanel, dockPanel})
         while (quickState == 2 && o && VROverlay()->PollNextOverlayEvent(o, &ev, sizeof(ev))) {
             if (ev.eventType == VREvent_Quit || ev.eventType == VREvent_OverlayClosed)
@@ -1605,7 +1644,8 @@ extern "C" int next_event(float *x, float *y)
             if (ev.eventType == VREvent_MouseButtonUp) grab_end();
             if (ev.eventType == VREvent_MouseMove || (ev.eventType == VREvent_MouseButtonDown &&
                 ev.data.mouse.button == VRMouseButton_Left)) {
-                *x = ev.data.mouse.x;
+                pointerWindow = o;
+                *x = ev.data.mouse.x - layoutPx.gutter;
                 *y = ev.data.mouse.y;
                 // In standalone mode quickPanel is the main panel (1/2); otherwise 7/8 so
                 // Back returns to the dashboard.
@@ -1614,8 +1654,8 @@ extern "C" int next_event(float *x, float *y)
                 return ev.eventType == VREvent_MouseMove ? 7 : 8;
             }
             // the trigger let go, or the laser off the panel: a slider held is let go
-            if (ev.eventType == VREvent_FocusLeave || (ev.eventType == VREvent_MouseButtonUp &&
-                ev.data.mouse.button == VRMouseButton_Left))
+            if (left(o)) return 10;
+            if (ev.eventType == VREvent_MouseButtonUp && ev.data.mouse.button == VRMouseButton_Left)
                 return 9;
             if (ev.eventType == VREvent_ScrollDiscrete || ev.eventType == VREvent_ScrollSmooth) {
                 *x = ev.data.scroll.xdelta;
@@ -1626,22 +1666,26 @@ extern "C" int next_event(float *x, float *y)
     while (barShown && VROverlay()->PollNextOverlayEvent(barPanel, &ev, sizeof(ev))) {
         if (ev.eventType == VREvent_Quit || ev.eventType == VREvent_OverlayClosed)
             return -1;
+        if (left(barPanel)) {
+            dragging = false;
+            return 10;
+        }
         // The grab handle is the bottom strip of the bar texture (drawn by Rust).
         if (ev.eventType == VREvent_MouseButtonUp && ev.data.mouse.button == VRMouseButton_Left) {
             dragging = false;
             continue;
         }
         if (ev.eventType == VREvent_MouseButtonDown &&
-            ev.data.mouse.button == VRMouseButton_Left && ev.data.mouse.y < 12 &&
-            ev.data.mouse.x > 330 && ev.data.mouse.x < 530) {
+            ev.data.mouse.button == VRMouseButton_Left && ev.data.mouse.y < barHandle &&
+            std::abs(ev.data.mouse.x - barPixels / 2) < barPixels / 8) {
             dragging = true;
             dragX = ev.data.mouse.x;
             dragY = ev.data.mouse.y;
             continue;
         }
         if (ev.eventType == VREvent_MouseMove && dragging) {
-            float mx = (ev.data.mouse.x - dragX) / 860.f * 1.1f;
-            float my = (ev.data.mouse.y - dragY) / 56.f * (1.1f * 56 / 860);
+            float mx = (ev.data.mouse.x - dragX) * barWidth / barPixels;
+            float my = (ev.data.mouse.y - dragY) * barWidth / barPixels;
             dragX = ev.data.mouse.x;
             dragY = ev.data.mouse.y;
             for (int i = 0; i < 3; i++)
@@ -1651,6 +1695,7 @@ extern "C" int next_event(float *x, float *y)
         }
         if (ev.eventType == VREvent_MouseMove || (ev.eventType == VREvent_MouseButtonDown &&
             ev.data.mouse.button == VRMouseButton_Left)) {
+            pointerWindow = barPanel;
             *x = ev.data.mouse.x;
             *y = ev.data.mouse.y;
             return ev.eventType == VREvent_MouseMove ? 4 : 5;
@@ -1666,13 +1711,14 @@ extern "C" int next_event(float *x, float *y)
             return -1;
         if (ev.eventType == VREvent_MouseMove || (ev.eventType == VREvent_MouseButtonDown &&
             ev.data.mouse.button == VRMouseButton_Left)) {
-            *x = ev.data.mouse.x;
+            pointerWindow = panel;
+            *x = ev.data.mouse.x - layoutPx.gutter;
             *y = ev.data.mouse.y;
             return ev.eventType == VREvent_MouseMove ? 1 : 2;
         }
         // the trigger let go, or the laser off the panel: a slider held is let go
-        if (ev.eventType == VREvent_FocusLeave || (ev.eventType == VREvent_MouseButtonUp &&
-            ev.data.mouse.button == VRMouseButton_Left))
+        if (left(panel)) return 10;
+        if (ev.eventType == VREvent_MouseButtonUp && ev.data.mouse.button == VRMouseButton_Left)
             return 9;
         // Thumbstick / trackpad: page the lists like the SteamOS dashboard does.
         if (ev.eventType == VREvent_ScrollDiscrete || ev.eventType == VREvent_ScrollSmooth) {
@@ -1713,7 +1759,7 @@ int main(int argc, char **argv)
     if (serr == VRSettingsError_None && !dashEnabled) standalone = true;
     auto result = standalone
         ? VROverlayError_InvalidHandle
-        : ov->CreateDashboardOverlay(key, "Quest", &panel, &icon);
+        : ov->CreateDashboardOverlay(key, "Orbit", &panel, &icon);
     if (result == VROverlayError_KeyInUse) {
         ov->ShowDashboard(key);
         rc = 0;
@@ -1725,7 +1771,7 @@ int main(int argc, char **argv)
             fprintf(stderr, "q1-panel: running standalone overlay (dashboard disabled)\n");
         }
         if (!quickPanel)
-            ov->CreateOverlay("quest1.native.quick", "Quest Quick Panel", &quickPanel);
+            ov->CreateOverlay("quest1.native.quick", "Orbit", &quickPanel);
         rc = panel_run();
         if (!closed) detach_panel();
     }

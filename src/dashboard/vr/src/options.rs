@@ -527,7 +527,9 @@ pub fn about() -> Vec<(&'static str, String)> {
         .and_then(|t| t.split('.').next()?.parse::<u64>().ok())
         .map(|s| format!("{} h {:02} min", s / 3600, s / 60 % 60));
     vec![
+        ("OS Name", field("NAME=")),
         ("SteamOS", version),
+        ("Dashboard", "Orbit".into()),
         ("Kernel", kernel.split('-').next().unwrap_or_default().trim().into()),
         ("Storage", disk.unwrap_or_default()),
         ("On for", up.unwrap_or_default()),

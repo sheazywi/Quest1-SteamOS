@@ -1,4 +1,5 @@
 mod detail;
+mod fonts;
 mod inbox;
 mod installs;
 mod led;
@@ -196,6 +197,7 @@ fn main() -> Result<()> {
             }
         }
         Some("menu") => menu::run(),
+        Some("fonts") => fonts::run(),
         Some("trim") => trim(),
         Some("catalog") => stream::catalog(),
         Some("friends" | "downloads" | "profile" | "settings") => stream::page(&std::env::args().nth(1).unwrap()),
@@ -237,6 +239,6 @@ fn main() -> Result<()> {
         Some("stop-stream") => stream::stop(),
         Some("vr-stream") => stream::vr_start(),
         Some("stop-vr-stream") => stream::vr_stop(),
-        _ => Err("expected patch, menu, catalog, friends, profile, settings, set, game, store, downloads, download, install-check, install, uninstall, notifications, stream, quality, desktop, stop-stream, vr-stream, stop-vr-stream or trim".into()),
+        _ => Err("expected patch, menu, fonts, catalog, friends, profile, settings, set, game, store, downloads, download, install-check, install, uninstall, notifications, stream, quality, desktop, stop-stream, vr-stream, stop-vr-stream or trim".into()),
     }
 }

@@ -7,9 +7,11 @@ use std::ffi::c_void;
 type C = *mut c_void;
 mod chrome;
 mod fetch;
+mod fonts;
 mod games;
 mod detail;
 mod home;
+mod icons;
 mod kit;
 mod pages;
 mod pen;
@@ -29,23 +31,41 @@ unsafe extern "C" {
     fn cairo_surface_flush(s: C);
     fn cairo_status(c: C) -> i32;
 }
-// The bottom dock alone, as its own surface: the size and place it has in the panel.
-pub const BAR_W: u32 = 860;
-pub const BAR_H: u32 = 50;
-const DOCK_X: i32 = 112;
-const DOCK_Y: i32 = 552;
-// The left rail column, measured on Steam's own VR dashboard (1024x608): a 54 px wide menu at (22, 88), 54 px per
-// entry, over a 76 px column of the page's own background.
-const RAIL_X: i32 = 16;
-const RAIL_Y: i32 = 44;
-const RAIL_W: i32 = 54;
-// The main surface starts where the rail's column ends: x = 76, 948 wide. Content is inset 26.5 px, as measured.
+// Measurements from the headset captures, 2026-12-16. The page stays fixed when the
+// rail opens to the left. Only the texture has a gutter, the panel keeps its coordinates.
 const MAIN_X: i32 = 76;
 const MAIN_W: i32 = W as i32 - MAIN_X;
 const SURFACE: i32 = 542;
-/// The corner radius of the three windows: the page, the side menu and the dock.
-const CORNER: i32 = 14;
-const TOPBAR_H: i32 = 40;
+const CORNER: i32 = 2;
+const TOPBAR_H: i32 = 30;
+const RAIL_W: i32 = 46;
+const RAIL_X: i32 = MAIN_X - 7 - RAIL_W;
+const RAIL_GAP: i32 = 5;
+const RAIL_H: i32 = 9 * RAIL_W + RAIL_GAP;
+const RAIL_Y: i32 = (SURFACE - RAIL_H) / 2;
+pub const BAR_W: u32 = 864;
+const DOCK_H: i32 = 50;
+const LINK_DOCK: Rect = Rect(MAIN_X + (MAIN_W - 156) / 2, DOCK_Y, 156, 28);
+const DOCK_X: i32 = MAIN_X + (MAIN_W - BAR_W as i32) / 2;
+const DOCK_Y: i32 = SURFACE + 10;
+pub const BAR_H: u32 = DOCK_H as u32 + 12; // standalone bar includes its own handle
+
+// One layout for the renderer, OpenVR texture bounds and pointer input. See bridge.cpp.
+#[repr(C)]
+pub struct Layout {
+    page: Rect,
+    rail: Rect,
+    dock: Rect,
+    link_dock: Rect,
+    gutter: u32,
+}
+pub const LAYOUT: Layout = Layout {
+    page: Rect(MAIN_X, 0, MAIN_W, SURFACE),
+    rail: Rect(RAIL_X, RAIL_Y, RAIL_W, RAIL_H),
+    dock: Rect(DOCK_X, DOCK_Y, BAR_W as i32, DOCK_H),
+    link_dock: LINK_DOCK,
+    gutter: crate::GUTTER,
+};
 const LEFT: i32 = MAIN_X + 27;
 const RIGHT: i32 = W as i32 - 27;
 #[derive(Default, PartialEq, Clone, Copy, Debug)]
@@ -82,6 +102,7 @@ pub enum View {
     StoreItem(u32),
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
+#[repr(C)]
 pub struct Rect(i32, i32, i32, i32); // x, y, width, height
 impl Rect {
     fn contains(self, x: f32, y: f32) -> bool {
@@ -188,6 +209,7 @@ pub enum Command {
     Ways(bool),
     Menu,
     MenuDismiss,
+    DismissStore,
     LibraryTab(usize),
     LibraryVr(usize),
     LibrarySort,
@@ -259,6 +281,7 @@ pub struct Panel {
     pub rows: Vec<Row>,
     pub wifi_rescan: bool,
     pub posts: Vec<crate::news::Post>,
+    pub news_seen: u64,
     pub view: View,
     pub catalog: Vec<crate::library::Game>,
     pub avatar: Option<std::path::PathBuf>,
@@ -282,7 +305,8 @@ pub struct Panel {
     /// All, Library, Friends, Store, Tools.
     pub search_tab: usize,
     pub library_vr: usize,
-    pub library_alpha: bool,
+    pub library_recent: bool,
+    pub library_order: Vec<usize>,
     pub home_tab: usize,
     pub game_tab: usize,
     pub ways_open: bool,
@@ -297,9 +321,8 @@ pub struct Panel {
     pub vr_live: Vec<Option<f32>>,
     pub vr_live_of: Option<usize>,
     pub vr_page: usize,
-    /// the rail is pointed at: it shows its names (this frame, and the next one's)
+    /// The cut sent to the bridge includes the label gutter when this is true.
     pub peek: bool,
-    pub peek_next: bool,
     pub vr_cache: Vec<((&'static str, &'static str), Option<f32>)>,
     pub vr_cached: bool,
     /// Home's rows: the recent games, the tab's own row, the library picks.
@@ -367,12 +390,18 @@ pub struct Panel {
     pub symbols: bool,
     pub ask: Option<crate::tasks::Ask>,
     pub glance: bool,
+    pub store_unavailable: bool,
     /// Steam's notifications, for the bell.
     pub notices: Vec<Row>,
 }
 impl Panel {
+    pub(crate) fn load_style() {
+        icons::load();
+        fonts::load();
+    }
     /// Closes what is over the page.
     pub fn close_popups(&mut self) {
+        self.store_unavailable = false;
         (self.menu, self.glance, self.library_sets) = (false, false, false);
         (self.sheet, self.ask, self.join) = (None, None, None);
         (self.steam_sheet, self.steam_text, self.steam_drag) = (None, None, None);
@@ -521,7 +550,10 @@ impl Panel {
     }
     pub fn paint(&mut self, pixels: &mut [u8]) -> bool {
         self.covers.begin();
-        let ok = Self::surface(pixels, W, H, |p| self.draw(p));
+        let ok = Self::surface(pixels, crate::TEX_W, H, |p| {
+            p.translate(crate::GUTTER as i32, 0);
+            self.draw(p);
+        });
         self.covers.end();
         ok
     }
@@ -529,6 +561,7 @@ impl Panel {
         self.targets.clear();
         self.hint = None;
         self.page_buttons.clear();
+        self.peek = false;
         if self.warning {
             self.warning_page(p);
             return p.cut_corners(Rect(MAIN_X, 0, MAIN_W, SURFACE), CORNER);
@@ -536,8 +569,6 @@ impl Panel {
         if self.bar_only {
             return self.dock(p, true);
         }
-        // Measured on Steam's dashboard: the rail's 76 px column keeps #0e141b, the page beside it is #090e13
-        // (the art's blurred backdrop, darkened), the 40 px bar above it #04070a.
         p.block(Rect(MAIN_X, 0, MAIN_W, SURFACE), SURFACE2);
         self.rail(p);
         match self.view {
@@ -567,12 +598,15 @@ impl Panel {
             | View::VrSection(_)
             | View::SteamSettings(_) => self.settings_page(p),
         }
-        self.header(p);
+        if !matches!(self.view, View::VrSettings | View::VrSection(_)) {
+            self.header(p);
+        }
         p.cut_corners(Rect(MAIN_X, 0, MAIN_W, SURFACE), CORNER);
-        self.rail_peek(p);
         self.dock(p, false);
         self.messages(p);
-        if self.menu {
+        if self.store_unavailable {
+            self.store_notice(p);
+        } else if self.menu {
             self.menu_popup(p);
         } else if self.ask.is_some() {
             self.ask_popup(p);
@@ -614,7 +648,7 @@ mod tests {
         ui.targets.iter().any(|t| t.1 == cmd)
     }
     fn pixel(px: &[u8], x: usize, y: usize) -> [u8; 4] {
-        px[(y * W as usize + x) * 4..][..4].try_into().unwrap()
+        px[(y * crate::TEX_W as usize + crate::GUTTER as usize + x) * 4..][..4].try_into().unwrap()
     }
     /// Where a solid test colour lands: the first pixel of it, so a layout move does not fail the test.
     fn place_of(px: &[u8], rgb: [u8; 3]) -> Option<(usize, usize)> {

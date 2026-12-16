@@ -9,7 +9,7 @@ use std::{
 fn output(cmd: &str, args: &[&str]) -> Option<Vec<u8>> {
     output_in("8", cmd, args)
 }
-fn output_in(seconds: &str, cmd: &str, args: &[&str]) -> Option<Vec<u8>> {
+pub(super) fn output_in(seconds: &str, cmd: &str, args: &[&str]) -> Option<Vec<u8>> {
     let data = Process::new("/usr/bin/timeout")
         .env_remove("LD_PRELOAD")
         .env_remove("LD_LIBRARY_PATH")
@@ -382,6 +382,8 @@ impl View {
                             if v.len() < 2 {
                                 return None;
                             }
+                            let saved = v.get(3).cloned().unwrap_or_default();
+                            let time = v.get(4).and_then(|s| s.parse().ok()).unwrap_or_default();
                             let hash = if v.len() >= 3 {
                                 v.remove(2)
                             } else {
@@ -400,6 +402,8 @@ impl View {
                                 detail,
                                 key,
                                 active,
+                                saved,
+                                time,
                                 ..Default::default()
                             })
                         })

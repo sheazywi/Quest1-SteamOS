@@ -20,11 +20,14 @@ use std::{
 use tasks::{Ask, Outcome, Secret, Task};
 use ui::{Command, Panel, Row, View};
 const W: u32 = 1024;
+const GUTTER: u32 = 160;
+const TEX_W: u32 = W + GUTTER;
 const H: u32 = 608;
 type Result<T> = std::result::Result<T, ash::vk::Result>;
 unsafe extern "C" {
     fn next_event(x: *mut f32, y: *mut f32) -> i32;
-    fn show(w: u32, h: u32) -> bool;
+    fn show(w: u32, h: u32, layout: *const ui::Layout) -> bool;
+    fn panel_layout(open: bool, link: bool);
     fn visible() -> bool;
     fn grabbing() -> bool;
     fn grab_hot() -> bool;
@@ -193,7 +196,7 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
     ui.status = "";
     // The quick bar only covers the dock: anything that opens a page or the menu
     // first brings the full dashboard back.
-    if matches!(command, Command::Go(_) | Command::Menu | Command::Steam) {
+    if matches!(command, Command::Go(_) | Command::Menu | Command::Glance | Command::Steam) {
         ui.bar_only = false;
     }
     match command {
@@ -206,10 +209,18 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
             ui.warning = false;
             ui.hover = None
         }
-        Command::Menu => ui.menu = !ui.menu,
+        Command::Menu => {
+            let open = !ui.menu;
+            ui.close_popups();
+            ui.menu = open;
+            ui.hover = None;
+        }
+        Command::DismissStore => ui.store_unavailable = false,
         Command::MenuDismiss => ui.menu = false,
         Command::LibraryTab(tab) => {
-            ui.library_tab = tab.min(2);
+            ui.library_tab = tab.min(5);
+            ui.library_set = 0;
+            ui.library_sets = false;
             ui.reset_scroll()
         }
         Command::LibraryVr(vr) => {
@@ -227,7 +238,7 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
             ui.reset_scroll()
         }
         Command::LibrarySort => {
-            ui.library_alpha = !ui.library_alpha;
+            ui.library_recent = !ui.library_recent;
             ui.reset_scroll()
         }
         Command::GameTab(tab) => {
@@ -238,6 +249,9 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
         Command::Ways(open) => ui.ways_open = open,
         Command::HomeTab(tab) => {
             ui.home_tab = tab % 3;
+            if ui.home_tab == 0 {
+                ui.news_seen = ui.posts.iter().map(|p| p.time).max().unwrap_or(0);
+            }
             ui.shelves[1] = Default::default();
             ui.hover = None
         }
@@ -339,9 +353,14 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
             ui.hover = None
         }
         Command::LibrarySet(n) => {
+            ui.library_tab = if n == 0 { 0 } else { 3 };
             ui.library_set = n;
             ui.library_sets = false;
             ui.reset_scroll()
+        }
+        Command::Go(View::Store) if ui.vr_stream_active => {
+            ui.close_popups();
+            ui.store_unavailable = true;
         }
         Command::Go(v) => {
             if v == View::VrSettings {
@@ -363,7 +382,7 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
         }
         Command::Back => {
             // out of a password, a question or a menu first
-            let held = ui.join.is_some()
+            let held = ui.store_unavailable || ui.menu || ui.join.is_some()
                 || ui.ask.is_some()
                 || ui.glance
                 || ui.library_sets
@@ -797,22 +816,24 @@ fn run() -> Result<()> {
         thread::Builder::new()
             .stack_size(1024 * 1024)
             .spawn(|| {
+                Panel::load_style();
                 let catalog = library::load(&device::games());
                 let posts = news::load();
                 let avatar = library::avatar();
                 let friends = View::Friends.fetch(false);
-                (catalog, posts, avatar, friends, library::screenshots(), device::updates())
+                let order = library::alphabetical(&catalog.0);
+                (catalog, order, posts, avatar, friends, library::screenshots(), device::updates())
             })
             .ok()
     };
     let mut loading = refresh();
     ui.status = "Loading library…";
     renderer.draw(|p| ui.paint(p))?;
+    if !unsafe { show(TEX_W, H, &ui::LAYOUT) } {
+        return Err(ash::vk::Result::ERROR_INITIALIZATION_FAILED);
+    }
     if unsafe { bar_active() } && ui.paint_bar(&mut bar) {
         unsafe { bar_submit(bar.as_ptr(), ui::BAR_W, ui::BAR_H) };
-    }
-    if !unsafe { show(W, H) } {
-        return Err(ash::vk::Result::ERROR_INITIALIZATION_FAILED);
     }
     // Again, now that every window exists: the side menu and the dock were made by show(), and only a submitted
     // picture reaches them.
@@ -945,7 +966,10 @@ fn run() -> Result<()> {
                 continue;
             }
             // 9: the trigger let go, or the laser off the panel. A slider held follows the laser until then.
-            if event == 9 {
+            if event == 9 || event == 10 {
+                if event == 10 {
+                    dirty |= ui.hover.take().is_some();
+                }
                 dirty |= ui.drag.take().is_some();
                 if let Some(d) = ui.steam_drag.take() {
                     if let Some(r) = ui.rows.iter().find(|r| r.key == d.key) {
@@ -971,6 +995,12 @@ fn run() -> Result<()> {
                 dirty = true;
                 continue;
             }
+            // Scroll deltas have no position. Keep the last pointer for choosing a shelf or sidebar.
+            if event == 3 {
+                ui.scroll_by(x, y);
+                dirty = true;
+                continue;
+            }
             // 1/2/3 are the main panel, 4/5/6 the bar overlay, 7/8 the quick panel.
             let hit = match event {
                 4 | 5 => ui.hit_bar(x, y),
@@ -987,18 +1017,12 @@ fn run() -> Result<()> {
                 ui.hover = hover;
                 dirty = true
             }
-            // The bar is 56 px tall: a page or the menu opens in the quick panel.
-            if matches!(event, 4 | 5)
+            // Open the full panel on trigger down. A hover over the bar only lights the target.
+            if event == 5
                 && let Some((_, cmd)) = hit
-                && matches!(cmd, Command::Go(_) | Command::Menu | Command::Steam)
+                && matches!(cmd, Command::Go(_) | Command::Menu | Command::Glance | Command::Steam)
             {
                 unsafe { quick_show() };
-            }
-            // Smoothly scroll the active list/grid; accumulate all deltas in the frame.
-            if event == 3 {
-                ui.scroll_by(x, y);
-                dirty = true;
-                continue;
             }
             if matches!(event, 2 | 5 | 8)
                 && let Some((rect, cmd)) = hit
@@ -1270,7 +1294,7 @@ fn run() -> Result<()> {
             dirty = true;
         }
         if loading.as_ref().is_some_and(|w| w.is_finished())
-            && let Ok(((catalog, collections), posts, avatar, friends, shots, updated)) =
+            && let Ok(((catalog, collections), order, posts, avatar, friends, shots, updated)) =
                 loading.take().unwrap().join()
         {
             if ui.status == "Loading library…" {
@@ -1278,6 +1302,7 @@ fn run() -> Result<()> {
             }
             dirty = true;
             ui.catalog = catalog;
+            ui.library_order = order;
             ui.collections = collections;
             ui.library_set = ui.library_set.min(ui.collections.len());
             ui.posts = posts;
@@ -1325,6 +1350,7 @@ fn run() -> Result<()> {
         }
         if active && dirty {
             renderer.draw(|p| ui.paint(p))?;
+            unsafe { panel_layout(ui.peek, ui.vr_stream_active) };
             if unsafe { bar_active() } && ui.paint_bar(&mut bar) {
                 unsafe { bar_submit(bar.as_ptr(), ui::BAR_W, ui::BAR_H) };
             }

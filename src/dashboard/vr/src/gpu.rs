@@ -1,4 +1,4 @@
-use super::{H, Result, W, memory::Frame};
+use super::{H, Result, TEX_W as W, memory::Frame};
 use ash::{
     Device, Entry, Instance,
     vk::{self, Handle},

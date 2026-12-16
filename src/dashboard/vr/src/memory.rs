@@ -1,4 +1,4 @@
-use super::{H, Result, W};
+use super::{H, Result, TEX_W as W};
 use ash::{Device, vk};
 
 const LIMIT: u64 = 8 << 20;

@@ -16,6 +16,8 @@ pub struct Game {
     pub vr: bool,
     /// cannot be played on a flat screen
     pub vr_only: bool,
+    pub favorite: bool,
+    pub soundtrack: bool,
 }
 fn history(text: &str) -> HashMap<u32, Game> {
     let mut out = HashMap::new();
@@ -180,6 +182,9 @@ fn remote() -> Option<(HashMap<u32, Game>, Sets)> {
     let mut all: serde_json::Value = serde_json::from_slice(&data.stdout).ok()?;
     let rows: Vec<Row> = serde_json::from_value(all["games"].take()).ok()?;
     let sets = serde_json::from_value(all["collections"].take()).unwrap_or_default();
+    let mut ids = |key: &str| serde_json::from_value::<std::collections::HashSet<u32>>(all[key].take()).unwrap_or_default();
+    let favorites = ids("favorites");
+    let soundtracks = ids("soundtracks");
     Some((
         rows.into_iter()
             .map(|(id, title, last, minutes, recent, pc, vr, vr_only)| {
@@ -195,6 +200,8 @@ fn remote() -> Option<(HashMap<u32, Game>, Sets)> {
                         vr,
                         vr_only,
                         installed: false,
+                        favorite: favorites.contains(&id),
+                        soundtrack: soundtracks.contains(&id),
                     },
                 )
             })
@@ -238,8 +245,15 @@ pub fn load(installed: &[(u32, String)]) -> (Vec<Game>, Sets) {
         .into_values()
         .filter(|g| !g.title.is_empty())
         .collect();
-    list.sort_by_key(|g| (std::cmp::Reverse(g.last), g.id));
+    list.sort_by_key(|g| (g.soundtrack, std::cmp::Reverse(g.last), g.id));
     (list, sets)
+}
+/// Cache the index once on refresh. Sorting and lowercasing every title on
+/// each pointer move was visible on large libraries.
+pub fn alphabetical(catalog: &[Game]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..catalog.len()).collect();
+    order.sort_by_cached_key(|&i| catalog[i].title.to_lowercase());
+    order
 }
 pub fn screenshots() -> Vec<(u32, String, std::path::PathBuf)> {
     let mut out = vec![];

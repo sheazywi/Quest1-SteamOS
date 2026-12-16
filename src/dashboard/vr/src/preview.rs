@@ -18,7 +18,10 @@ fn save(px: &mut [u8], name: &str) {
     std::fs::create_dir_all(&dir).unwrap();
     let path = CString::new(format!("{dir}/{name}.png")).unwrap();
     unsafe {
-        let s = cairo_image_surface_create_for_data(px.as_mut_ptr(), 0, W as i32, H as i32, W as i32 * 4);
+        let offset = if name.starts_with("rail-") { 0 } else { GUTTER };
+        let s = cairo_image_surface_create_for_data(
+            px.as_mut_ptr().add((offset * 4) as usize), 0, (TEX_W - offset) as i32, H as i32, TEX_W as i32 * 4,
+        );
         assert_eq!(cairo_surface_write_to_png(s, path.as_ptr()), 0);
         cairo_surface_destroy(s);
     }
@@ -351,6 +354,7 @@ fn pages(ui: &Panel) -> Vec<(&'static str, View, Setup)> {
 #[test]
 #[ignore]
 fn preview() {
+    Panel::load_style();
     let mut px = vec![0u8; memory::BYTES];
     let mut total = 0.;
     for (name, view, setup) in pages(&sample()) {

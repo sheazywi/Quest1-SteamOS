@@ -3,30 +3,31 @@ use super::*;
 use crate::{art::Art, library::Game};
 use kit::{Look, Tab, is_playing};
 
-// Measured on Steam's own dashboard at 1024x608 (2026-12-14). Home is one page that goes up and down: the recent
-// games, then a strip of tabs that stays under the top bar once it gets there, then the tab's body. The row of
-// recent games starts at y 108, is 253 high, its first cover 442x253 (430x201 art), the others 146 wide (134x201).
-const CARDS: i32 = 108;
-const CARD_H: i32 = 253;
-const FIRST: i32 = 442;
-const NEXT: i32 = 146;
-const STRIP_Y: i32 = 377; // the strip with the page at the top: 58 high, its 34 px tabs 12 px down
-const STRIP_H: i32 = 58;
-const BODY_Y: i32 = STRIP_H + 8; // the body's first line, from the strip's top
+// 2026-12-16 headset captures, normalized against the 948 x 542 page.
+// The banner and the portrait covers share a baseline. Metadata sits below
+// the entire shelf and follows the game pointed at last.
+const CARDS: i32 = 81;
+const CARD_H: i32 = 193;
+const FIRST: i32 = 419;
+const NEXT: i32 = 136;
+const STRIP_Y: i32 = 326;
+const STRIP_H: i32 = 42;
+const BODY_Y: i32 = STRIP_H + 7;
 const DOCKED: i32 = STRIP_Y - TOPBAR_H; // how far the page goes before the strip stays put
 const FOOT: i32 = SURFACE; // the page is cut above our dock
 // Offsets in the body, from the DOM: a heading of 22 and 10 under it, sections 24 apart.
-const HEAD: i32 = 32;
+const HEAD: i32 = 24;
 const UPDATE_H: i32 = 106;
-/// "Recently updated" with its cards, above the news.
+/// Recently updated is available below the news.
 const UPDATES: i32 = HEAD + UPDATE_H + GAP;
-const GAP: i32 = 24;
-const FRIEND_W: i32 = 378;
-const FRIEND_H: i32 = 152;
+const GAP: i32 = 16;
+const FRIEND_W: i32 = 281;
+const FRIEND_H: i32 = 114;
+const FAVORITES: i32 = HEAD + 46 + GAP;
 const PLAYING: i32 = HEAD + FRIEND_H + GAP;
 const ACTIVITY: i32 = HEAD + 80 + 12;
-const CALENDAR: i32 = 304;
-const QUEUE: i32 = 150 + 20;
+const CALENDAR: i32 = 310;
+const QUEUE: i32 = 110 + 16;
 const PICKS: i32 = 50 + 201;
 const WIDTH: i32 = 895; // the body's 894.9
 
@@ -122,18 +123,24 @@ impl Panel {
         }
     }
     pub(super) fn home_page(&mut self, p: &Pen) {
-        let friends = in_order(&self.home_friends);
+        let friends = if self.home_tab == 1 { in_order(&self.home_friends) } else { vec![] };
         let games = by_game(&friends);
-        let picks: Vec<Game> = self.catalog.iter().filter(|g| g.minutes == 0).take(12).cloned().collect();
+        let picks: Vec<Game> = if self.home_tab == 2 {
+            self.catalog.iter().filter(|g| g.minutes == 0 && !g.soundtrack).take(12).cloned().collect()
+        } else { vec![] };
+        let link = self.vr_stream_active;
+        if !link {
+            p.hgrad(Rect(MAIN_X, TOPBAR_H, MAIN_W, SURFACE - TOPBAR_H), 0x182834, 0x202b44, 0);
+        }
         // How far the tab's body reaches under the strip's top: the page stops when its end shows above the dock.
         let tall = match self.home_tab {
-            1 if !friends.is_empty() => BODY_Y + if games.is_empty() { 0 } else { PLAYING } + ACTIVITY,
+            1 if !friends.is_empty() => BODY_Y + FAVORITES + if games.is_empty() { 0 } else { PLAYING } + ACTIVITY,
             2 if !self.home_recommended.is_empty() => {
                 BODY_Y + CALENDAR + QUEUE + if picks.is_empty() { 0 } else { PICKS }
             }
             _ => {
                 let fresh = self.updated.iter().any(|u| now().saturating_sub(u.2) < 7 * 86_400);
-                BODY_Y + 179 + if fresh { UPDATES } else { 0 }
+                BODY_Y + 184 + if fresh { UPDATES } else { 0 }
             }
         };
         let scroll = self.set_scroll_max((DOCKED + (tall + 8 - (FOOT - TOPBAR_H)).max(0)) as f32);
@@ -144,7 +151,8 @@ impl Panel {
         if strip > TOPBAR_H {
             self.recent_games(p, scroll, strip);
         }
-        self.home_strip(p, strip, !games.is_empty(), friends.iter().filter(|(_, r)| is_playing(&r.detail)).count());
+        let playing = self.home_friends.iter().filter(|r| is_playing(&r.detail)).count();
+        self.home_strip(p, strip, playing);
         // The body goes under the strip once it is docked.
         let top = strip + STRIP_H;
         if top < FOOT {
@@ -158,20 +166,21 @@ impl Panel {
     }
     fn recent_games(&mut self, p: &Pen, scroll: i32, strip: i32) {
         let up = |y: i32| y - scroll;
-        let n = self.catalog.len() as i32;
+        let n = self.catalog.iter().filter(|g| !g.soundtrack).count() as i32;
         let width = if n == 0 { 0 } else { FIRST + (n - 1) * NEXT };
         let band = (up(CARDS - 4).max(TOPBAR_H), up(CARDS + CARD_H + 4).min(strip));
         let turn = self.shelf(0, band, width - (RIGHT - LEFT));
         let spot = |i: i32| {
             if i == 0 {
-                Rect(LEFT - turn, up(CARDS), FIRST, CARD_H)
+                Rect(LEFT - turn, up(CARDS), FIRST - 6, CARD_H)
             } else {
-                Rect(LEFT + FIRST + (i - 1) * NEXT - turn, up(CARDS), NEXT, CARD_H)
+                Rect(LEFT + FIRST + (i - 1) * NEXT - turn, up(CARDS), NEXT - 7, CARD_H)
             }
         };
         let clip = Rect(LEFT - 4, band.0, W as i32 - LEFT + 4, (band.1 - band.0).max(0));
-        let seen: Vec<(i32, Rect)> =
-            (0..n).map(|i| (i, spot(i))).filter(|(_, r)| r.intersect(clip).is_some()).collect();
+        let first = 1 + ((turn - FIRST - 4) / NEXT).max(0);
+        let seen: Vec<(i32, Rect)> = std::iter::once(0).chain(first..n.min(first + 9))
+            .filter(|i| *i < n).map(|i| (i, spot(i))).filter(|(_, r)| r.intersect(clip).is_some()).collect();
         // The line under the row is about the game pointed at last, or the first in sight.
         if let Some((i, _)) = seen.iter().find(|(_, r)| self.hover.is_some() && self.hover == r.intersect(clip)) {
             self.chosen = self.catalog[*i as usize].id;
@@ -183,26 +192,30 @@ impl Panel {
             .copied();
         let above = Rect(MAIN_X, TOPBAR_H, MAIN_W, strip - TOPBAR_H);
         self.with_clip(p, above, |this| {
-            if let Some((i, r)) = chosen {
-                let art = this.covers.game(this.catalog[i as usize].id, r.2, r.3);
-                this.glow(p, &art);
+            if let Some((i, _)) = chosen {
+                let id = this.catalog[i as usize].id;
+                let hero = Rect(MAIN_X, up(TOPBAR_H), MAIN_W, 300);
+                let back = if this.vr_stream_active { SURFACE2 } else { 0x1b2a3c };
+                if let Art::Ready(img) = this.covers.game(id, hero.2 / 3, hero.3 / 3) {
+                    p.backdrop(&img.px, hero);
+                    p.shade(hero, SURFACE2, 0.47, 0);
+                    p.vshade(Rect(MAIN_X, hero.1 + 105, MAIN_W, 195), back, 0., 1., 0);
+                    p.fade(Rect(LEFT, up(CARDS + CARD_H), FIRST, 45), img.tint, 0.26, 0);
+                }
             }
-            // Steam's rule for the label: white at .7 while the row is in focus, about #b5b6b8 on the page.
-            p.title(Rect(LEFT, up(61), 420, 30), 22, 0xb5b6b8, "Recent Games");
+            p.title(Rect(LEFT, up(44), 420, 28), 16, LIGHT, "Recent Games");
             this.with_clip(p, clip, |this| {
                 for &(i, r) in &seen {
                     let g = this.catalog[i as usize].clone();
-                    // The art is 430x201 (small cards 134x201); the game's name and playtime sit under it, on the page.
-                    // The web page's blue bar across each cover is its download bar, full because the browser shim
-                    // says so: the headset's covers have none (2026-12-14).
-                    let art = Rect(r.0, r.1, r.2 - 12, 201);
+                    let art = r;
+                    p.shade(Rect(r.0, r.1 + 4, r.2, r.3), 0, 0.24, 2);
                     let on = this.zone(r, Go(View::Game(g.id)));
                     this.game_art(p, art, g.id, &g.title);
                     // a VR game carries a small dark "VR" tag in the art's bottom right corner, as in SteamVR's own
                     if g.vr {
-                        let tag = Rect(art.right() - 34, art.bottom() - 24, 28, 18);
-                        p.round(tag, 0x0e141b, 3);
-                        p.put(tag, 11, 0xffffff, true, Align::Center, "VR");
+                        let tag = Rect(art.right() - 32, art.bottom() - 20, 26, 16);
+                        p.shade(tag, 0x04070a, 0.9, 8);
+                        p.put(tag, 10, LIGHT, true, Align::Center, "VR");
                     }
                     if on {
                         this.ring(p, art);
@@ -211,8 +224,7 @@ impl Panel {
             });
             if let Some((i, _)) = chosen {
                 let g = this.catalog[i as usize].clone();
-                p.title(Rect(LEFT, up(CARDS + 208), 700, 22), 16, 0xffffff, &g.title);
-                // SteamOS green ▶ play triangle + the playtime, white at 50 %, uppercase 12 px bold (measured).
+                p.title(Rect(LEFT, up(CARDS + CARD_H + 6), 700, 19), 14, LIGHT, &g.title);
                 let meta = if g.recent > 0 {
                     format!("LAST TWO WEEKS: {} MIN", g.recent)
                 } else if g.minutes > 0 {
@@ -223,9 +235,9 @@ impl Panel {
                 // SteamVR's dashboard (2026-12-15 pictures): a green play mark before the playtime, a download mark
                 // before "NOT INSTALLED"; no buttons under the row (the game's page has them).
                 let (mark, ink) = if g.installed || g.pc { (Icon::Play, GREEN) } else { (Icon::Downloads, SUB) };
-                p.icon_sized(LEFT + 4, up(CARDS + 242), 14, mark, ink, SURFACE2);
-                let line = Rect(LEFT + 14, up(CARDS + 234), 620, 16);
-                p.spaced(line, 12, mix(0xffffff, SURFACE2, 0.45), 0.5, Align::Left, &meta);
+                let meta_y = up(CARDS + CARD_H + 30);
+                p.icon_sized(LEFT + 5, meta_y, 10, mark, ink, SURFACE2);
+                p.spaced(Rect(LEFT + 13, meta_y - 7, 620, 14), 9, SUB, 0.4, Align::Left, &meta);
             } else {
                 let text = if this.status.is_empty() {
                     "No games yet. Sign in to Steam to see your library."
@@ -239,86 +251,84 @@ impl Panel {
             }
         });
     }
-    /// Home's three tabs. Widths are Steam's: 16 px before the word, 16 after it, or a 46x22 badge of the friends
-    /// in a game.
-    fn home_strip(&mut self, p: &Pen, y: i32, badge: bool, playing: usize) {
+    fn home_strip(&mut self, p: &Pen, y: i32, playing: usize) {
         let now = self.home_tab;
-        let tabs = [("WHAT'S NEW", 114), ("FRIENDS", if badge { 134 } else { 88 }), ("RECOMMENDED", 134)];
-        let tabs: Vec<Tab> = tabs
-            .into_iter()
-            .enumerate()
-            .map(|(i, (name, width))| {
-                let badge = (i == 1 && badge).then_some(playing);
-                Tab { name, width, count: None, badge, chosen: i == now, cmd: HomeTab(i) }
-            })
-            .collect();
+        let tabs: Vec<Tab> = ["WHAT'S NEW", "FRIENDS", "RECOMMENDED"].into_iter().enumerate()
+            .map(|(i, name)| Tab {
+                name, width: 0, count: None, badge: (i == 1 && playing > 0).then_some(playing),
+                chosen: i == now, cmd: HomeTab(i),
+            }).collect();
         self.tab_strip(p, y, &tabs, (HomeTab(now.saturating_sub(1)), HomeTab((now + 1).min(2))));
     }
-    /// A section's heading, Steam's h2: 18 px / 500 in a 22 px line. Noto at 17 runs as wide as Motiva at 18.
     fn heading(&self, p: &Pen, y: i32, text: &str) {
-        p.medium(Rect(LEFT, y, WIDTH, 22), 17, 0xdcdedf, text);
+        p.title(Rect(LEFT, y, WIDTH, 20), 14, LIGHT, text);
     }
-    /// The web copy's What's New (2026-12-15, Pier's screenshots): "Recently updated on this device", 300x106 cards
-    /// at white 15 %: the game's icon and name, then a band at white 5 % with its size and "Updated ...". Then news.
     fn home_news(&mut self, p: &Pen, y: i32) {
         let time = now();
-        let fresh: Vec<(u32, u64, u64)> =
-            self.updated.iter().filter(|u| time.saturating_sub(u.2) < 7 * 86_400).take(6).cloned().collect();
-        let y = if fresh.is_empty() {
-            y
-        } else {
-            p.medium(Rect(LEFT, y, WIDTH, 22), 17, 0xffffff, "Recently updated on this device");
-            let cards = y + HEAD;
-            let turn = self.shelf(3, (cards, cards + UPDATE_H), fresh.len() as i32 * 338 - 38 - WIDTH);
-            for (i, &(id, size, when)) in fresh.iter().enumerate() {
-                let r = Rect(LEFT + i as i32 * 338 - turn, cards, 300, UPDATE_H);
-                if r.right() <= MAIN_X || r.0 >= W as i32 {
-                    continue;
-                }
-                let on = self.zone(r, Go(View::Game(id)));
-                p.shade(r, 0xffffff, 0.15, 0);
-                let band = Rect(r.0, r.1 + 64, r.2, 42);
-                p.shade(band, 0xffffff, 0.05, 0);
-                let title = self.game_title(id);
-                self.game_art(p, Rect(r.0 + 10, r.1 + 16, 32, 32), id, &title);
-                p.put(Rect(r.0 + 50, r.1 + 23, 240, 18), 16, 0xffffff, false, Align::Left, &title);
-                let size = gigabytes(size);
-                p.label(Rect(r.0 + 10, band.1 + 4, 60, 34), 12, 0xdcdedf, &size);
-                let at = p.width(12, false, &size) + 15;
-                p.label(Rect(r.0 + 10 + at, band.1 + 4, 240 - at, 34), 12, MUTED, &updated(when, time));
-                if on {
-                    p.outline(r, FOCUS, 2, 0);
-                }
-            }
-            cards + UPDATE_H + GAP
-        };
-        let posts = unique(&self.posts);
-        if posts.is_empty() {
-            if fresh.is_empty() {
-                return self.home_none(p, y, Icon::News, "No news from your games yet");
-            }
-            return;
+        let fresh: Vec<_> = self.updated.iter().filter(|u| time.saturating_sub(u.2) < 7 * 86_400)
+            .take(6).copied().collect();
+        if self.posts.is_empty() && fresh.is_empty() {
+            return self.home_none(p, y, Icon::News, "No news from your games yet");
         }
-        let turn = self.shelf(1, (y, y + 179), posts.len().min(8) as i32 * 228 - 17 - WIDTH);
-        for (i, post) in posts.iter().take(8).enumerate() {
-            let x = LEFT + i as i32 * 228 - turn;
-            if x + 211 <= MAIN_X || x >= W as i32 {
+        let total = self.posts.len().min(16);
+        let turn = self.shelf(1, (y, y + 177), total as i32 * 226 - 8 - WIDTH);
+        for i in 0..total {
+            let x = LEFT + i as i32 * 226 - turn;
+            if x + 218 <= MAIN_X || x >= W as i32 {
                 continue;
             }
-            // SteamOS puts the date label ABOVE the card, then sharp 16:9 art, then an attached dark caption strip
-            // SteamVR's dashboard: the kind of post above the card in blue capitals, "POSTED" and the date under it.
-            p.spaced(Rect(x, y, 211, 16), 10, 0x4cb4ff, 0.5, Align::Left, "NEWS");
-            let art_r = Rect(x, y + 18, 211, 119);
-            let card_r = Rect(x, y + 18, 211, 161);
-            let on = self.zone(card_r, Go(View::Article(post.gid)));
-            let game = self.game_title(post.id);
-            self.game_art(p, art_r, post.id, &game);
-            let foot = Rect(x, art_r.bottom(), 211, 42);
-            p.block(foot, CARD);
-            p.title(Rect(foot.0 + 8, foot.1 + 4, foot.2 - 16, 18), 12, LIGHT, &post.title);
-            p.spaced(Rect(foot.0 + 8, foot.1 + 22, foot.2 - 16, 16), 10, SUB, 0.3, Align::Left, &posted(post.time, time));
-            if on {
-                p.outline(card_r, FOCUS, 2, 2);
+            let post = &self.posts[i];
+            let (id, gid, at) = (post.id, post.gid, post.time);
+            let caption = if self.vr_stream_active { post.title.clone() } else { posted(at, time) };
+            let label = Rect(x, y, 218, 16);
+            if self.vr_stream_active {
+                let date = match (time / 86400).saturating_sub(at / 86400) {
+                    _ if at == 0 => "Steam news".into(),
+                    0 => "Today".into(),
+                    1 => "Yesterday".into(),
+                    2..=6 => "This week".into(),
+                    7..=13 => "1 week ago".into(),
+                    d if d < 35 => format!("{} weeks ago", d / 7),
+                    _ => ago(at, time),
+                };
+                p.medium(label, 10, SUB, &date);
+            } else {
+                let (kind, ink) = post.heading();
+                p.title(label, 9, ink, kind);
+            }
+            let pic = Rect(x, y + 16, 218, 121);
+            let card = Rect(x, pic.1, 218, 160);
+            let on = self.zone(card, Go(View::Article(gid)));
+            let game = self.game_title(id);
+            self.game_art(p, pic, id, &game);
+            let foot = Rect(x, pic.bottom(), 218, 39);
+            p.block(foot, if on { CONTROL } else { 0x303c50 });
+            if self.vr_stream_active {
+                p.wrap(Rect(x + 8, foot.1 + 4, 202, 32), 11, LIGHT, 15, 2, &caption);
+            } else {
+                p.label(Rect(x + 8, foot.1 + 3, 202, 17), 10, SUB, &caption);
+                p.title(Rect(x + 8, foot.1 + 19, 202, 16), 10, LIGHT, &self.posts[i].title);
+            }
+            if on { self.ring(p, card); }
+        }
+        if !fresh.is_empty() {
+            let y = y + if total > 0 { 184 } else { 0 };
+            self.heading(p, y, "Recently updated on this device");
+            let cards = y + HEAD;
+            let turn = self.shelf(3, (cards, cards + UPDATE_H), fresh.len() as i32 * 304 - 10 - WIDTH);
+            for (i, &(id, size, when)) in fresh.iter().enumerate() {
+                let r = Rect(LEFT + i as i32 * 304 - turn, cards, 294, UPDATE_H);
+                if r.right() <= MAIN_X || r.0 >= W as i32 || r.1 >= FOOT { continue; }
+                let on = self.zone(r, Go(View::Game(id)));
+                p.shade(r, 0xffffff, 0.12, 0);
+                let title = self.game_title(id);
+                self.game_art(p, Rect(r.0 + 12, r.1 + 13, 40, 40), id, &title);
+                p.medium(Rect(r.0 + 62, r.1 + 12, 220, 40), 14, LIGHT, &title);
+                let band = Rect(r.0, r.1 + 64, r.2, 42);
+                p.shade(band, 0xffffff, 0.05, 0);
+                p.label(Rect(r.0 + 12, band.1, 72, 42), 12, BODY, &gigabytes(size));
+                p.label(Rect(r.0 + 86, band.1, 202, 42), 12, SUB, &updated(when, time));
+                if on { self.ring(p, r); }
             }
         }
     }

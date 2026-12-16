@@ -25,7 +25,8 @@ const pickHost = () => {
 };
 "#;
 const LIST: &str = r#"
-const games = appStore.allApps.filter(a => a.app_type === 1 && a.appid > 0 && a.display_name)
+// Games, music albums and non-Steam shortcuts. Avoid expanding app details.
+const games = appStore.allApps.filter(a => [1, 8192, 1073741824].includes(a.app_type) && a.appid > 0 && a.display_name)
     .sort((a,b) => b.rt_last_time_played - a.rt_last_time_played)
     .slice(0,4096).map(a => [a.appid, a.display_name.slice(0,128), a.rt_last_time_played || 0,
     a.minutes_playtime_forever || 0, a.minutes_playtime_last_two_weeks || 0,
@@ -35,7 +36,9 @@ const collections = collectionStore.userCollections.slice(0, 64)
     .map(c => [String(c.displayName ?? c.m_strName ?? '').slice(0, 60),
         [...(c.allApps ?? [])].map(a => a.appid).filter(id => known.has(id))])
     .filter(c => c[0] && c[1].length);
-return {games, collections};
+const favorites = games.filter(g => collectionStore.BIsFavorite?.(g[0])).map(g => g[0]);
+const soundtracks = appStore.allApps.filter(a => a.app_type === 8192 && known.has(a.appid)).map(a => a.appid);
+return {games, collections, favorites, soundtracks};
 "#;
 
 pub fn call(body: &str) -> Result<Value> {
@@ -50,12 +53,15 @@ pub fn call(body: &str) -> Result<Value> {
 pub fn page(kind: &str) -> Result<()> {
     let query = match kind {
         "friends" => {
-            r#"return friendStore.allFriends.slice(0,1024).map(f=>{
+            r#"const favorites = new Set((friendStore.favoriteFriends ?? []).map(f => f?.accountid).filter(Boolean));
+        return friendStore.allFriends.slice(0,1024).map(f=>{
           const h=String(f.m_persona?.m_strAvatarHash||'');
           return [
             String(f.display_name||'Friend').slice(0,80),
             String(f.current_game_name||(['Offline','Online','Busy','Away','Snooze','Looking to trade','Looking to play'][f.m_persona?.m_ePersonaState]||'Offline')).slice(0,80),
-            /^[0-9a-f]{40}$/i.test(h)&&!/^0+$/.test(h)?h.toLowerCase():''
+            /^[0-9a-f]{40}$/i.test(h)&&!/^0+$/.test(h)?h.toLowerCase():'',
+            favorites.has(f.accountid) ? 'favorite' : '',
+            String(Number(f.m_persona?.m_rtLastSeenOnline) || 0)
           ];
         }).sort((a,b)=>Number(a[1]==='Offline')-Number(b[1]==='Offline'));"#
         }
