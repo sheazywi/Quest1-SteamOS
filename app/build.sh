@@ -5,11 +5,6 @@
 set -e
 cd "$(dirname "$0")"
 V=${1:-dev}
-mkdir -p bundle/app bundle/tools bundle/device
-cp orbit.py quest.py bundle/app/
-cp ../tools/qsh.py bundle/tools/
-cp ../device/q1-discovery.sh ../device/orbit-deploy.sh ../device/orbit-recovery.sh bundle/device/
-cp ../device/orbit-access.sh ../device/orbit-devices bundle/device/
 if [ ! -f platform-tools/fastboot.exe ]; then
 	curl -fsSL https://dl.google.com/android/repository/platform-tools-latest-windows.zip -o pt.zip
 	rm -rf platform-tools && unzip -q -j pt.zip 'platform-tools/adb.exe' 'platform-tools/fastboot.exe' \

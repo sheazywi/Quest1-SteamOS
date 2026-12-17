@@ -32,7 +32,7 @@
 </head>
 <body>
 <main>
-<section class="page" id="welcome">
+<section class="page on" id="welcome">
   <h1>SteamOS for the Oculus Quest 1</h1>
   <p class="sub">Version <span id="ver"></span>. Replaces the headset's Android with SteamOS, Steam and SteamVR.</p>
   <div class="card">
@@ -53,7 +53,7 @@
     files kept on this PC: nothing is written to the headset until the very end) and installs it.
     Nothing from Valve or Meta is shipped with this program. It takes about an hour; keep the headset plugged in.</p>
   </div>
-  <div class="row"><button onclick="show('checks'); q1Check()">Start</button><button class="ghost" onclick="show('connect')">Orbit Connect</button></div>
+  <div class="row"><button onclick="show('checks'); q1Check()">Start</button></div>
 </section>
 
 <section class="page" id="checks">
@@ -121,7 +121,6 @@ function buildBars() {
 function bar(step) { return $('b-' + String(step).replace(':','_')); }
 function fmt(n) { return n > 1e9 ? (n/1e9).toFixed(2)+' GB' : n > 1e6 ? (n/1e6).toFixed(0)+' MB' : ''; }
 const q1 = { on(e) {
-  if (e.type === 'connect') { orbit.receive(e); return; }
   if (e.type === 'check') {
     const c = $('c-' + e.id); if (!c) return;
     c.querySelector('.ico').className = 'ico ' + e.state;
@@ -162,6 +161,5 @@ const q1 = { on(e) {
 resetChecks(); buildBars();
 q1Version().then(v => $('ver').textContent = v);
 </script>
-<!-- orbit -->
 </body>
 </html>
