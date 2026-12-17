@@ -81,7 +81,10 @@ static std::chrono::steady_clock::time_point nextStreamCheck;
 static void place_overlay(VROverlayHandle_t o, float dist, float down);
 // The panel in the room, the user's (Settings > Panel and screen): its width, its distance, how far under the eyes.
 // With the PC's screen behind it, it comes a little closer and lower.
-static float panelWidth = 2.25f, panelDist = 1.8f, panelDown = 0.06f, panelCurve = 0.24f;
+// 2026-12-17: the numbers of SteamVR's own dashboard, read from its scene graph (docs/vrdashboard-notes.md, section 7):
+// a 1.09 m page (1.18 m with the gutter) 1.15 m away, its middle 0.17 m under the eyes, a radius of ~1.2 m. Before: 2.25 m,
+// 1.8 m, 0.06 m, 0.24.
+static float panelWidth = 1.18f, panelDist = 1.15f, panelDown = 0.21f, panelCurve = 0.14f;
 static void place_panel();
 // Rust supplies the three cuts in logical panel pixels. The clear gutter to the
 // left lets the menu grow outwards while the page and dock stay under the laser.
@@ -828,7 +831,7 @@ static void grab_look(bool lit)
         drawn = err == VROverlayError_None;
     }
     ov->SetOverlayColor(grabBar, lit ? 1.f : 0.2f, lit ? 1.f : 0.22f, lit ? 1.f : 0.26f);
-    ov->SetOverlayWidthInMeters(grabBar, lit ? 0.44f : 0.4f);
+    ov->SetOverlayWidthInMeters(grabBar, lit ? 0.3f : 0.27f); // SteamVR's own handle is 0.27 m
 }
 
 static bool make_part(VROverlayHandle_t *o, const char *key, const char *name)
@@ -881,7 +884,8 @@ static void sync_parts()
     const float cx = (page.x + page.w * 0.5f - panelPixels * 0.5f) * mpp, cy = (texHeight * 0.5f - page.h * 0.5f) * mpp;
     cut(quickPanel, page, wide, panelCurve, pose(cx, cy, 0, 0, 0), layout);
     // Anchor the menu at its right edge so opening it never moves the page.
-    const float near = radius - 0.03f, railWide = rail.w * mpp;
+    // Steam's side menu is flush on the page's curve: 6 mm out, 4 mm forward (was 3 cm forward).
+    const float near = radius - 0.004f, railWide = rail.w * mpp;
     const float round = half + ((page.x - rail.x - rail.w) * mpp + railWide / 2) / near;
     cut(railPanel, rail, railWide, railWide / (6.2832f * near),
         pose(cx - near * std::sin(round), (texHeight * 0.5f - rail.y - rail.h * 0.5f) * mpp,
@@ -890,17 +894,20 @@ static void sync_parts()
     // Local SteamVR has a wide taskbar on its own closer cylinder. The
     // Steam Link control strip sits just below the page, at nearly its depth.
     const float bottom = (texHeight * 0.5f - page.h) * mpp;
-    const float lift = linkLayout ? 0.03f : 0.25f;
-    const float tilt = linkLayout ? -0.18f : -0.436f;
-    const float dockWide = dock.w * mpp * (linkLayout ? 1.f : 0.90f);
+    // The bar of SteamVR's dashboard (2026-12-17): its top edge 0.10 m under the page, 0.13 m nearer, tipped back 40
+    // degrees, as wide as the page, on a flatter curve (radius ~2.8 m) than the page (~1.2 m).
+    const float lift = linkLayout ? 0.03f : 0.15f;
+    const float tilt = linkLayout ? -0.18f : -0.698f;
+    const float dockWide = linkLayout ? dock.w * mpp : wide * 1.037f;
     const float dockFar = std::max(0.5f, panelDist - lift);
-    const float dockY = bottom - (linkLayout ? (dock.y - page.h + dock.h / 2) * mpp : 0.09f);
-    cut(dockPanel, dock, dockWide, dockWide / (6.2832f * dockFar),
+    const float dockRadius = linkLayout ? dockFar : dockFar + 1.8f;
+    const float dockY = bottom - (linkLayout ? (dock.y - page.h + dock.h / 2) * mpp : 0.126f);
+    cut(dockPanel, dock, dockWide, dockWide / (6.2832f * dockRadius),
         pose(cx, dockY, lift, 0, tilt), layout);
     HmdMatrix34_t bar = mul(anchorM, pose(cx, dockY - 0.084f, lift + 0.01f, 0, tilt));
     ov->SetOverlayTransformAbsolute(grabBar, vr::TrackingUniverseStanding, &bar);
     if (layout || grabLit != grabShownLit) {
-        if (layout) ov->SetOverlayCurvature(grabBar, 0.4f / (6.2832f * dockFar));
+        if (layout) ov->SetOverlayCurvature(grabBar, 0.27f / (6.2832f * dockRadius));
         grab_look(grabLit);
         grabShownLit = grabLit;
     }

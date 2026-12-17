@@ -263,7 +263,7 @@ pub enum Command {
 pub struct Placed(pub [f32; 4]);
 impl Default for Placed {
     fn default() -> Self {
-        Self([2.25, 1.8, -0.06, 0.24])
+        Self([1.18, 1.15, -0.21, 0.14])
     }
 }
 /// A row of Home that turns sideways on its own, while the page under it scrolls up and down.
