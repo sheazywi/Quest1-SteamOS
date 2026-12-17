@@ -49,6 +49,13 @@ pub struct Detail {
     pub wifi_dbm: Option<i32>,
     pub wifi_mbps: Option<u32>,
     pub wifi_ghz: Option<f32>,
+    /// SteamVR's own frame counters over the last sample (bridge.cpp `perf_stats`, the same numbers q1-perfhud
+    /// shows): the application's and the compositor's GPU milliseconds per frame, the reprojected share (%) and the
+    /// frames dropped.
+    pub gpu_app_ms: Option<f32>,
+    pub gpu_cmp_ms: Option<f32>,
+    pub reproj: Option<f32>,
+    pub drops: Option<u32>,
 }
 fn read(path: &str) -> String {
     fs::read_to_string(path)

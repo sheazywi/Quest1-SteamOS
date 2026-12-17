@@ -42,16 +42,17 @@ impl Panel {
         self.layouts(p);
         self.quick(p);
     }
-    /// Revamped 2026-12-17: Steam-style card with the connection state, its two buttons, and a strip of four facts
-    /// under a divider (stream, screen, Wi-Fi link with a two-minute signal sparkline, headset refresh and power with
-    /// a frame-rate sparkline). The readings come from `stats.detail` and `perf`, filled by `record_stats` every 2 s.
+    /// A card in the dashboard's own colours and type: the connection state, its two buttons, and a strip of four
+    /// facts under a divider (stream, screen, Wi-Fi link with a two-minute signal sparkline, headset refresh and power
+    /// with a frame-rate sparkline). The readings come from `stats.detail` and `perf`, filled by `record_stats` every
+    /// 2 s.
     fn connection(&mut self, p: &Pen) {
         let r = Rect(LEFT, 80, RIGHT - LEFT, 136);
-        p.round(r, PANEL, 3);
-        p.outline(r, BORDER, 3, 1);
+        p.round(r, PANEL, 2);
+        p.outline(r, BORDER, 2, 1);
         let vr = self.vr_stream_active || (!self.stream_active && self.stats.link);
         let (state, title, text) = if vr {
-            ("CONNECTED", "Steam Link VR".into(), if self.steam_here {
+            ("Connected", "Steam Link VR".into(), if self.steam_here {
                 "Your PC draws everything. Tap STEAM for this panel."
             } else {
                 "Your PC draws everything. Tap STEAM for its dashboard."
@@ -62,13 +63,13 @@ impl Panel {
             } else {
                 "Hold Menu: right stick is the D-pad, B Back, A Steam."
             };
-            ("CONNECTED", self.stream_name(), text)
+            ("Connected", self.stream_name(), text)
         } else {
-            ("NOT CONNECTED", "Your PC".into(), "See its desktop on a big screen, or play its VR games.")
+            ("Not connected", "Your PC".into(), "See its desktop on a big screen, or play its VR games.")
         };
         let on = vr || self.stream_active;
-        p.circle(r.0 + 22, r.1 + 20, 4, if on { GREEN } else { DIM });
-        p.spaced(Rect(r.0 + 34, r.1 + 12, 200, 16), 10, if on { GREEN } else { SUB }, 0.8, Align::Left, state);
+        p.circle(r.0 + 21, r.1 + 20, 4, if on { GREEN } else { DIM });
+        p.label(Rect(r.0 + 32, r.1 + 11, 200, 18), 12, if on { GREEN } else { SUB }, state);
         p.title(Rect(r.0 + 16, r.1 + 28, r.2 - 470, 28), 21, LIGHT, &title);
         p.label(Rect(r.0 + 16, r.1 + 58, r.2 - 470, 20), 13, SUB, text);
         let y = r.1 + 20;
@@ -112,10 +113,10 @@ impl Panel {
         let headset = d.hz.map_or_else(|| "—".into(), |hz| format!("{hz:.0} Hz"));
         let power = d.watts.map_or(String::new(), |w| format!("{:.1} W", w.abs()));
         let cells: [(&str, String, String); 4] = [
-            ("STREAM", stream, mode.into()),
-            ("SCREEN", screen, screen_sub),
-            ("WI-FI", wifi, wifi_sub),
-            ("HEADSET", headset, power),
+            ("Stream", stream, mode.into()),
+            ("Screen", screen, screen_sub),
+            ("Wi-Fi", wifi, wifi_sub),
+            ("Headset", headset, power),
         ];
         let col = (r.2 - 32) / 4;
         for (i, (name, value, extra)) in cells.iter().enumerate() {
@@ -124,31 +125,31 @@ impl Panel {
             if i > 0 {
                 p.block(Rect(cx - 8, r.1 + 94, 1, 32), BORDER);
             }
-            p.spaced(Rect(cx, r.1 + 92, col - 16, 14), 9, MUTED, 0.8, Align::Left, name);
+            p.label(Rect(cx, r.1 + 91, col - 16, 18), 12, SUB, name);
             if !extra.is_empty() {
-                p.put(Rect(cx, r.1 + 92, col - 16, 14), 10, MUTED, false, Align::Right, extra);
+                p.put(Rect(cx, r.1 + 91, col - 16, 18), 11, MUTED, false, Align::Right, extra);
             }
             let graph = match *name {
-                "WI-FI" => Some((&self.perf.wifi[..], 60., BLUE)),
-                "HEADSET" => Some((&self.perf.fps[..], 80., GREEN)),
+                "Wi-Fi" => Some((&self.perf.wifi[..], 60., BLUE)),
+                "Headset" => Some((&self.perf.fps[..], 80., GREEN)),
                 _ => None,
             };
             match graph {
                 Some((values, top, colour)) => {
-                    p.put(Rect(cx, r.1 + 107, col - 16 - 84, 20), 14, LIGHT, true, Align::Left, value);
-                    p.graph(Rect(cx + col - 16 - 76, r.1 + 108, 76, 22), values, top, colour);
+                    p.put(Rect(cx, r.1 + 108, col - 16 - 84, 20), 14, LIGHT, true, Align::Left, value);
+                    p.graph(Rect(cx + col - 16 - 76, r.1 + 109, 76, 22), values, top, colour);
                 }
                 None => {
-                    p.put(Rect(cx, r.1 + 107, col - 16, 20), 14, LIGHT, true, Align::Left, value);
+                    p.put(Rect(cx, r.1 + 108, col - 16, 20), 14, LIGHT, true, Align::Left, value);
                 }
             }
         }
     }
     fn screen(&mut self, p: &Pen) {
         let r = Rect(LEFT, 224, 444, 174);
-        p.round(r, PANEL, 3);
-        p.outline(r, BORDER, 3, 1);
-        p.spaced(Rect(r.0 + 16, r.1 + 14, 70, 16), 9, MUTED, 0.8, Align::Left, "SCREEN");
+        p.round(r, PANEL, 2);
+        p.outline(r, BORDER, 2, 1);
+        p.label(Rect(r.0 + 16, r.1 + 9, 70, 28), 13, SUB, "Screen");
         let rooms = [("Cinema", Cinema(true)), ("My room", Cinema(false))];
         self.choices(p, r.0 + 86, r.1 + 9, 28, &rooms, usize::from(!self.cinema_on()));
         self.button(p, Rect(r.right() - 120, r.1 + 9, 108, 28), Look::Plain, None, "Recenter", TheaterRecenter);
@@ -169,9 +170,9 @@ impl Panel {
     }
     fn layouts(&mut self, p: &Pen) {
         let r = Rect(LEFT + 456, 224, RIGHT - (LEFT + 456), 174);
-        p.round(r, PANEL, 3);
-        p.outline(r, BORDER, 3, 1);
-        p.spaced(Rect(r.0 + 16, r.1 + 14, 100, 16), 9, MUTED, 0.8, Align::Left, "PRESETS");
+        p.round(r, PANEL, 2);
+        p.outline(r, BORDER, 2, 1);
+        p.label(Rect(r.0 + 16, r.1 + 9, 100, 28), 13, SUB, "Presets");
         self.button(p, Rect(r.right() - 136, r.1 + 9, 120, 28), Look::Plain, None, "Reset panel", ResetPanel);
         for (i, (name, width, dist, _)) in SCREENS.into_iter().enumerate() {
             let y = r.1 + 46 + i as i32 * 38;

@@ -1310,6 +1310,45 @@ extern "C" bool stream_active()
     return streamWasActive || vrSessionWasActive;
 }
 
+// SteamVR's cumulative compositor counters, the numbers q1-perfhud shows (src/q1perfhud): fps, the application's and
+// the compositor's GPU milliseconds per frame, the reprojected share (%) and the frames dropped since the last call.
+// False when there is no compositor yet or no short window to measure over.
+extern "C" bool perf_stats(float *out)
+{
+    if (!VRCompositor()) return false;
+    static bool havePrev = false;
+    static Compositor_CumulativeStats prev = {};
+    static std::chrono::steady_clock::time_point prevT;
+    Compositor_CumulativeStats st = {};
+    VRCompositor()->GetCumulativeStats(&st, sizeof(st));
+    auto t = std::chrono::steady_clock::now();
+    double dt = std::chrono::duration<double>(t - prevT).count();
+    // The panel samples every 2 s while the Performance page is open; a longer gap means nobody was looking.
+    bool ok = havePrev && dt > 0 && dt <= 10. && st.m_nPid == prev.m_nPid;
+    double fps = 0, app = 0, cmp = 0, reproj = 0, drops = 0;
+    if (ok) {
+        double sub = double(st.m_nNumFrameSubmits) - double(prev.m_nNumFrameSubmits);
+        double pres = double(st.m_nNumFramePresents) - double(prev.m_nNumFramePresents);
+        fps = sub / dt;
+        if (sub > 0) {
+            app = (double(st.m_flSumApplicationGPUTimeMS) - double(prev.m_flSumApplicationGPUTimeMS)) / sub;
+            cmp = (double(st.m_flSumCompositorGPUTimeMS) - double(prev.m_flSumCompositorGPUTimeMS)) / sub;
+        }
+        if (pres > 0) reproj = 100.0 * (double(st.m_nNumReprojectedFrames) - double(prev.m_nNumReprojectedFrames)) / pres;
+        drops = double(st.m_nNumDroppedFrames) - double(prev.m_nNumDroppedFrames);
+    }
+    prev = st;
+    prevT = t;
+    havePrev = true;
+    if (!ok) return false;
+    out[0] = (float)fps;
+    out[1] = (float)app;
+    out[2] = (float)cmp;
+    out[3] = (float)reproj;
+    out[4] = (float)drops;
+    return true;
+}
+
 // Steam's own dashboard can only be opened from here in a Steam Link VR session (the PC's, or the headset's as the
 // fallback) and when SteamVR runs its dashboard; in the standalone setup nothing hosts it, and its buttons are hidden.
 extern "C" bool steam_available()

@@ -43,6 +43,7 @@ unsafe extern "C" {
     fn quick_show();
     fn stream_active() -> bool;
     fn vr_stream_active() -> bool;
+    fn perf_stats(out: *mut f32) -> bool;
     fn steam_available() -> bool;
     fn theater_recenter();
     fn quick_reset();
@@ -1210,6 +1211,19 @@ fn run() -> Result<()> {
                     s.detail.wifi_dbm = dbm;
                     s.detail.wifi_mbps = mbps;
                     s.detail.wifi_ghz = ghz;
+                }
+                // SteamVR's own frame counters (as q1-perfhud reads them): only the Performance page shows them
+                if ui.view == View::Performance {
+                    let mut v = [0f32; 5];
+                    if unsafe { perf_stats(v.as_mut_ptr()) } {
+                        s.detail.gpu_app_ms = Some(v[1].max(0.));
+                        s.detail.gpu_cmp_ms = Some(v[2].max(0.));
+                        s.detail.reproj = Some(v[3].clamp(0., 100.));
+                        s.detail.drops = Some(v[4].max(0.).round() as u32);
+                        if v[0] > 0. {
+                            s.detail.fps = Some(v[0]);
+                        }
+                    }
                 }
                 dirty |= if watched {
                     s != ui.stats

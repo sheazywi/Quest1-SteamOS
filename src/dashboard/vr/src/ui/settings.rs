@@ -495,7 +495,8 @@ impl Panel {
         // the title line's right side: what the old tiles said, kept as a status line
         let room = if s.room { "On" } else { "Off" };
         let link = if s.link { "Streaming" } else { "Not connected" };
-        let tail = format!("Room view {room}   ·   Steam Link VR {link}");
+        let hands = if s.hands == "hands" { "Hands" } else { "Controllers" };
+        let tail = format!("Room view {room}   ·   Tracking {} · {hands}   ·   Steam Link VR {link}", s.tracking);
         p.put(Rect(X, TOP, WIDE, 28), 12, SUB, false, Align::Right, &tail);
 
         // Processor
@@ -505,7 +506,7 @@ impl Panel {
             None => String::new(),
         };
         perf_card(
-            p, Rect(X, y1, w, h), "PROCESSOR", &cpu_text, &cpu_note, &self.perf.cpu, 100., BLUE,
+            p, Rect(X, y1, w, h), "Processor", &cpu_text, &cpu_note, &self.perf.cpu, 100., BLUE,
             &avg_peak(&self.perf.cpu, "%"), None,
         );
         // Graphics
@@ -516,7 +517,7 @@ impl Panel {
             _ => String::new(),
         };
         perf_card(
-            p, Rect(X + w + gap, y1, w, h), "GRAPHICS", &gpu_text, &gpu_note, &self.perf.gpu, 100., PURPLE,
+            p, Rect(X + w + gap, y1, w, h), "Graphics", &gpu_text, &gpu_note, &self.perf.gpu, 100., BLUE,
             &avg_peak(&self.perf.gpu, "%"), None,
         );
         // Frame rate, with a faint line at the panel's target
@@ -531,10 +532,10 @@ impl Panel {
         } else {
             let avg = self.perf.fps.iter().sum::<f32>() / self.perf.fps.len() as f32;
             let low = self.perf.fps.iter().copied().fold(f32::MAX, f32::min);
-            format!("AVG {avg:.1} FPS   ·   LOW {low:.1} FPS")
+            format!("Avg {avg:.1} fps   ·   Low {low:.1} fps")
         };
         perf_card(
-            p, Rect(X, y2, w, h), "FRAME RATE", &fps_text, &fps_note, &self.perf.fps, fps_top, GREEN, &fps_foot, d.hz,
+            p, Rect(X, y2, w, h), "Frame rate", &fps_text, &fps_note, &self.perf.fps, fps_top, GREEN, &fps_foot, d.hz,
         );
         // Memory
         let ram_text = d.ram_used.map_or_else(|| if s.ram.is_empty() { "—".into() } else { s.ram.clone() }, |v| format!("{v:.0}%"));
@@ -543,46 +544,54 @@ impl Panel {
             _ => String::new(),
         };
         let ram_foot = match (d.ram_free, d.swap_used) {
-            (Some(free), Some(swap)) => format!("{free} MiB FREE   ·   SWAP {swap} MiB"),
+            (Some(free), Some(swap)) => format!("{free} MiB free   ·   Swap {swap} MiB"),
             _ => String::new(),
         };
         perf_card(
-            p, Rect(X + w + gap, y2, w, h), "MEMORY USED", &ram_text, &ram_note, &self.perf.ram, 100., AMBER, &ram_foot, None,
+            p, Rect(X + w + gap, y2, w, h), "Memory used", &ram_text, &ram_note, &self.perf.ram, 100., BLUE, &ram_foot, None,
         );
 
-        // Sensors and hardware: four columns, two rows.
+        // Sensors and hardware: four columns, two rows. The labels and type are the Power page's.
         let r = Rect(X, y3, WIDE, 124);
-        p.round(r, PANEL, 3);
-        p.outline(r, BORDER, 3, 1);
+        p.round(r, PANEL, 2);
+        p.outline(r, BORDER, 2, 1);
         let soc_text = match (d.soc_c, d.battery_c) {
             (Some(a), Some(b)) => format!("{a:.0} °C  ·  bat {b:.0} °C"),
             (Some(a), None) => format!("{a:.0} °C"),
             _ => "—".into(),
         };
         let wifi_text = match (d.wifi_dbm, d.wifi_mbps) {
-            (Some(dbm), Some(mbps)) => format!("{dbm} dBm · {mbps} Mbit/s"),
+            (Some(dbm), Some(mbps)) => format!("{dbm} dBm · {mbps}M"),
             (Some(dbm), None) => format!("{dbm} dBm"),
             _ if s.wifi == "up" => "Connected".into(),
             _ => "Off".into(),
         };
-        let battery = if s.charging.is_empty() { s.battery.clone() } else { format!("{} · {}", s.battery, s.charging) };
-        let hands = if s.hands == "hands" { "Hands" } else { "Controllers" };
+        let gpu_time = match (d.gpu_app_ms, d.gpu_cmp_ms) {
+            (Some(a), Some(c)) => format!("{a:.1} + {c:.1} ms"),
+            (Some(a), None) => format!("{a:.1} ms"),
+            _ => "—".into(),
+        };
+        let reproj_text = match (d.reproj, d.drops) {
+            (Some(p), Some(n)) => format!("{p:.0}%  ·  {n} dropped"),
+            (Some(p), None) => format!("{p:.0}%"),
+            _ => "—".into(),
+        };
         let cells: [(&str, String); 8] = [
-            ("TEMPERATURE", soc_text),
-            ("GPU CLOCK", match (d.gpu_mhz, d.gpu_max_mhz) {
+            ("Temperature", soc_text),
+            ("GPU clock", match (d.gpu_mhz, d.gpu_max_mhz) {
                 (Some(c), Some(m)) => format!("{c} / {m} MHz"),
                 (Some(c), None) => format!("{c} MHz"),
                 _ => "—".into(),
             }),
-            ("CPU CLOCKS", match d.cpu_mhz {
+            ("CPU clocks", match d.cpu_mhz {
                 Some((little, big)) => format!("{:.2} / {:.2} GHz", little as f32 / 1000., big as f32 / 1000.),
                 None => "—".into(),
             }),
-            ("POWER DRAW", d.watts.map_or("—".into(), |v| format!("{:.1} W", v.abs()))),
-            ("WI-FI", wifi_text),
-            ("FRAME TIME", d.hz.map_or("—".into(), |hz| format!("{:.2} ms", 1000. / hz))),
-            ("BATTERY", battery),
-            ("TRACKING", format!("{} · {}", s.tracking, hands)),
+            ("Power draw", d.watts.map_or("—".into(), |v| format!("{:.1} W", v.abs()))),
+            ("Wi-Fi", wifi_text),
+            ("Frame time", d.hz.map_or("—".into(), |hz| format!("{:.2} ms", 1000. / hz))),
+            ("GPU time", gpu_time),
+            ("Reprojected", reproj_text),
         ];
         let col = (r.2 - 32) / 4;
         for (i, (name, value)) in cells.iter().enumerate() {
@@ -591,8 +600,8 @@ impl Panel {
             if i % 4 > 0 {
                 p.block(Rect(cx - 8, r.1 + 12, 1, r.3 - 24), BORDER);
             }
-            p.spaced(Rect(cx, cy, col - 16, 14), 9, MUTED, 0.7, Align::Left, name);
-            p.put(Rect(cx, cy + 18, col - 16, 20), 15, LIGHT, false, Align::Left, value);
+            p.label(Rect(cx, cy, col - 16, 18), 12, SUB, name);
+            p.put(Rect(cx, cy + 20, col - 16, 22), 15, LIGHT, false, Align::Left, value);
         }
     }
     fn power(&mut self, p: &Pen) {
@@ -635,18 +644,19 @@ impl Panel {
     }
 }
 
-/// "AVG 34%   ·   PEAK 48%" over a graph's readings, empty until there are at least two.
+/// "Avg 34%   ·   Peak 48%" over a graph's readings, empty until there are at least two.
 fn avg_peak(values: &[f32], unit: &str) -> String {
     if values.len() < 2 {
         return String::new();
     }
     let avg = values.iter().sum::<f32>() / values.len() as f32;
     let peak = values.iter().copied().fold(f32::MIN, f32::max);
-    format!("AVG {avg:.0}{unit}   ·   PEAK {peak:.0}{unit}")
+    format!("Avg {avg:.0}{unit}   ·   Peak {peak:.0}{unit}")
 }
 
-/// One of the Performance page's cards: an uppercase label, the reading in large type, a note at its right, the
-/// two-minute graph (with a faint target line when `target` is given) and a footer of averages.
+/// One of the Performance page's cards: a label, the reading in large type, a note at its right, the two-minute
+/// graph (with a faint target line when `target` is given) and a footer of averages. Same labels, type and corners
+/// as the Power page.
 #[allow(clippy::too_many_arguments)]
 fn perf_card(
     p: &Pen,
@@ -660,10 +670,10 @@ fn perf_card(
     foot: &str,
     target: Option<f32>,
 ) {
-    p.round(r, PANEL, 3);
-    p.outline(r, BORDER, 3, 1);
-    p.spaced(Rect(r.0 + 16, r.1 + 9, r.2 - 32, 14), 9, MUTED, 0.8, Align::Left, label);
-    p.title(Rect(r.0 + 16, r.1 + 24, 150, 34), 25, LIGHT, value);
+    p.round(r, PANEL, 2);
+    p.outline(r, BORDER, 2, 1);
+    p.label(Rect(r.0 + 16, r.1 + 8, r.2 - 32, 18), 13, SUB, label);
+    p.title(Rect(r.0 + 16, r.1 + 24, 150, 34), 24, LIGHT, value);
     if !note.is_empty() {
         p.put(Rect(r.0 + 160, r.1 + 28, r.2 - 176, 28), 12, SUB, false, Align::Right, note);
     }
@@ -677,6 +687,6 @@ fn perf_card(
         p.put(g, 11, DIM, false, Align::Center, "Collecting…");
     }
     if !foot.is_empty() {
-        p.spaced(Rect(r.0 + 16, r.1 + 126, r.2 - 32, 14), 9, MUTED, 0.6, Align::Left, foot);
+        p.put(Rect(r.0 + 16, r.1 + 124, r.2 - 32, 16), 11, MUTED, false, Align::Left, foot);
     }
 }

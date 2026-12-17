@@ -111,6 +111,10 @@ fn sample() -> Panel {
         wifi_dbm: Some(-52),
         wifi_mbps: Some(433),
         wifi_ghz: Some(5.),
+        gpu_app_ms: Some(9.2),
+        gpu_cmp_ms: Some(3.1),
+        reproj: Some(4.),
+        drops: Some(0),
     };
     let wave = |base: f32, amp: f32, phase: f32| -> Vec<f32> {
         (0..crate::ui::GRAPH_POINTS)

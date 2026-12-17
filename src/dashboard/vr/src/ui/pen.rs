@@ -24,8 +24,6 @@ pub const BLUE: u32 = 0x1a9fff;
 pub const GREEN: u32 = 0x59bf40;
 pub const PLAY: u32 = 0x4c9a2a;
 pub const RED: u32 = 0xd94b45;
-pub const PURPLE: u32 = 0x9b7bff;
-pub const AMBER: u32 = 0xf0a82c;
 /// Samples a graph holds: 2 s apart, two minutes.
 pub const GRAPH_POINTS: usize = 60;
 

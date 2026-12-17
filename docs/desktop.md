@@ -1472,26 +1472,34 @@ row. Checked: 65 tests; installed on the headset, 59/59 icons resolved, `q1-ui f
 PSS 21 MB just after start (33 MB for the previous build after an hour, so not a like-for-like comparison). Not yet seen
 on the lenses.
 
-## Performance and VR & My PC: Steam-style graphs and detail (2026-12-17)
+## Performance and VR & My PC: SteamVR-metrics graphs and detail (2026-12-17)
 
-Both pages now read `device::Detail` (`src/dashboard/src/device.rs`), sampled every 2 s while options, Performance,
+Both pages read `device::Detail` (`src/dashboard/src/device.rs`), sampled every 2 s while options, Performance,
 Power, VR & My PC or PC Games are open: CPU load, GPU busy %, memory used/free/swap, the panel's measured fps and
 refresh, SoC and battery temperatures, GPU current/max clock, little/big CPU clocks, battery power in watts, and the
-Wi-Fi link (`iw dev wlan0 link`: dBm, Mbit/s, band; run only while a page shows it). `Pen::graph` draws Steam's
+Wi-Fi link (`iw dev wlan0 link`: dBm, Mbit/s, band; run only while a page shows it). While Performance is open the
+sample also asks `bridge.cpp` `perf_stats` for SteamVR's cumulative compositor counters, the same ones `q1-perfhud`
+reads (`VRCompositor()->GetCumulativeStats` over the last ~2 s, reset when the gap exceeds 10 s): fps, application
+and compositor GPU ms per frame, reprojected share and dropped frames. `Pen::graph` draws Steam's
 performance-overlay style graph (three faint grid lines, a 2 px line, fading area, newest at the right edge);
 `Panel::perf` keeps the last 60 readings (two minutes) in ring buffers, reset when Performance or VR & My PC is entered
 from outside that group, and filled by `record_stats` on each tick.
 
-- Performance (`ui/settings.rs`): four cards in two columns (Processor, Graphics, Frame rate with the panel's target
-  line and average/low, Memory used) each with the reading in large type, a clock or frame-time note, the two-minute
-  graph, and average/peak; then an eight-cell sensors strip (temperature, GPU clock, CPU clocks, power draw, Wi-Fi,
-  frame time, battery, tracking). Room view and Steam Link VR state stay as a line at the top right.
-- VR & My PC (`ui/remote.rs`): the connection card gains a fact strip under a divider — stream name and Flat/VR mode,
+Both pages keep the dashboard's own palette and type: only `PANEL`/`BORDER` cards with 2 px corners, `LIGHT` bold
+values, `SUB`/`MUTED` sentence-case labels, and the existing `BLUE`/`GREEN` accents (no new colours, no tracked
+uppercase headings like the tab strips).
+
+- Performance (`ui/settings.rs`): four cards in two columns (Processor and Graphics in blue, Frame rate in green with
+  the panel's target line and average/low, Memory used in blue) each with the reading in large type, a clock or
+  frame-time note, the two-minute graph, and average/peak; then the eight-cell strip (temperature, GPU clock, CPU
+  clocks, power draw / Wi-Fi, frame time, GPU app + compositor time, reprojected and dropped). Tracking, room view and
+  Steam Link VR state are one line at the top right. Modelled on SteamVR's metrics overlay.
+- VR & My PC (`ui/remote.rs`): the connection card gains a fact strip under a divider - stream name and Flat/VR mode,
   active screen preset and its size/distance, Wi-Fi signal with a 2-minute sparkline, headset refresh and power draw
-  with a frame-rate sparkline. Screen and Presets cards use small uppercase Steam-style headers and 3 px corners; the
-  five "Start on the PC" tiles are sized to the page width (the fifth used to run off the right edge). The PC Games
-  tab is unchanged.
+  with a frame-rate sparkline. Screen and Presets cards use the same small sentence-case labels; the five "Start on
+  the PC" tiles are sized to the page width (the fifth used to run off the right edge). The PC Games tab is unchanged.
 
 Checked: `cargo test --lib` (66 pass, 2 ignored), previews regenerated (`performance.png`, `remote*.png`, `pc.png`),
-arm64 cross-build. Not yet on the headset (the user asked to keep it off until approved).
+arm64 cross-build. Not yet on the headset (the user asked to keep it off until approved): the new `perf_stats`
+counters in particular have only been build-checked, not read in a running SteamVR.
 
