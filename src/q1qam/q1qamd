@@ -72,6 +72,27 @@ def request_mode(mode):
     return True
 
 
+# ---- remote login (device/q1-remote): the toggle in the tab ----
+Q1REMOTE = "/usr/local/sbin/q1-remote"
+
+
+def remote_state():
+    try:
+        out = subprocess.run([Q1REMOTE, "get"], capture_output=True, text=True, timeout=5).stdout
+        kv = dict(p.split("=", 1) for p in out.split() if "=" in p)
+        return {"on": kv.get("ssh") == "on", "wifi": kv.get("wifi", "-")}
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return {"on": False, "wifi": "-", "err": 1}
+
+
+def remote_set(on):
+    try:
+        return subprocess.run(["sudo", "-n", Q1REMOTE, "set", "on" if on else "off"], capture_output=True,
+                              timeout=15).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 # ---- the power LED (src/q1led, docs/power-led.md) ----
 # q1-led get/list need no privilege; changes go through `sudo -n q1-led set` (a sudoers line made by device/holo-qam.sh
 # allows steamos that one command, and nothing else): every value is parsed and re-formatted here first, so only
@@ -191,19 +212,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._send(200, json.dumps({"color": led_color()}).encode())
             elif self.path == "/led":
                 self._send(200, json.dumps(led_state()).encode())
+            elif self.path == "/remote":
+                self._send(200, json.dumps(remote_state()).encode())
             else:
                 self._send(404, b"{}")
 
     def do_POST(self):
         if not self._authed():
             return
-        if self.path not in ("/hands", "/led"):
+        if self.path not in ("/hands", "/led", "/remote"):
             return self._send(404, b"{}")
         try:
             n = min(int(self.headers.get("Content-Length", "0")), 1024)
             body = json.loads(self.rfile.read(n))
             if self.path == "/led":
                 return self._send(200, json.dumps({"ok": led_set(body) if isinstance(body, dict) else False}).encode())
+            if self.path == "/remote":
+                ok = isinstance(body, dict) and isinstance(body.get("on"), bool) and remote_set(body["on"])
+                return self._send(200, json.dumps(dict(remote_state(), ok=ok)).encode())
             mode = body.get("mode")
         except (ValueError, AttributeError):
             return self._send(400, b"{}")

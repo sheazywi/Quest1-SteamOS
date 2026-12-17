@@ -1,0 +1,16 @@
+#!/bin/sh
+# q1-remote get | set on|off: remote login (sshd) for the toggle in Steam's quick menu tab (src/q1qam, 2026-12-17).
+#   get          prints one line, `ssh=on|off wifi=<IPv4 address of the Wi-Fi, or ->`; needs no privilege
+#   set on|off   enables and starts, or disables and stops, sshd.service; only this, nothing else as root: q1qamd (as
+#                steamos) runs it through `sudo -n` (the sudoers line made by device/holo-qam.sh)
+# Login is by key (/root/.ssh/authorized_keys), as over USB.
+case "$1 $2" in
+"set on") systemctl enable --now sshd.service >/dev/null 2>&1 || exit 1 ;;
+"set off") systemctl disable --now sshd.service >/dev/null 2>&1 || exit 1 ;;
+"get ") ;;
+*) echo "usage: q1-remote get | set on|off" >&2; exit 2 ;;
+esac
+on=off
+systemctl is-active --quiet sshd.service && on=on
+ip=$(ip -4 -o addr show 2>/dev/null | awk '$2 ~ /^wl/ {split($4, a, "/"); print a[1]; exit}')
+echo "ssh=$on wifi=${ip:--}"

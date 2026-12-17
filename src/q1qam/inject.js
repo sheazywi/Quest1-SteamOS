@@ -210,6 +210,27 @@
       }
       return jsxs(Section, { children: rows });
     };
+    // Remote login (device/q1-remote): one toggle, with the Wi-Fi address to log in to while it is on.
+    const RemotePanel = () => {
+      const [r, setR] = React.useState(null);
+      const [busy, setBusy] = React.useState(false);
+      const last = React.useRef('');
+      const refresh = React.useCallback(() => api('GET', '/remote').then((x) => {
+        const j = x.ok && !x.j.err ? x.j : null;
+        const k = JSON.stringify(j);
+        if (k !== last.current) { last.current = k; setR(j); }
+      }).catch(() => {}), []);
+      React.useEffect(() => { refresh(); const t = setInterval(refresh, 4000); return () => clearInterval(t); }, [refresh]);
+      if (!r) return null;
+      const onChange = (v) => {
+        if (busy) return;
+        setBusy(true);
+        api('POST', '/remote', { on: !!v }).then(() => refresh()).catch(() => {}).then(() => setBusy(false));
+      };
+      const where = r.on ? (r.wifi && r.wifi !== '-' ? 'Log in with ssh root@' + r.wifi : 'On. No Wi-Fi address yet.') : 'Off: nobody can log in over the network.';
+      return jsx(Section, { children: jsx(Row, { children: jsx(Boundary, { name: 'remote toggle', children: jsx(Toggle, {
+        label: 'Remote login (SSH)', checked: r.on, description: where, bottomSeparator: 'none', disabled: busy, onChange }) }) }) });
+    };
     const icon = CFG.icon
       ? jsx('div', { style: { width: '30px', height: '24px', margin: '12px 10px', background: 'currentColor', // same 24 px band and margins as Steam's SVG tab icons (centred in the 48 px button)
          WebkitMaskImage: 'url(' + CFG.icon + ')',
@@ -220,7 +241,8 @@
       key: KEY, strTitle: 'Oculus Quest', title: jsx('div', { children: 'Oculus Quest' }),
       tab: jsx(Boundary, { children: icon }), panel: jsx(Boundary, { children: jsxs(React.Fragment, { children: [
         CFG.dashboard ? jsx(Boundary, { children: jsx(Dashboard, {}) }, 'dashboard') : null, jsx(Panel, {}, 'hands'),
-        haveLed ? jsx(Boundary, { children: jsx(LedPanel, {}) }, 'led') : null] }) }),
+        haveLed ? jsx(Boundary, { children: jsx(LedPanel, {}) }, 'led') : null,
+        Toggle ? jsx(Boundary, { children: jsx(RemotePanel, {}) }, 'remote') : null] }) }),
       vrPopupSize: 'fit-content', vrLocation: 'quick-access-menu',
     };
 
