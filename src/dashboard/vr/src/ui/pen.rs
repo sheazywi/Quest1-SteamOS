@@ -24,6 +24,10 @@ pub const BLUE: u32 = 0x1a9fff;
 pub const GREEN: u32 = 0x59bf40;
 pub const PLAY: u32 = 0x4c9a2a;
 pub const RED: u32 = 0xd94b45;
+pub const PURPLE: u32 = 0x9b7bff;
+pub const AMBER: u32 = 0xf0a82c;
+/// Samples a graph holds: 2 s apart, two minutes.
+pub const GRAPH_POINTS: usize = 60;
 
 #[repr(C)]
 #[derive(Default)]
@@ -247,6 +251,61 @@ impl Pen {
             cairo_set_dash(self.c, [6., 4.].as_ptr(), 2, 0.);
             cairo_stroke(self.c);
             cairo_set_dash(self.c, std::ptr::null(), 0, 0.);
+        }
+    }
+    /// A graph of `values` (oldest first, the newest at the right edge), 0 to `top` from the bottom up: three faint
+    /// grid lines, the area under the line fading out, the line 2 px. Steam's performance overlay is the model.
+    pub fn graph(&self, r: Rect, values: &[f32], top: f32, n: u32) {
+        let (red, green, blue) = rgb(n);
+        let (l, t, w, h) = (r.0 as f64, r.1 as f64, r.2 as f64, r.3 as f64);
+        unsafe {
+            cairo_set_source_rgba(self.c, 1., 1., 1., 0.07);
+            cairo_set_line_width(self.c, 1.);
+            for i in 0..=2 {
+                let y = (t + h * i as f64 / 2.).round() + 0.5;
+                cairo_new_path(self.c);
+                cairo_move_to(self.c, l, y);
+                cairo_line_to(self.c, l + w, y);
+                cairo_stroke(self.c);
+            }
+        }
+        if values.len() < 2 || top <= 0. {
+            return;
+        }
+        let step = w / (GRAPH_POINTS - 1) as f64;
+        let at = |i: usize| {
+            let x = l + w - (values.len() - 1 - i) as f64 * step;
+            (x, t + h - (values[i].clamp(0., top) / top) as f64 * h)
+        };
+        unsafe {
+            cairo_save(self.c);
+            cairo_new_path(self.c);
+            cairo_rectangle(self.c, l, t, w, h + 2.);
+            cairo_clip(self.c);
+            let (x0, _) = at(0);
+            cairo_new_path(self.c);
+            cairo_move_to(self.c, x0, t + h);
+            for i in 0..values.len() {
+                let (x, y) = at(i);
+                cairo_line_to(self.c, x, y);
+            }
+            cairo_line_to(self.c, l + w, t + h);
+            cairo_close_path(self.c);
+            let p = cairo_pattern_create_linear(0., t, 0., t + h);
+            cairo_pattern_add_color_stop_rgba(p, 0., red, green, blue, 0.38);
+            cairo_pattern_add_color_stop_rgba(p, 1., red, green, blue, 0.02);
+            cairo_set_source(self.c, p);
+            cairo_fill(self.c);
+            cairo_pattern_destroy(p);
+            cairo_new_path(self.c);
+            for i in 0..values.len() {
+                let (x, y) = at(i);
+                if i == 0 { cairo_move_to(self.c, x, y) } else { cairo_line_to(self.c, x, y) }
+            }
+            cairo_set_source_rgb(self.c, red, green, blue);
+            cairo_set_line_width(self.c, 2.);
+            cairo_stroke(self.c);
+            cairo_restore(self.c);
         }
     }
     pub fn circle(&self, x: i32, y: i32, r: i32, n: u32) {

@@ -22,6 +22,33 @@ pub struct Stats {
     pub link: bool,
     pub fps: String,
     pub refresh: String,
+    pub detail: Detail,
+}
+/// The numbers behind the Performance page's graphs and its detail list (2026-12-17). `None` is "not read".
+#[derive(Default, Clone, PartialEq)]
+pub struct Detail {
+    pub cpu: Option<f32>,
+    pub gpu: Option<f32>,
+    /// Memory in use, percent of the total, and the free and total amounts in MiB.
+    pub ram_used: Option<f32>,
+    pub ram_free: Option<u32>,
+    pub ram_total: Option<u32>,
+    pub swap_used: Option<u32>,
+    pub fps: Option<f32>,
+    pub hz: Option<f32>,
+    /// The hottest of the SoC's sensors, and the battery's, in degrees C.
+    pub soc_c: Option<f32>,
+    pub battery_c: Option<f32>,
+    pub gpu_mhz: Option<u32>,
+    pub gpu_max_mhz: Option<u32>,
+    /// The little and big cores' clocks.
+    pub cpu_mhz: Option<(u32, u32)>,
+    /// What the battery takes (+) or gives (-), in watts.
+    pub watts: Option<f32>,
+    /// The Wi-Fi's signal in dBm, its send rate in Mbit/s and its band in GHz (`wifi_link`).
+    pub wifi_dbm: Option<i32>,
+    pub wifi_mbps: Option<u32>,
+    pub wifi_ghz: Option<f32>,
 }
 fn read(path: &str) -> String {
     fs::read_to_string(path)
@@ -45,6 +72,52 @@ fn read_panel_rate() -> u32 {
         90
     } else {
         72
+    }
+}
+/// Reads `iw dev wlan0 link`: signal, send rate, band. Run only while a page that shows it is open.
+pub fn wifi_link() -> (Option<i32>, Option<u32>, Option<f32>) {
+    let Ok(out) = Command::new("/usr/bin/iw").args(["dev", "wlan0", "link"]).output() else {
+        return (None, None, None);
+    };
+    let text = String::from_utf8_lossy(&out.stdout);
+    let find = |key: &str| text.lines().find_map(|l| l.trim().strip_prefix(key).map(str::trim));
+    (
+        find("signal:").and_then(|v| v.split_whitespace().next()?.parse().ok()),
+        find("tx bitrate:").and_then(|v| v.split_whitespace().next()?.parse::<f32>().ok()).map(|v| v.round() as u32),
+        find("freq:").and_then(|v| v.split_whitespace().next()?.parse::<f32>().ok()).map(|v| v / 1000.),
+    )
+}
+fn detail(load: Option<u64>, free: Option<u64>, mem: &str, fps: &str, hz: Option<f64>) -> Detail {
+    let kib = |key: &str| mem.lines().find_map(|l| number(l.strip_prefix(key)?.strip_prefix(':')?));
+    let (total, swap_total, swap_free) = (kib("MemTotal"), kib("SwapTotal"), kib("SwapFree"));
+    let hottest = (0..40)
+        .filter_map(|i| {
+            let dir = format!("/sys/class/thermal/thermal_zone{i}");
+            read(&format!("{dir}/type")).starts_with("tsens_tz").then(|| number(&read(&format!("{dir}/temp"))))?
+        })
+        .max()
+        // the sensors report tenths of a degree
+        .map(|t| t as f32 / 10.);
+    let khz = |cpu: u32| number(&read(&format!("/sys/devices/system/cpu/cpu{cpu}/cpufreq/scaling_cur_freq"))).map(|v| (v / 1000) as u32);
+    let hz_of = |s: &str| number(s).map(|v| v as u32 / 1_000_000);
+    let battery = |key: &str| read(&format!("/sys/class/power_supply/battery/{key}")).parse::<i64>().ok();
+    Detail {
+        cpu: load.map(|v| v as f32),
+        gpu: number(&read("/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage")).map(|v| v as f32),
+        ram_used: total.zip(free).map(|(t, f)| 100. - f as f32 * 1024. * 100. / t as f32),
+        ram_free: free.map(|v| v as u32),
+        ram_total: total.map(|v| (v / 1024) as u32),
+        swap_used: swap_total.zip(swap_free).map(|(t, f)| (t.saturating_sub(f) / 1024) as u32),
+        fps: fps.split_whitespace().next().and_then(|v| v.parse().ok()),
+        hz: hz.map(|v| v as f32),
+        soc_c: hottest,
+        battery_c: battery("temp").map(|t| t as f32 / 10.),
+        gpu_mhz: hz_of(&read("/sys/class/kgsl/kgsl-3d0/gpuclk")),
+        gpu_max_mhz: hz_of(&read("/sys/class/kgsl/kgsl-3d0/max_gpuclk")),
+        cpu_mhz: khz(0).zip(khz(4)),
+        // microamps x microvolts; positive while charging
+        watts: battery("current_now").zip(battery("voltage_now")).map(|(i, v)| (i as f64 * v as f64 / 1e12) as f32),
+        ..Default::default()
     }
 }
 fn number(text: &str) -> Option<u64> {
@@ -125,7 +198,10 @@ pub fn sample(previous: &mut Option<(u64, u64)>, last_submit: &mut u32) -> Stats
         .lines()
         .find_map(|line| number(line.strip_prefix("MemAvailable:")?))
         .map(|n| n / 1024);
+    let fps = frame_rate();
+    let hz = read("/sys/class/graphics/fb0/measured_fps").parse::<f64>().ok().filter(|hz| (40.0..=120.0).contains(hz) && !Path::new("/tmp/quest1-panels-off").exists());
     Stats {
+        detail: detail(load, free, &mem, &fps, hz),
         battery: display(
             number(&read("/sys/class/power_supply/battery/capacity")),
             "%",
@@ -146,7 +222,7 @@ pub fn sample(previous: &mut Option<(u64, u64)>, last_submit: &mut u32) -> Stats
         wifi: read("/sys/class/net/wlan0/operstate"),
         link: active,
         room: Path::new("/tmp/quest1-passthrough").exists(),
-        fps: frame_rate(),
+        fps,
         refresh: read("/sys/class/graphics/fb0/measured_fps")
             .parse::<f64>()
             .ok()

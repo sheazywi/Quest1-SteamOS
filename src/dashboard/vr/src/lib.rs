@@ -375,6 +375,12 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
                     ui.history.remove(0);
                 }
                 ui.history.push((ui.view, ui.scroll_target));
+                // the Performance page and VR & My PC's graphs start again when either is opened from elsewhere
+                if matches!(v, View::Performance | View::Link | View::Pc)
+                    && !matches!(ui.view, View::Performance | View::Link | View::Pc)
+                {
+                    ui.perf = ui::Perf::default();
+                }
                 ui.view = v;
                 ui.reset_scroll();
                 ui.hover = None;
@@ -1194,15 +1200,26 @@ fn run() -> Result<()> {
                 dirty |= dock(&mut ui);
                 dock_time = Instant::now();
             }
-            let watched = ui.glance || matches!(ui.view, View::Options(_) | View::Performance | View::Power);
+            let watched = ui.glance
+                || matches!(ui.view, View::Options(_) | View::Performance | View::Power | View::Link | View::Pc);
             if stats.elapsed() >= Duration::from_secs(if watched { 2 } else { 10 }) {
-                let s = device::sample(&mut previous, &mut counter);
+                let mut s = device::sample(&mut previous, &mut counter);
+                // the Wi-Fi link costs a command: read it only while a page shows it
+                if matches!(ui.view, View::Performance | View::Link | View::Pc) {
+                    let (dbm, mbps, ghz) = device::wifi_link();
+                    s.detail.wifi_dbm = dbm;
+                    s.detail.wifi_mbps = mbps;
+                    s.detail.wifi_ghz = ghz;
+                }
                 dirty |= if watched {
                     s != ui.stats
                 } else {
                     (&s.wifi, &s.battery, s.link) != (&ui.stats.wifi, &ui.stats.battery, ui.stats.link)
                 };
                 ui.stats = s;
+                if matches!(ui.view, View::Performance | View::Link | View::Pc) {
+                    ui.record_stats();
+                }
                 stats = Instant::now()
             }
             if requested != Some(ui.view) {

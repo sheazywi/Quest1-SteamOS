@@ -93,6 +93,42 @@ fn sample() -> Panel {
     ui.stats.refresh = "72.0 Hz   /   13.89 ms".into();
     ui.stats.tracking = "Good".into();
     ui.stats.charging = "Charging".into();
+    ui.stats.detail = crate::device::Detail {
+        cpu: Some(34.),
+        gpu: Some(41.),
+        ram_used: Some(64.),
+        ram_free: Some(1367),
+        ram_total: Some(3800),
+        swap_used: Some(210),
+        fps: Some(72.),
+        hz: Some(72.),
+        soc_c: Some(58.),
+        battery_c: Some(32.),
+        gpu_mhz: Some(490),
+        gpu_max_mhz: Some(585),
+        cpu_mhz: Some((1200, 1900)),
+        watts: Some(3.4),
+        wifi_dbm: Some(-52),
+        wifi_mbps: Some(433),
+        wifi_ghz: Some(5.),
+    };
+    let wave = |base: f32, amp: f32, phase: f32| -> Vec<f32> {
+        (0..crate::ui::GRAPH_POINTS)
+            .map(|i| {
+                let t = i as f32;
+                base + amp * ((t * 0.21 + phase).sin() * 0.65 + (t * 0.53 + phase * 2.).sin() * 0.35)
+            })
+            .collect()
+    };
+    ui.perf = crate::ui::Perf {
+        cpu: wave(34., 16., 0.3),
+        gpu: wave(41., 20., 1.1),
+        fps: wave(72., 1.5, 0.4),
+        ram: wave(64., 2.5, 0.0),
+        soc: wave(58., 4., 0.8),
+        watts: wave(3.4, 1.2, 2.0),
+        wifi: wave(38., 9., 0.0),
+    };
     ui.values = options::OPTIONS.iter().map(|o| (!o.default.is_nan()).then_some(o.default).or(Some(0.5))).collect();
     ui.about = vec![("SteamOS", "20251118.3".into()), ("Kernel", "4.4.205".into()),
         ("Storage", "87 GB free".into()), ("On for", "5 h 02 min".into())];

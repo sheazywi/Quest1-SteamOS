@@ -21,6 +21,7 @@ pub(crate) mod steam_settings;
 mod vr_settings;
 use Command::*;
 use pen::*;
+pub use pen::GRAPH_POINTS;
 pub use remote::SCREENS;
 #[link(name = "cairo")]
 unsafe extern "C" {
@@ -266,6 +267,38 @@ impl Default for Placed {
         Self([1.18, 1.15, -0.21, 0.14])
     }
 }
+/// The Performance and VR & My PC pages' graphs: one reading every 2 s, newest at the end, at most GRAPH_POINTS
+/// (two minutes). Filled in by `Panel::record_stats` while one of those pages is open.
+#[derive(Clone, Default)]
+pub struct Perf {
+    pub cpu: Vec<f32>,
+    pub gpu: Vec<f32>,
+    pub fps: Vec<f32>,
+    pub ram: Vec<f32>,
+    pub soc: Vec<f32>,
+    pub watts: Vec<f32>,
+    /// Wi-Fi quality, 0..60 standing for -90..-30 dBm.
+    pub wifi: Vec<f32>,
+}
+impl Perf {
+    fn add(v: &mut Vec<f32>, x: Option<f32>) {
+        if let Some(x) = x {
+            v.push(x);
+            if v.len() > GRAPH_POINTS {
+                v.remove(0);
+            }
+        }
+    }
+    pub fn push(&mut self, d: &crate::device::Detail, wifi_up: bool) {
+        Self::add(&mut self.cpu, d.cpu);
+        Self::add(&mut self.gpu, d.gpu);
+        Self::add(&mut self.fps, d.fps);
+        Self::add(&mut self.ram, d.ram_used);
+        Self::add(&mut self.soc, d.soc_c);
+        Self::add(&mut self.watts, d.watts.map(f32::abs));
+        Self::add(&mut self.wifi, d.wifi_dbm.filter(|_| wifi_up).map(|dbm| (dbm + 90) as f32));
+    }
+}
 /// A row of Home that turns sideways on its own, while the page under it scrolls up and down.
 #[derive(Default, Clone, Copy)]
 pub struct Shelf {
@@ -293,6 +326,7 @@ pub struct Panel {
     pub query: String,
     pub history: Vec<(View, f32)>,
     pub stats: Stats,
+    pub perf: Perf,
     pub ctrl_bat: [Option<u8>; 2],
     pub clock: String,
     pub status: &'static str,
@@ -406,6 +440,11 @@ impl Panel {
         (self.sheet, self.ask, self.join) = (None, None, None);
         (self.steam_sheet, self.steam_text, self.steam_drag) = (None, None, None);
         (self.shift, self.symbols) = (false, false);
+    }
+    /// Adds the latest reading to the Performance page's and VR & My PC's graphs (once per reading while open).
+    pub fn record_stats(&mut self) {
+        let (detail, up) = (self.stats.detail.clone(), self.stats.wifi == "up");
+        self.perf.push(&detail, up);
     }
     pub fn cinema_on(&self) -> bool {
         !self.cinema_off
@@ -1133,5 +1172,26 @@ mod tests {
         ui.vr_stream_active = true;
         assert_eq!(activate(&mut ui, Run(Action::StreamVr(5))), Some(Action::StreamVr(5)));
         assert_eq!(activate(&mut ui, Run(Action::Stream(5))), None);
+    }
+    #[test]
+    fn performance_history_is_two_minutes_and_skips_missing_readings() {
+        let mut ui = Panel::default();
+        for i in 0..70 {
+            ui.stats.detail = crate::device::Detail {
+                cpu: Some(i as f32),
+                gpu: None,
+                wifi_dbm: Some(-52),
+                ..Default::default()
+            };
+            ui.stats.wifi = if i % 2 == 0 { "up".into() } else { "off".into() };
+            ui.record_stats();
+        }
+        // 70 readings kept as the last 60 (GRAPH_POINTS), the missing GPU left out, Wi-Fi only while up
+        assert_eq!(ui.perf.cpu.len(), GRAPH_POINTS);
+        assert_eq!(ui.perf.cpu[0], 10.);
+        assert_eq!(ui.perf.cpu[GRAPH_POINTS - 1], 69.);
+        assert!(ui.perf.gpu.is_empty());
+        assert_eq!(ui.perf.wifi.len(), 35);
+        assert!(ui.perf.wifi.iter().all(|v| *v == 38.));
     }
 }

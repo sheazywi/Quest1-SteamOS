@@ -1472,3 +1472,26 @@ row. Checked: 65 tests; installed on the headset, 59/59 icons resolved, `q1-ui f
 PSS 21 MB just after start (33 MB for the previous build after an hour, so not a like-for-like comparison). Not yet seen
 on the lenses.
 
+## Performance and VR & My PC: Steam-style graphs and detail (2026-12-17)
+
+Both pages now read `device::Detail` (`src/dashboard/src/device.rs`), sampled every 2 s while options, Performance,
+Power, VR & My PC or PC Games are open: CPU load, GPU busy %, memory used/free/swap, the panel's measured fps and
+refresh, SoC and battery temperatures, GPU current/max clock, little/big CPU clocks, battery power in watts, and the
+Wi-Fi link (`iw dev wlan0 link`: dBm, Mbit/s, band; run only while a page shows it). `Pen::graph` draws Steam's
+performance-overlay style graph (three faint grid lines, a 2 px line, fading area, newest at the right edge);
+`Panel::perf` keeps the last 60 readings (two minutes) in ring buffers, reset when Performance or VR & My PC is entered
+from outside that group, and filled by `record_stats` on each tick.
+
+- Performance (`ui/settings.rs`): four cards in two columns (Processor, Graphics, Frame rate with the panel's target
+  line and average/low, Memory used) each with the reading in large type, a clock or frame-time note, the two-minute
+  graph, and average/peak; then an eight-cell sensors strip (temperature, GPU clock, CPU clocks, power draw, Wi-Fi,
+  frame time, battery, tracking). Room view and Steam Link VR state stay as a line at the top right.
+- VR & My PC (`ui/remote.rs`): the connection card gains a fact strip under a divider — stream name and Flat/VR mode,
+  active screen preset and its size/distance, Wi-Fi signal with a 2-minute sparkline, headset refresh and power draw
+  with a frame-rate sparkline. Screen and Presets cards use small uppercase Steam-style headers and 3 px corners; the
+  five "Start on the PC" tiles are sized to the page width (the fifth used to run off the right edge). The PC Games
+  tab is unchanged.
+
+Checked: `cargo test --lib` (66 pass, 2 ignored), previews regenerated (`performance.png`, `remote*.png`, `pc.png`),
+arm64 cross-build. Not yet on the headset (the user asked to keep it off until approved).
+
