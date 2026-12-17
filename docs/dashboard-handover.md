@@ -76,7 +76,7 @@ Steam's internal JavaScript names are not a stable API. After a Steam update, ch
 - Rust (edition 2024) with two crates, `ash` (Vulkan) and `serde_json`; Cairo and TurboJPEG from the system; C++17 for
   the bridge; OpenVR headers from the headset's SteamVR.
 - WSL (Debian) with `aarch64-linux-gnu-gcc` for the cross-builds, Python with Pillow on the PC.
-- `tools/qsh.py`: commands and file copies over the headset's telnet on the USB network (sshd may be off).
+- `tools/qsh.py`: [paired Wi-Fi SSH](wireless.md) for commands and file copies, with `--usb` for rescue.
 
 ## Build, look, install
 

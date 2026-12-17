@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	webview2 "github.com/jchv/go-webview2"
@@ -78,7 +79,7 @@ func main() {
 		AutoFocus: true,
 		DataPath:  filepath.Join(work, "webview"),
 		WindowOptions: webview2.WindowOptions{
-			Title: "Quest1-SteamOS installer " + Version, Width: 920, Height: 680, Center: true,
+			Title: "Quest1-SteamOS  •  Orbit Connect  " + Version, Width: 1100, Height: 790, Center: true,
 		},
 	})
 	if w == nil {
@@ -100,6 +101,11 @@ func main() {
 	w.Bind("q1SetDrive", a.SetDrive)
 	w.Bind("q1Install", func() { a.start("install", a.Install) })
 	w.Bind("q1Open", func(url string) { exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start() })
-	w.SetHtml(uiHTML)
+	c := &Connect{app: a}
+	defer c.close()
+	w.Bind("orbitStart", c.start)
+	w.Bind("orbitStop", c.cancel)
+	w.Bind("orbitHistory", history)
+	w.SetHtml(strings.Replace(uiHTML, "<!-- orbit -->", connectHTML, 1))
 	w.Run()
 }

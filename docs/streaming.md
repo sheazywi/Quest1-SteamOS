@@ -1790,6 +1790,7 @@ with Valve's defaults read from the installed SteamVR, and on request writes a p
 | balanced | 1024, automatic off | off | 160 | on | 0 |
 | quality | 1024, automatic off | on | 180 | on | +8 |
 | sharp | 1024, automatic off | off | 160 | on, strength 0.6 | +16 |
+| detail | unchanged | unchanged | unchanged | unchanged | +16 |
 
 Why these values: 8 bits skips venus's split mode (11.0 against 12.7 ms from packet to frame at ~140 KB, 2026-11-11),
 at the cost of some banding in dark gradients; a smaller bitrate makes smaller frames (venus: ~10 ms plus ~1.5 ms per
@@ -1805,6 +1806,33 @@ sight. The headset's own side (power saving, interrupts on CPU 7) is set up by t
 To check a preset (worn, one game, 10 min each, same scene): the PC's `vrlink_pa_*.json` counts (DecodeSlow,
 DegateSkipped, NotDisplayed, DisplayedLate), `vrlink_aftm_*.csv` decode p50/p99, and the shim's "no new picture" lines
 in `journalctl -u steam`.
+
+### Testing a wider inset at fixed bandwidth (2026-12-17)
+
+With PC SteamVR closed, use `tools/pc/quest1-stream-tune.ps1 -Preset detail` for a single-variable
+comparison. It preserves the automatic bandwidth and width policies too. It rejects `-Width`.
+Use `-Restore` while SteamVR is closed to restore the last backup. A larger inset distributes
+the same source samples over more of each eye, trading central sampling density for coverage.
+
+Use `python -P tools/headset-dev/pcmarker.py --chart` on the PC during each stream (requires Pillow).
+The head-locked overlay lasts 90 seconds. Compare the smallest legible type and separated bars
+in the central target and those at ±29 degrees. Check the actual atlas and inset bounds on the
+headset as automatic sizing can change on reconnect. The bandwidth setting is a target, not a
+measurement of transmitted traffic.
+
+Baseline at +5, 350 Mbit/s manual, 8-bit, sharpening 0.65, 1216×4864, worn in 90 Hz mode:
+1384 submissions over 15.42 s (89.73/s), p95 gap 15.40 ms, panel 89.7 Hz. The inset spanned
+43.2% of the wide view horizontally and 39.3% vertically. Monado's snapshot path cannot read
+the compressed UBWC scanout buffer.
+
+After reconnecting at +16, the same atlas and target gave 54.6% horizontal and 49.6% vertical
+coverage (27.1% of the wide view area, up from 17.0%). The worn interval ended at 11.80 s
+with 1051 submissions (89.08/s), p95 gap 14.77 ms and panel samples of 88.7–89.7 Hz.
+Through the first five two-second intervals the rates were 89.69/s before and 89.45/s after.
+Neither short run had a submission gap over two refresh periods. Monado's reporting intervals
+averaged 3.04 ms before and 3.50 ms after for GPU warp, with zero late commits or missed vsyncs
+in both windows. One after interval reported 0.5 kept frames/s. These counters do not measure
+unique displayed frames, sustained game performance, on-wire bitrate or perceived sharpness.
 
 ### A wider sharp centre, and what "2K" would take (2026-12-13)
 

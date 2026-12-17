@@ -124,6 +124,8 @@ sh holo-frame-perf.sh install
 sh holo-pairing.sh install
 sh holo-hands.sh install
 sh holo-qam.sh install
+sh orbit-access.sh
+sh orbit-recovery.sh
 sh holo-native-services.sh install
 sh holo-bluetooth.sh install
 sh holo-desktop.sh install

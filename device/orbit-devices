@@ -1,0 +1,39 @@
+#!/usr/bin/python3 -I
+"""List and revoke only Orbit keys. No general key editor or command execution."""
+import fcntl
+import hashlib
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+auth=Path("/root/.ssh/authorized_keys")
+def identifier(line):
+    match=re.fullmatch(rb"restrict,pty ssh-ed25519 (\S+) qsh",line.rstrip(b"\r\n"))
+    return hashlib.sha256(match[1]).hexdigest()[:16] if match else None
+
+def main(args):
+    if args==["list"]:
+        lines=auth.read_bytes().splitlines() if auth.exists() else []
+        print(len(subprocess.check_output(["/usr/bin/ss","-Htn","state","established","sport","=",":22"]).splitlines()))
+        for line in lines:
+            key=identifier(line)
+            if key:
+                print(key)
+        return
+    if len(args)!=2 or args[0]!="revoke" or not re.fullmatch("[0-9a-f]{16}",args[1]):
+        raise SystemExit(2)
+    with (auth.parent/".orbit-lock").open("a") as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        old=auth.read_bytes().splitlines(keepends=True)
+        new=[line for line in old if identifier(line)!=args[1]]
+        if old==new:
+            raise SystemExit(1)
+        with tempfile.NamedTemporaryFile(dir=auth.parent,delete=False) as f:
+            f.writelines(new)
+        os.replace(f.name,auth)
+
+if __name__=="__main__":
+    main(sys.argv[1:])

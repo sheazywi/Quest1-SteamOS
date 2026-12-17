@@ -4,6 +4,7 @@
 #   powershell -ExecutionPolicy Bypass -File quest1-stream-tune.ps1                 # show only, changes nothing
 #   powershell -ExecutionPolicy Bypass -File quest1-stream-tune.ps1 -Preset smooth # lowest decode time and latency
 #   powershell -ExecutionPolicy Bypass -File quest1-stream-tune.ps1 -Preset quality
+#   powershell -ExecutionPolicy Bypass -File quest1-stream-tune.ps1 -Preset detail # widen the inset only
 #   powershell -ExecutionPolicy Bypass -File quest1-stream-tune.ps1 -Preset sharp   # the sharpest at no decoder cost
 #   powershell -ExecutionPolicy Bypass -File quest1-stream-tune.ps1 -Restore        # puts the last backup back
 #
@@ -20,7 +21,7 @@
 # the file is kept next to it (steamvr.vrsettings.quest1-<time>.bak) before each change. Only the keys below are
 # touched; every other setting is kept as it is.
 param(
-    [ValidateSet('smooth', 'balanced', 'quality', 'sharp')] [string]$Preset = '',
+    [ValidateSet('smooth', 'balanced', 'quality', 'sharp', 'detail')] [string]$Preset = '',
     [ValidateSet(960, 1024)] [int]$Width = 1024,
     [switch]$Restore,
     [string]$SteamPath = ''
@@ -28,9 +29,12 @@ param(
 $ErrorActionPreference = 'Stop'
 if ($Restore -and $Preset) { throw 'Choose either -Restore or -Preset' }
 if ($PSBoundParameters.ContainsKey('Width') -and !$Preset) { throw '-Width requires -Preset' }
+if ($Preset -eq 'detail' -and $PSBoundParameters.ContainsKey('Width')) { throw 'detail preserves the stream width' }
 
 # Change one variable at a time. Use -Width 960 with the same preset if DecodeSlow stays high.
 $profiles = @{
+    # Keep the existing encoder, bandwidth policy, sharpening and refresh rate for A/B tests.
+    detail   = @{ steamvr = [ordered]@{ preferredFoveatedAngle = 16 } }
     smooth   = @{ vrlink = [ordered]@{ automaticStreamFormatWidth = $false; streamFormatWidth = $Width; '10bit' = $false
                                        targetBandwidth = 130; useSharpening = $true }
                   steamvr = [ordered]@{ preferredFoveatedAngle = 0 } }
@@ -121,8 +125,11 @@ if ($Preset) {
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmssfffffff'
     $p = $profiles[$Preset]
     # SteamVR defaults to automatic bandwidth even when targetBandwidth is present.
-    $p.vrlink['automaticBandwidth'] = $false
-    $sections = [ordered]@{ driver_vrlink = $p.vrlink; steamvr = $p.steamvr }
+    $sections = [ordered]@{ steamvr = $p.steamvr }
+    if ($p.vrlink) {
+        $p.vrlink['automaticBandwidth'] = $false
+        $sections['driver_vrlink'] = $p.vrlink
+    }
     foreach ($name in $sections.Keys) {
         $sec = Get-Prop $cfg $name
         if ($null -eq $sec) { $sec = New-Object PSObject; Set-Prop $cfg $name $sec }

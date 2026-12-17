@@ -6,7 +6,8 @@
 import ctypes as C, math, random, sys, time
 
 DLL = r'C:\Program Files (x86)\Steam\steamapps\common\SteamVR\bin\win64\openvr_api.dll'
-down = float(sys.argv[1]) if len(sys.argv) > 1 else 0.85
+chart = sys.argv[1:] == ['--chart']
+down = float(sys.argv[1]) if len(sys.argv) > 1 and not chart else 0.85
 side = float(sys.argv[2]) if len(sys.argv) > 2 else 0.5
 
 dll = C.CDLL(DLL)
@@ -55,6 +56,35 @@ h = C.c_uint64(0)
 r = create(b'quest1.pcmarker', b'pcmarker', C.byref(h))
 if r:
     sys.exit('CreateOverlay %d' % r)
+if chart:
+    # python -P pcmarker.py --chart (Windows, Pillow). Identical targets at
+    # 0 and +/-29 degrees from the centre, inside a detectable magenta frame.
+    from PIL import Image, ImageDraw, ImageFont
+    img = Image.new('RGBA', (2400, 960), '#282828')
+    draw = ImageDraw.Draw(img)
+    for x in (540, 1200, 1860):
+        draw.rectangle((x-224, 256, x+224, 704), '#ff00ff')
+        draw.rectangle((x-195, 285, x+195, 675), '#202020')
+        for y, size, label in [(305, 58, 'ORBIT 90'), (382, 32, 'Fine detail 012345'), (430, 23, 'Steam Link VR   90 Hz')]:
+            draw.text((x, y), label, font=ImageFont.truetype('arial.ttf', size), anchor='mt', fill='#ededed')
+        for i, period in enumerate((12, 8, 6, 4)):
+            left = x - 172 + 88*i
+            for j in range(0, 76, period):
+                draw.rectangle((left+j, 490, left+j+period//2-1, 572), '#dedede')
+        for j in range(340):
+            draw.line((x-170+j, 600, x-170+j, 650), (j*200//340,)*3 + (255,))
+    relative = fn(ovT, 35, C.c_int, C.c_uint64, C.c_uint32, C.POINTER(M34))
+    transform = M34((C.c_float * 12)(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -1.4))
+    try:
+        for result in (set_raw(h, img.tobytes(), *img.size, 4), set_width(h, 2.8),
+                       relative(h, 0, C.byref(transform)), show(h)):
+            if result:
+                sys.exit('chart overlay error %d' % result)
+        print('Chart visible for 90 seconds', flush=True)
+        time.sleep(90)
+    finally:
+        dll.VR_ShutdownInternal()
+    sys.exit(0)
 W, H = 128, 64
 rnd = random.Random(3)
 px = bytearray()

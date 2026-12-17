@@ -62,7 +62,7 @@ stays installed and untouched. Rebooting the headset brings it back.
 | Video decode | Hardware H.264 and HEVC (FFmpeg, VLC); H.264 in Chromium (YouTube up to 1080p60) |
 | Steam Link | PC games streamed in 2D and in VR, decoded in hardware ([streaming](docs/streaming.md)) |
 | Spectator | Steam's "share your view" |
-| Access | SSH over USB or Wi-Fi, serial console over USB |
+| Access | [Wi-Fi management and USB pairing](docs/wireless.md), SSH, serial console over USB |
 
 ## How it works
 
