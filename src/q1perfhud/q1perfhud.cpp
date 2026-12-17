@@ -11,6 +11,7 @@
 // PERFHUD_DIST (m, 1.0), PERFHUD_X, PERFHUD_Y (m, -0.28 / 0.22: top left of the view), PERFHUD_WIDTH (m, 0.26),
 // PERFHUD_LEVEL (fixed level, ignores the file), PERFHUD_DEBUG=1.
 #include <openvr.h>
+#include "../overlay_wait.h"
 
 #include <dirent.h>
 #include <time.h>
@@ -246,6 +247,15 @@ int main()
 		sleep(3);
 	}
 	sleep(10);
+	const std::string confPath = getenv("PERFHUD_CONF") ? getenv("PERFHUD_CONF")
+							    : "/home/steamos/.local/share/Steam/config/mangohud.conf";
+	const int fixedLevel = getenv("PERFHUD_LEVEL") ? atoi(getenv("PERFHUD_LEVEL")) : -1;
+	OverlayWait changes(confPath);
+	auto enabled = [&]() {
+		bool exists;
+		return fixedLevel >= 0 ? fixedLevel > 0 : LevelFromConf(ReadFile(confPath), &exists) > 0;
+	};
+	changes.until(enabled);
 	EVRInitError err = VRInitError_None;
 	VR_Init(&err, VRApplication_Background);
 	if (err != VRInitError_None) {
@@ -253,9 +263,6 @@ int main()
 		return 1;
 	}
 	const bool debug = getenv("PERFHUD_DEBUG") != nullptr;
-	const std::string confPath = getenv("PERFHUD_CONF") ? getenv("PERFHUD_CONF")
-							    : "/home/steamos/.local/share/Steam/config/mangohud.conf";
-	const int fixedLevel = getenv("PERFHUD_LEVEL") ? atoi(getenv("PERFHUD_LEVEL")) : -1;
 	const float dist = getenv("PERFHUD_DIST") ? atof(getenv("PERFHUD_DIST")) : 1.0f;
 	const float ox = getenv("PERFHUD_X") ? atof(getenv("PERFHUD_X")) : -0.28f;
 	const float oy = getenv("PERFHUD_Y") ? atof(getenv("PERFHUD_Y")) : 0.22f;
@@ -311,6 +318,8 @@ int main()
 				lastText.clear();
 			}
 			havePrev = false;
+			changes.until(enabled);
+			ReadCpu(cpu0);
 			continue;
 		}
 

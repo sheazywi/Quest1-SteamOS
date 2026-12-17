@@ -1,0 +1,149 @@
+{
+	"name": "Touch as a gamepad",
+	"description": "The Touch controllers as the gamepad of a streamed PC game",
+	"controller_type": "oculus_touch",
+	"options": {
+		"mirror_actions": false
+	},
+	"bindings": {
+		"/actions/virtualgamepad": {
+			"haptics": [
+				{
+					"output": "/actions/virtualgamepad/out/haptic_left",
+					"path": "/user/hand/left/output/haptic"
+				},
+				{
+					"output": "/actions/virtualgamepad/out/haptic_right",
+					"path": "/user/hand/right/output/haptic"
+				}
+			],
+			"sources": [
+				{
+					"path": "/user/hand/left/input/joystick",
+					"mode": "joystick",
+					"parameters": {
+						"deadzone_pct": "0",
+						"maxzone_pct": "100"
+					},
+					"inputs": {
+						"position": {
+							"output": "/actions/virtualgamepad/in/stick_left"
+						},
+						"click": {
+							"output": "/actions/virtualgamepad/in/stick_click_left"
+						}
+					}
+				},
+				{
+					"path": "/user/hand/left/input/trigger",
+					"mode": "trigger",
+					"parameters": {
+						"haptic_amplitude": "0"
+					},
+					"inputs": {
+						"pull": {
+							"output": "/actions/virtualgamepad/in/trigger_left"
+						}
+					}
+				},
+				{
+					"path": "/user/hand/left/input/grip",
+					"mode": "button",
+					"parameters": {
+						"haptic_amplitude": "0"
+					},
+					"inputs": {
+						"click": {
+							"output": "/actions/virtualgamepad/in/shoulder_left"
+						}
+					}
+				},
+				{
+					"path": "/user/hand/left/input/x",
+					"mode": "button",
+					"inputs": {
+						"click": {
+							"output": "/actions/virtualgamepad/in/x"
+						}
+					}
+				},
+				{
+					"path": "/user/hand/left/input/y",
+					"mode": "button",
+					"inputs": {
+						"click": {
+							"output": "/actions/virtualgamepad/in/y"
+						}
+					}
+				},
+				{
+					"path": "/user/hand/right/input/joystick",
+					"mode": "joystick",
+					"parameters": {
+						"deadzone_pct": "0",
+						"maxzone_pct": "100"
+					},
+					"inputs": {
+						"position": {
+							"output": "/actions/virtualgamepad/in/stick_right"
+						},
+						"click": {
+							"output": "/actions/virtualgamepad/in/stick_click_right"
+						}
+					}
+				},
+				{
+					"path": "/user/hand/right/input/trigger",
+					"mode": "trigger",
+					"parameters": {
+						"haptic_amplitude": "0"
+					},
+					"inputs": {
+						"pull": {
+							"output": "/actions/virtualgamepad/in/trigger_right"
+						}
+					}
+				},
+				{
+					"path": "/user/hand/right/input/grip",
+					"mode": "button",
+					"parameters": {
+						"haptic_amplitude": "0"
+					},
+					"inputs": {
+						"click": {
+							"output": "/actions/virtualgamepad/in/shoulder_right"
+						}
+					}
+				},
+				{
+					"path": "/user/hand/right/input/a",
+					"mode": "button",
+					"inputs": {
+						"click": {
+							"output": "/actions/virtualgamepad/in/a"
+						}
+					}
+				},
+				{
+					"path": "/user/hand/right/input/b",
+					"mode": "button",
+					"inputs": {
+						"click": {
+							"output": "/actions/virtualgamepad/in/b"
+						}
+					}
+				},
+				{
+					"path": "/user/hand/left/input/menu",
+					"mode": "button",
+					"inputs": {
+						"click": {
+							"output": "/actions/virtualgamepad/in/start"
+						}
+					}
+				}
+			]
+		}
+	}
+}

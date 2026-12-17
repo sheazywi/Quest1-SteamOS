@@ -12,8 +12,9 @@ gcc -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter \
 	-o q1trackd q1trackd.c $B/libc.so $B/libdl.so $B/libm.so
 ls -la q1trackd
 # q1engines: libtrackingengines.so for trackingservice (q1engines.c), install as /usr/local/lib/q1track/q1engines.so
+# The head fallback lock needs inline atomics. Bionic without libgcc has no __aarch64_swp1_acq.
 gcc -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter \
-	-fPIC -shared -nostdlib -fno-stack-protector -U_FORTIFY_SOURCE -fvisibility=hidden \
+	-fPIC -shared -nostdlib -mno-outline-atomics -fno-stack-protector -U_FORTIFY_SOURCE -fvisibility=hidden \
 	-Wl,-soname,libtrackingengines.so -Wl,-z,global -Wl,-z,now -Wl,--no-undefined -Wl,--allow-shlib-undefined \
 	-o q1engines.so q1engines.c $B/libc.so $B/libdl.so $B/libm.so
 ls -la q1engines.so

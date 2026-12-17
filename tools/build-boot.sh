@@ -80,6 +80,11 @@ kernel() {
 	git -C kernel apply "$P/kernel/codec-resume-sync.patch"
 	# raid6 and xor speed tests at boot (for btrfs): shorter, 3 s less before the boot logo
 	git -C kernel apply "$P/kernel/boot-bench-short.patch"
+	case "${Q1_SDC_HZ:-72}" in
+		72) ;;
+		90) python3 "$P/kernel/sdc90.py" kernel ;;
+		*) echo "Q1_SDC_HZ must be 72 or 90" >&2; exit 2 ;;
+	esac
 	# Kconfig sources Meta's unpublished internal/ drivers: empty stand-ins (ignored by git)
 	mkdir -p kernel/drivers/staging/oculus/internal
 	touch kernel/drivers/staging/oculus/internal/Kconfig kernel/drivers/staging/oculus/internal/Makefile
@@ -99,9 +104,9 @@ kernel() {
 	rm -rf out && mkdir out
 	{ tr -d '\r' < "$P/recon/kernel.config"; tr -d '\r' < "$P/kernel/steamos.config"
 	  echo 'CONFIG_SYSTEM_TRUSTED_KEYS=""'; } > out/.config
-	make -C kernel O=$W/out DTC=/usr/bin/dtc olddefconfig >/dev/null
+	make -C kernel O=$W/out DTC="${DTC:-/usr/bin/dtc}" olddefconfig >/dev/null
 	# about 15 min on a 4-core CI runner: a progress line every 30 s, the log tail on failure
-	make -C kernel O=$W/out DTC=/usr/bin/dtc -j"$(nproc)" Image.gz-dtb > kernel.log 2>&1 & pid=$!
+	make -C kernel O=$W/out DTC="${DTC:-/usr/bin/dtc}" -j"$(nproc)" Image.gz-dtb > kernel.log 2>&1 & pid=$!
 	while kill -0 $pid 2>/dev/null; do
 		sleep 30; echo "kernel: $(grep -c '^  CC' kernel.log) files compiled"
 	done

@@ -108,3 +108,48 @@ job does this (not the downloads of `prepare`), and an agent without the LED's s
 skips the writes. Checked off the headset only: the agent's job run against fake sysfs files (blinks seen during a
 1.3 s job, green after exit 0, red after exit 3, triggers set to `none`, `prepare` left the LED alone). Not checked:
 the LED's driver in the installer's kernel and the colours on the headset.
+## 2026-12-11: idle work and standby
+
+The LED daemon now stops its own PipeWire monitor and skips load and temperature reads while
+standby or a low-battery alert hides the selected effect. The explicit standby effect setting
+still works. The host build passed with warnings treated as errors. Check audio effect stop
+and resume on the Quest with the user's permission before playing sound.
+
+The separate Steam battery publisher now reads the gauge every five seconds, matching the existing
+publication interval. It uses Bash builtins for sysfs reads, comparisons and the fallback estimate,
+asks UPower only for the applicable time and bounds that query to one second. Invalid gauge readings
+leave the last sample in place. A zero shutdown timer is reserved for an empty, discharging battery.
+
+In WSL a simulated minute at 48% discharging with a constant estimate had 293 helper calls before
+and 29 after (cat, grep, awk, busctl, sleep and mv, counting simulated calls). All five final files
+matched byte for byte. These counts measure work, not energy. Run `python3 tools/test-power.py`
+for accelerated fixtures. Check both charge directions against sysfs and Steam on hardware.
+
+## Quest idle measurements (2026-12-12)
+
+The accelerated fixtures passed on the headset. In two ten-second charging-idle
+windows before and after installing the helpers, /proc/PID/schedstat runs for the
+battery publisher fell from 84 to 18, Wi-Fi power helper from 88 to 27, and power
+button listener from 100 to zero. The LED daemon was essentially unchanged at
+40 and 39. These counts exclude children. The battery percentage and charging
+state matched sysfs and Wi-Fi stayed connected with power saving on. The listener
+held the input device open. No standby, discharge, speaker or battery-life test.
+
+## 2026-12-12 — Native power helpers
+
+The optional q1-small modes keep the five-second battery publication loop,
+half-second Wi-Fi samples and blocking power key listener. The Quest reported
+the expected battery percentage and AC state, Wi-Fi remained connected with
+idle power saving enabled and the power listener held one input device.
+Synthetic tests covered the shutdown estimate, stream activity and quiet
+period, wake suppression and short and long presses. Physical button actions,
+discharge and a live stream still need checking. See [performance](performance.md)
+for measurements and rollback.
+
+### 2026-12-12 — Power command path
+
+The development image lacks /usr/bin/steam. The script and Rust listener
+now use Steam's installed ARM64 client with its library directory.
+An argument-free -ifrunning probe returned success with one unchanged
+Steam process. The five ARM64 helper tests passed and the restarted listener
+held one input device. No sleep or power action was triggered.

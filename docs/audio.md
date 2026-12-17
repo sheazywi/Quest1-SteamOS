@@ -716,3 +716,38 @@ both off; back to off at the end):
 - **Sound only**: taken off, the output was muted and the sources were not; put on, it came back. With the output
   muted by hand first, it stayed muted.
 - **Turned off while taken off**: what it had muted came back at once.
+## 2026-12-11: audio routing after graph and jack changes
+
+Steam did not reconnect after a PipeWire restart (above). Order the initial audio setup before
+Steam so its card discovery and PipeWire restart finish first. No restart is added at wake.
+
+A single surviving reference link used to count as a complete pair. The echo cancellation gate
+now reconciles each of the two monitor links independently, retries a failed change after a second
+even without a port event, and leaves unrelated links alone. A failed graph listing is an error.
+The jack listener reads the switch again after lost input events. Mixer failures now reach the
+listener so its existing service restart can retry the current route.
+
+Linux host test `python3 tools/test-audio.py` simulated partial links, idle, exit, retry, lost
+jack events, EOF and mixer failure. No audio was captured or played. On hardware check both
+jacks at startup and after standby, then verify both reference links appear during microphone
+use and disappear at idle. Ask before playing sound. Deep suspend and the startup click remain
+unverified.
+
+## 2026-12-12: routing checks on the Quest
+
+The mock event suite passed on the headset. With the revised unit, audio setup
+finished at 18.55 seconds after boot and Steam started at 19.10 seconds. The
+jack listener selected the speaker route at startup. The updated echo gate
+started and neither reference remained connected at idle. These checks did
+not record or play a test signal, exercise physical jack changes or measure
+echo cancellation during a call.
+
+## 2026-12-12 — Native input and echo listeners
+
+The optional q1-small volume and jack listeners block on input events. The
+echo listener watches pw-link and reconciles both reference channels after
+graph changes. On the Quest the volume listener held two input devices and
+the jack listener held one. Both echo references were disconnected at idle.
+Tests covered volume repeats, jack resync and partial stereo links. Physical
+controls and live audio remain untested. See [performance](performance.md)
+for measurements and per-unit rollback.

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install: install -m755 q1restart.sh /root/q1restart.sh (development helper; the device/ scripts point to it).
+# Installed as /root/q1restart.sh by install-image.sh (development helper; the device/ scripts point to it).
 # q1restart.sh <who> <what> <command...>: run a restart of Steam/SteamVR/dashboard/Monado under a shared lock,
 # logged in /run/q1-restarts.log, so parallel workers on this headset don't restart things under each other.
 # e.g.  sh /root/q1restart.sh audio "steamvr for pulse" sh /root/steamframe.sh

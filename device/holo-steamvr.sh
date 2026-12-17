@@ -155,6 +155,8 @@ vrcompositor*) VK=/usr/local/lib/quest1-vk: ;;
 esac
 export LD_LIBRARY_PATH=$VK$S:/opt/hybris/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
 export LD_PRELOAD=/opt/hybris/lib/libbionictls.so${LD_PRELOAD:+:$LD_PRELOAD}
+# 2026-12-13: native Rust dashboard replaces SteamVR's web UI; keep vrwebhelper stopped unless overridden.
+export STEAMVR_WEBHELPER=${STEAMVR_WEBHELPER:-0}
 export XR_RUNTIME_JSON=${XR_RUNTIME_JSON:-/opt/monado/share/openxr/1/openxr_monado.json}
 # the Monado client looks for $XDG_RUNTIME_DIR/monado_comp_ipc
 if [ "$(id -u)" = 0 ]; then

@@ -1,0 +1,1334 @@
+t,kind,group,pid,comm,rss_kb,pss_kb,anon_kb,shared_kb,swap_kb,name
+0.0,sys,,,MemTotal,3900272,,,,,
+0.0,sys,,,MemFree,128220,,,,,
+0.0,sys,,,MemAvailable,482224,,,,,
+0.0,sys,,,Buffers,25036,,,,,
+0.0,sys,,,Cached,770472,,,,,
+0.0,sys,,,SwapCached,16,,,,,
+0.0,sys,,,Active(anon),953012,,,,,
+0.0,sys,,,Inactive(anon),679504,,,,,
+0.0,sys,,,Active(file),208760,,,,,
+0.0,sys,,,Inactive(file),267120,,,,,
+0.0,sys,,,Unevictable,14568,,,,,
+0.0,sys,,,Mlocked,14568,,,,,
+0.0,sys,,,SwapTotal,7340024,,,,,
+0.0,sys,,,SwapFree,7280828,,,,,
+0.0,sys,,,Dirty,88,,,,,
+0.0,sys,,,Writeback,0,,,,,
+0.0,sys,,,AnonPages,1327612,,,,,
+0.0,sys,,,Mapped,815192,,,,,
+0.0,sys,,,Shmem,311556,,,,,
+0.0,sys,,,Slab,127380,,,,,
+0.0,sys,,,SReclaimable,42116,,,,,
+0.0,sys,,,SUnreclaim,85264,,,,,
+0.0,sys,,,KernelStack,16896,,,,,
+0.0,sys,,,PageTables,25924,,,,,
+0.0,sys,,,VmallocUsed,0,,,,,
+0.0,sys,,,CmaTotal,229376,,,,,
+0.0,sys,,,CmaFree,140,,,,,
+0.0,sys,,,kgsl_page_alloc,610080,,,,,
+0.0,sys,,,kgsl_page_alloc_max,790592,,,,,
+0.0,sys,,,kgsl_mapped,636916,,,,,
+0.0,sys,,,kgsl_coherent,36,,,,,
+0.0,sys,,,kgsl_secure,12492,,,,,
+0.0,sys,,,kgsl_vmalloc,936,,,,,
+0.0,cdp,Steam UI page,,SteamVR - Notifications,60344,93276,2157,12,5794,about:blank?createflags=2&pid=0&browser=-1&browserType=1&vrOverlayKey=valve.steam.gamepadui.notifica
+0.0,cdp,Steam UI page,,SteamVR - valve.steam.gamepadui.frame.menu.37330005 (3733000,60344,93276,2157,12,5794,about:blank?createflags=2&pid=0&browser=-1&browserType=1&vrOverlayKey=valve.steam.gamepadui.frame.me
+0.0,cdp,Steam UI page,,SteamVR - valve.steam.gamepadui.bar (37330000),60344,93276,2157,12,5794,about:blank?createflags=2&pid=0&browser=-1&browserType=1&vrOverlayKey=valve.steam.gamepadui.bar
+0.0,cdp,Steam UI page,,SteamVR,60344,93276,2157,12,5794,about:blank?createflags=2&pid=0&browser=-1&browserType=2&vrOverlayKey=valve.steam.gamepadui.main&use
+0.0,cdp,Steam UI page,,SteamVR - valve.steam.gamepadui.floatingfooter (37330004),60344,93276,2157,12,5794,about:blank?createflags=2&pid=0&browser=-1&browserType=1&vrOverlayKey=valve.steam.gamepadui.floating
+0.0,cdp,Steam UI page,,SteamVR - valve.steam.gamepadui.volumelevel (37330003),60344,93276,2157,12,5794,about:blank?createflags=2&pid=0&browser=-1&browserType=1&vrOverlayKey=valve.steam.gamepadui.volumele
+0.0,cdp,Steam UI page,,SteamVR - valve.steam.gamepadui.tooltip.37330002 (37330002),60344,93276,2157,12,5794,about:blank?createflags=2&pid=0&browser=-1&browserType=1&vrOverlayKey=valve.steam.gamepadui.tooltip.
+0.0,cdp,Steam UI page,,SteamVR - valve.steam.gamepadui.barpopup.37330001 (37330001),60344,93276,2157,12,5794,about:blank?createflags=2&pid=0&browser=-1&browserType=1&vrOverlayKey=valve.steam.gamepadui.barpopup
+0.0,cdp,Steam UI page,,SteamVR - Keyboard,60344,93276,2157,12,5794,about:blank?createflags=2&pid=0&browser=-1&browserType=1&vrOverlayKey=valve.steam.gamepadui.keyboard
+0.0,cdp,Steam UI page,,"data:text/html,&lt;body&gt;&lt;%2Fbody&gt;",387,1932,4,1,0,"data:text/html,%3Cbody%3E%3C%2Fbody%3E"
+0.0,cdp,Steam UI page,,SharedJSContext,60344,93276,2157,12,5794,https://steamloopback.host/routes/library/home
+0.0,proc,"System (systemd, network, ssh)",1,systemd,12808,7332,5908,6668,92,/usr/lib/systemd/systemd --log-target=kmsg --log-level=info
+0.0,proc,"System (systemd, network, ssh)",592,busybox,152,152,,,,/run/holo-init/busybox udhcpd /run/holo-init/udhcpd.conf
+0.0,proc,"System (systemd, network, ssh)",594,busybox,316,316,,,,/run/holo-init/busybox telnetd -l /run/holo-init/sh -b 192.168.77.1
+0.0,proc,Passthrough / our VR tools,627,q1-hangwatch,14508,10037,6428,5028,0,/usr/bin/python3 /usr/local/sbin/q1-hangwatch
+0.0,proc,"System (systemd, network, ssh)",629,systemd-journal,16144,12690,1464,3796,296,/usr/lib/systemd/systemd-journald
+0.0,proc,"System (systemd, network, ssh)",650,systemd-timesyn,4888,4888,,,,/usr/lib/systemd/systemd-timesyncd
+0.0,proc,"System (systemd, network, ssh)",671,systemd-udevd,10532,6972,6472,3924,0,/usr/lib/systemd/systemd-udevd
+0.0,proc,"System (systemd, network, ssh)",674,systemd-network,6636,6636,,,,/usr/lib/systemd/systemd-networkd
+0.0,proc,"System (systemd, network, ssh)",1005,dbus-broker-lau,1976,1976,,,,/usr/bin/dbus-broker-launch --scope system --audit
+0.0,proc,"System (systemd, network, ssh)",1006,dbus-broker,2756,2756,,,,dbus-broker --log 10 --controller 9 --machine-id def1776761144061a83c4f2ffe9a8d90 --max-bytes 536870912 --max-fds 4096 -
+0.0,proc,"System (systemd, network, ssh)",1030,NetworkManager,15004,7671,3900,7976,260,/usr/bin/NetworkManager --no-daemon
+0.0,proc,Other,1033,python3,9156,5488,5172,3984,508,/usr/bin/python3 -u /usr/local/lib/holo/fakelogd.py
+0.0,proc,Meta tracking,1034,hwservicemanage,3460,3460,,,,/system/bin/hwservicemanager
+0.0,proc,"System (systemd, network, ssh)",1058,systemd-logind,5880,5880,,,,/usr/lib/systemd/systemd-logind
+0.0,proc,"System (systemd, network, ssh)",1062,upowerd,7392,7392,,,,/usr/lib/upowerd
+0.0,proc,Desktop apps,1135,Xvfb,36132,28061,18516,9512,0,/usr/sbin/Xvfb :1 -screen 0 1280x720x24 -fbdir /run/xvfb -nolisten tcp
+0.0,map,Desktop apps,1135,[heap],,12188,,,,Xvfb
+0.0,proc,Desktop apps,1226,x11vnc,8548,5573,4728,3188,788,/usr/local/bin/x11vnc -display :1 -rfbauth /etc/x11vnc/passwd -forever -shared -rfbport 5900 -noxdamage -nowf -noscr
+0.0,proc,Desktop apps,1250,polkitd,7020,7020,,,,/usr/lib/polkit-1/polkitd --no-debug --log-level=notice
+0.0,proc,Other,1260,configstore@1.1,2740,2740,,,,/system/vendor/bin/hw/android.hardware.configstore@1.1-service
+0.0,proc,Other,1262,allocator@2.0-s,2820,2820,,,,/system/vendor/bin/hw/android.hardware.graphics.allocator@2.0-service
+0.0,proc,Passthrough / our VR tools,1348,q1-wifipower,1848,1848,,,,/bin/sh /usr/local/sbin/q1-wifipower
+0.0,proc,Other,1349,qrtr-ns,1308,1308,,,,/system/vendor/bin/qrtr-ns -f
+0.0,proc,Other,1350,pd-mapper,2280,2280,,,,/system/vendor/bin/pd-mapper
+0.0,proc,"System (systemd, network, ssh)",1356,login,1960,1960,,,,login -- root
+0.0,proc,Passthrough / our VR tools,1402,q1-battery,2212,2212,,,,/bin/sh /usr/local/sbin/q1-battery
+0.0,proc,Other,1453,rmt_storage,1972,1972,,,,/system/vendor/bin/rmt_storage
+0.0,proc,Other,1454,tftp_server,1572,1572,,,,/system/vendor/bin/tftp_server
+0.0,proc,Other,1488,quest1-aecgate,8416,4805,4500,3916,792,/usr/bin/python3 /usr/local/bin/quest1-aecgate
+0.0,proc,Other,1509,rtkit-daemon,1272,1272,,,,/usr/lib/rtkit-daemon
+0.0,proc,Other,1537,sleep,656,656,,,,sleep infinity
+0.0,proc,Other,1538,servicemanager,2248,2248,,,,/system/bin/servicemanager
+0.0,proc,Other,1539,vndservicemanag,2056,2056,,,,/system/vendor/bin/vndservicemanager /dev/vndbinder
+0.0,proc,Other,1560,cnss-daemon,2900,2900,,,,/system/vendor/bin/cnss-daemon -n -l
+0.0,proc,Other,1597,btattach,404,404,,,,btattach -B /dev/ttyHS0 -P qca -S 115200
+0.0,proc,"System (systemd, network, ssh)",1825,bluetoothd,2784,2784,,,,/usr/lib/bluetooth/bluetoothd
+0.0,proc,Meta tracking,1856,adsprpcd,2200,2200,,,,/system/vendor/bin/adsprpcd
+0.0,proc,Meta tracking,1858,ashmemd,2328,2328,,,,/system/bin/ashmemd
+0.0,proc,Meta tracking,1860,ovrstub,728,728,,,,/usr/local/bin/ovrstub --then 2 --skip RuntimeIpcBroker
+0.0,proc,Other,1882,quest1-jack,6644,6644,,,,/usr/bin/python3 /usr/local/bin/quest1-jack
+0.0,proc,Meta tracking,1904,sensors@1.0-iad,3692,3692,,,,/system/vendor/bin/hw/vendor.oculus.hardware.sensors@1.0-iad
+0.0,proc,Meta tracking,1907,power@1.3-servi,3256,3256,,,,/system/vendor/bin/hw/android.hardware.power@1.3-service-libperfmgr
+0.0,proc,Other,1910,settingsserver,4996,4996,,,,/system/bin/settingsserver
+0.0,proc,Meta tracking,1912,telemetry@1.0-s,11080,4950,3972,7076,0,/system/bin/hw/vendor.oculus.hardware.telemetry@1.0-service
+0.0,proc,Meta tracking,1914,vrfocusserver,2852,2852,,,,/system/bin/vrfocusserver
+0.0,proc,Meta tracking,1953,sensors@1.0-ser,7964,7964,,,,/system/vendor/bin/hw/vendor.oculus.hardware.sensors@1.0-service
+0.0,proc,Meta tracking,1967,cameramuxmodese,3820,3820,,,,/system/bin/cameramuxmodeservice
+0.0,proc,Meta tracking,1969,calibrationserv,4032,4032,,,,/system/bin/calibrationserver
+0.0,proc,Meta tracking,1988,Binder:1988_2,11564,5471,4088,7032,0,/system/bin/runtimeipcbroker
+0.0,proc,Meta tracking,2009,trackingservice,71404,58953,40976,15452,0,/system/bin/trackingservice
+0.0,map,Meta tracking,2009,[anon:libc_malloc],,22116,,,,trackingservice
+0.0,map,Meta tracking,2009,/system/lib64/libtrackingengines.so,,11732,,,,trackingservice
+0.0,proc,Meta tracking,2017,q1anchord,10096,6395,6072,4024,280,/usr/bin/python3 /usr/local/sbin/q1anchord
+0.0,proc,Meta tracking,2020,Binder:2020_2,11028,4931,3928,7068,0,/data/local/tmp/q1trackd serve 500
+0.0,proc,Meta tracking,2084,Binder:2084_2,11060,4959,3956,7076,0,/data/local/tmp/q1handsd serve 90
+0.0,proc,"System (systemd, network, ssh)",2173,wpa_supplicant,5804,5804,,,,/usr/bin/wpa_supplicant -u -s -O /run/wpa_supplicant
+0.0,proc,Monado,2197,monado-service,27112,16017,10668,14616,0,/opt/monado/bin/monado-service
+0.0,gpu,Monado,2197,monado-service,5904,149200,128800,4600,
+0.0,proc,"System (systemd, network, ssh)",2299,systemd,8992,3805,2716,6268,760,/usr/lib/systemd/systemd --user
+0.0,proc,Other,2301,(sd-pam),112,112,,,,(sd-pam)
+0.0,proc,Other,2324,pw-link,2912,2912,,,,pw-link -l -m
+0.0,proc,"System (systemd, network, ssh)",2325,dbus-broker-lau,1848,1848,,,,/usr/bin/dbus-broker-launch --scope user
+0.0,proc,"System (systemd, network, ssh)",2326,dbus-broker,1904,1904,,,,dbus-broker --log 11 --controller 10 --machine-id def1776761144061a83c4f2ffe9a8d90 --max-bytes 100000000000000 --max-fds
+0.0,proc,Audio,2328,pipewire,10892,7613,6688,3656,60,/usr/bin/pipewire
+0.0,proc,Audio,2329,wireplumber,9132,4654,3536,4884,56,/usr/bin/wireplumber
+0.0,proc,Passthrough / our VR tools,2388,python3,15624,8334,7716,7892,6312,/usr/bin/python3 -u /usr/local/sbin/q1-steamos-manager
+0.0,proc,Desktop apps,2396,xdg-permission-,3608,3608,,,,/usr/lib/xdg-permission-store
+0.0,proc,"System (systemd, network, ssh)",2412,systemd,8604,3546,2580,6024,884,/usr/lib/systemd/systemd --user
+0.0,proc,Other,2414,(sd-pam),172,172,,,,(sd-pam)
+0.0,proc,"System (systemd, network, ssh)",2438,bash,2320,2320,,,,-bash
+0.0,proc,Passthrough / our VR tools,2928,python3,15244,9660,9056,6184,3600,/usr/bin/python3 -u /usr/local/lib/q1qam/q1qamd
+0.0,proc,Other,2949,quest1-powerbut,7228,7228,,,,/usr/bin/python3 /usr/local/sbin/quest1-powerbutton
+0.0,proc,SteamVR,2954,vrserver,58216,40857,30040,21864,0,/opt/steamvr/bin/linuxarm64/vrserver --keepalive
+0.0,gpu,SteamVR,2954,vrserver,608,40800,20400,504,
+0.0,proc,Passthrough / our VR tools,2956,q1-ptprovider,16492,6026,3996,12452,0,/usr/local/bin/q1-ptprovider
+0.0,proc,Desktop apps,2960,xdg-desktop-por,10508,4512,3032,6768,0,/usr/lib/xdg-desktop-portal
+0.0,proc,Passthrough / our VR tools,2963,q1-camoverlay,11524,4172,3740,7772,0,/usr/local/bin/q1-camoverlay
+0.0,proc,Passthrough / our VR tools,2967,q1-handviz,9212,1874,1440,7760,0,/usr/local/bin/q1-handviz
+0.0,proc,Passthrough / our VR tools,2971,q1-pairing,9084,1844,1400,7652,0,/usr/local/bin/q1-pairing
+0.0,proc,Passthrough / our VR tools,2973,q1-perfhud,9120,1777,1336,7760,0,/usr/local/bin/q1-perfhud
+0.0,proc,Desktop apps,2985,xdg-document-po,3932,3932,,,,/usr/lib/xdg-document-portal
+0.0,proc,Other,3003,fusermount3,656,656,,,,"fusermount3 -o rw,nosuid,nodev,fsname=portal,auto_unmount,subtype=portal -- /run/user/1000/doc"
+0.0,proc,Desktop apps,3013,xdg-desktop-por,24984,10626,7752,17088,724,/usr/lib/xdg-desktop-portal-gtk
+0.0,proc,Other,3033,at-spi-bus-laun,4420,4420,,,,/usr/lib/at-spi-bus-launcher
+0.0,proc,"System (systemd, network, ssh)",3040,dbus-broker-lau,1748,1748,,,,/usr/bin/dbus-broker-launch --config-file=/usr/share/defaults/at-spi2/accessibility.conf --scope user
+0.0,proc,"System (systemd, network, ssh)",3041,dbus-broker,1084,1084,,,,dbus-broker --log 10 --controller 9 --machine-id def1776761144061a83c4f2ffe9a8d90 --max-bytes 100000000000000 --max-fds 
+0.0,proc,Other,3047,at-spi2-registr,4464,4464,,,,/usr/lib/at-spi2-registryd --use-gnome-session
+0.0,proc,Steam Link VR / streaming,3053,q1screencast,3268,3268,,,,/usr/local/bin/q1screencast
+0.0,proc,Audio,3059,pipewire-pulse,11500,8458,7852,3368,408,/usr/bin/pipewire-pulse
+0.0,proc,Other,3099,quest1-volkeys,6588,6588,,,,/usr/bin/python3 /usr/local/bin/quest1-volkeys
+0.0,proc,Other,3494,udisksd,13476,8557,6796,5256,0,/usr/lib/udisks2/udisksd
+0.0,proc,SteamVR,3519,vrcmd,10376,2692,1648,8188,0,/opt/steamvr/bin/linuxarm64/vrcmd --waitforquit
+0.0,proc,SteamVR,3571,vrcompositor,275584,251024,152408,30548,0,/opt/steamvr/bin/linuxarm64/vrcompositor
+0.0,map,SteamVR,3571,/dev/kgsl-3d0,,83968,,,,vrcompositor
+0.0,map,SteamVR,3571,[anon],,60328,,,,vrcompositor
+0.0,map,SteamVR,3571,[anon],,32772,,,,vrcompositor
+0.0,map,SteamVR,3571,[anon],,21848,,,,vrcompositor
+0.0,map,SteamVR,3571,[anon],,19376,,,,vrcompositor
+0.0,gpu,SteamVR,3571,vrcompositor,385624,295812,220260,296828,
+0.0,proc,Passthrough / our VR tools,3621,q1apps,9712,1537,864,8816,840,/usr/local/bin/q1apps
+0.0,proc,SteamVR,3625,vrdashboard,20940,7800,5320,15572,0,/opt/steamvr/bin/linuxarm64/vrdashboard
+0.0,proc,SteamVR web (vrwebhelper),3628,vrwebhelper,154216,105645,53788,70000,0,"./vrwebhelper -lang=""en_us"" -forceOnPaint=cpu"
+0.0,map,SteamVR web (vrwebhelper),3628,[heap],,27248,,,,vrwebhelper
+0.0,map,SteamVR web (vrwebhelper),3628,/dev/kgsl-3d0,,14976,,,,vrwebhelper
+0.0,map,SteamVR web (vrwebhelper),3628,/dev/kgsl-3d0,,12660,,,,vrwebhelper
+0.0,map,SteamVR web (vrwebhelper),3628,/opt/steamvr/bin/vrwebhelper/linuxarm64/libcef.so,,9108,,,,vrwebhelper
+0.0,gpu,SteamVR web (vrwebhelper),3628,vrwebhelper,294172,93932,46966,266488,
+0.0,proc,SteamVR web (vrwebhelper),3650,vrwebhelper,18652,6797,12340,18164,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-zygote-sandbox --no-sandbox --log-severity=disabl
+0.0,proc,SteamVR web (vrwebhelper),3651,vrwebhelper,18640,3887,12328,18156,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-sandbox --log-severity=disable --user-agent-produ
+0.0,proc,SteamVR web (vrwebhelper),3710,vrwebhelper,16864,5763,14148,14460,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-sandbox --log-severity=disable --user-agent-produ
+0.0,proc,SteamVR web (vrwebhelper),3715,vrwebhelper,24260,16355,15092,8988,0,/proc/self/exe --type=utility --utility-sub-type=network.mojom.NetworkService --lang=en-US --service-sandbox-type=none -
+0.0,map,SteamVR web (vrwebhelper),3715,/opt/steamvr/bin/vrwebhelper/linuxarm64/libcef.so,,9108,,,,vrwebhelper
+0.0,proc,SteamVR web (vrwebhelper),3730,vrwebhelper,104744,73727,67556,44364,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-sandbox --log-severity=disable --user-agent-produ
+0.0,map,SteamVR web (vrwebhelper),3730,[anon:v8],,27640,,,,vrwebhelper
+0.0,map,SteamVR web (vrwebhelper),3730,/opt/steamvr/bin/vrwebhelper/linuxarm64/libcef.so,,10982,,,,vrwebhelper
+0.0,proc,SteamVR web (vrwebhelper),3751,vrwebhelper,77888,47872,14372,57496,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-zygote-sandbox --no-sandbox --log-severity=disabl
+0.0,proc,SteamVR,3819,vrdashboard-run,1772,1772,,,,/bin/sh /usr/local/lib/holo/vrdashboard-run
+0.0,proc,SteamVR web (vrwebhelper),3852,vrwebhelper,21036,13912,13304,7704,0,/proc/self/exe --type=utility --utility-sub-type=audio.mojom.AudioService --lang=en-US --service-sandbox-type=none --no-
+0.0,map,SteamVR web (vrwebhelper),3852,/opt/steamvr/bin/vrwebhelper/linuxarm64/libcef.so,,9108,,,,vrwebhelper
+0.0,proc,Passthrough / our VR tools,4360,python3,16216,10899,10352,5864,92,/usr/bin/python3 -u /usr/local/sbin/q1-steamui-patch
+0.0,proc,Steam client,4363,steam-q1,1796,1796,,,,/bin/bash /usr/local/bin/steam-q1 -gamepadui -steamos3 -steamdeck -steamframe -pipewire -skipinitialbootstrap
+0.0,proc,Steam client,4380,steam,196708,167030,111216,36712,0,/home/steamos/.local/share/Steam/steamrtarm64/steam -cef-disable-gpu-sandbox -gamepadui -steamos3 -steamdeck -steamframe
+0.0,map,Steam client,4380,[heap],,52156,,,,steam
+0.0,map,Steam client,4380,/home/steamos/.local/share/Steam/steamrtarm64/steamclient.so,,17448,,,,steam
+0.0,map,Steam client,4380,/home/steamos/.local/share/Steam/steamrtarm64/steamui.so,,13852,,,,steam
+0.0,map,Steam client,4380,[anon],,11236,,,,steam
+0.0,map,Steam client,4380,[anon],,9960,,,,steam
+0.0,map,Steam client,4380,[anon],,8532,,,,steam
+0.0,proc,Steam UI (steamwebhelper),4443,steamwebhelper,428476,355467,140988,93100,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper -nocrashdialog -lang=en_US -cachedir=/home/steamos/.local/s
+0.0,map,Steam UI (steamwebhelper),4443,/dev/kgsl-3d0,,117120,,,,steamwebhelper
+0.0,map,Steam UI (steamwebhelper),4443,[heap],,40736,,,,steamwebhelper
+0.0,map,Steam UI (steamwebhelper),4443,/home/steamos/.local/share/Steam/steamrtarm64/libcef.so,,26069,,,,steamwebhelper
+0.0,map,Steam UI (steamwebhelper),4443,/dev/shm/u1000-Shm_7caf2d56,,25386,,,,steamwebhelper
+0.0,map,Steam UI (steamwebhelper),4443,/dev/shm/u1000-Shm_65c2b4a8,,24892,,,,steamwebhelper
+0.0,map,Steam UI (steamwebhelper),4443,[anon],,11712,,,,steamwebhelper
+0.0,gpu,Steam UI (steamwebhelper),4443,steamwebhelper,308680,57172,28586,,
+0.0,proc,Steam UI (steamwebhelper),4463,steamwebhelper,44484,17443,12876,31608,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-zygote-sandbox --no-sandbox --enable-cra
+0.0,map,Steam UI (steamwebhelper),4463,/home/steamos/.local/share/Steam/steamrtarm64/libcef.so,,9108,,,,steamwebhelper
+0.0,proc,Steam UI (steamwebhelper),4464,steamwebhelper,44572,8297,12940,43972,0,"/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-sandbox --enable-crash-reporter=, --chan"
+0.0,proc,Steam UI (steamwebhelper),4493,steamwebhelper,221204,179515,48672,51596,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=gpu-process --disable-gpu-sandbox --no-sandbox --ena
+0.0,map,Steam UI (steamwebhelper),4493,[heap],,28304,,,,steamwebhelper
+0.0,map,Steam UI (steamwebhelper),4493,/home/steamos/.local/share/Steam/steamrtarm64/libcef.so,,9108,,,,steamwebhelper
+0.0,gpu,Steam UI (steamwebhelper),4493,steamwebhelper,211992,0,0,207600,
+0.0,proc,Steam UI (steamwebhelper),4495,steamwebhelper,57048,24372,15348,39532,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=utility --utility-sub-type=network.mojom.NetworkServ
+0.0,map,Steam UI (steamwebhelper),4495,/home/steamos/.local/share/Steam/steamrtarm64/libcef.so,,9108,,,,steamwebhelper
+0.0,proc,Steam UI (steamwebhelper),4496,steamwebhelper,21860,7125,15060,18992,0,"/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-sandbox --enable-crash-reporter=, --chan"
+0.0,proc,SteamVR web (vrwebhelper),4620,vrwebhelper,87004,49477,37620,57328,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-sandbox --log-severity=disable --user-agent-produ
+0.0,map,SteamVR web (vrwebhelper),4620,/opt/steamvr/bin/vrwebhelper/linuxarm64/libcef.so,,10675,,,,vrwebhelper
+0.0,proc,Steam UI (steamwebhelper),4657,steamwebhelper,349128,318268,290012,45960,0,"/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-sandbox --enable-crash-reporter=, --chan"
+0.0,map,Steam UI (steamwebhelper),4657,[anon:v8],,86396,,,,steamwebhelper
+0.0,map,Steam UI (steamwebhelper),4657,/home/steamos/.local/share/Steam/steamrtarm64/libcef.so,,27352,,,,steamwebhelper
+0.0,map,Steam UI (steamwebhelper),4657,[heap],,21900,,,,steamwebhelper
+0.0,map,Steam UI (steamwebhelper),4657,[anon],,8440,,,,steamwebhelper
+0.0,map,Steam UI (steamwebhelper),4657,[anon],,8232,,,,steamwebhelper
+0.0,proc,Steam UI (steamwebhelper),4723,steamwebhelper,49812,19882,14392,35176,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=utility --utility-sub-type=audio.mojom.AudioService 
+0.0,map,Steam UI (steamwebhelper),4723,/home/steamos/.local/share/Steam/steamrtarm64/libcef.so,,9108,,,,steamwebhelper
+0.0,proc,Steam UI (steamwebhelper),4876,steamwebhelper,48032,20876,19536,40472,0,"/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-sandbox --enable-crash-reporter=, --chan"
+0.0,map,Steam UI (steamwebhelper),4876,/home/steamos/.local/share/Steam/steamrtarm64/libcef.so,,8764,,,,steamwebhelper
+0.0,proc,Other,66394,timeout,400,400,,,,timeout 100 python3 /tmp/memprof.py sample /tmp/memprof-idle2.csv 40 5.0
+0.0,proc,Other,66396,python3,23680,18329,16160,5908,0,python3 /tmp/memprof.py sample /tmp/memprof-idle2.csv 40 5.0
+0.0,proc,Other,66405,sleep,660,660,,,,sleep 5
+5.0,sys,,,MemTotal,3900272,,,,,
+5.0,sys,,,MemFree,111340,,,,,
+5.0,sys,,,MemAvailable,472108,,,,,
+5.0,sys,,,Buffers,25452,,,,,
+5.0,sys,,,Cached,776780,,,,,
+5.0,sys,,,SwapCached,16,,,,,
+5.0,sys,,,Active(anon),962004,,,,,
+5.0,sys,,,Inactive(anon),679432,,,,,
+5.0,sys,,,Active(file),209344,,,,,
+5.0,sys,,,Inactive(file),273300,,,,,
+5.0,sys,,,Unevictable,14568,,,,,
+5.0,sys,,,Mlocked,14568,,,,,
+5.0,sys,,,SwapTotal,7340024,,,,,
+5.0,sys,,,SwapFree,7280828,,,,,
+5.0,sys,,,Dirty,52,,,,,
+5.0,sys,,,Writeback,0,,,,,
+5.0,sys,,,AnonPages,1336408,,,,,
+5.0,sys,,,Mapped,816548,,,,,
+5.0,sys,,,Shmem,311516,,,,,
+5.0,sys,,,Slab,127388,,,,,
+5.0,sys,,,SReclaimable,42120,,,,,
+5.0,sys,,,SUnreclaim,85268,,,,,
+5.0,sys,,,KernelStack,16912,,,,,
+5.0,sys,,,PageTables,26024,,,,,
+5.0,sys,,,VmallocUsed,0,,,,,
+5.0,sys,,,CmaTotal,229376,,,,,
+5.0,sys,,,CmaFree,296,,,,,
+5.0,sys,,,kgsl_page_alloc,618272,,,,,
+5.0,sys,,,kgsl_page_alloc_max,790592,,,,,
+5.0,sys,,,kgsl_mapped,636916,,,,,
+5.0,sys,,,kgsl_coherent,36,,,,,
+5.0,sys,,,kgsl_secure,12492,,,,,
+5.0,sys,,,kgsl_vmalloc,936,,,,,
+5.0,proc,"System (systemd, network, ssh)",1,systemd,12808,7332,5908,6668,92,/usr/lib/systemd/systemd --log-target=kmsg --log-level=info
+5.0,proc,"System (systemd, network, ssh)",592,busybox,152,152,,,,/run/holo-init/busybox udhcpd /run/holo-init/udhcpd.conf
+5.0,proc,"System (systemd, network, ssh)",594,busybox,316,316,,,,/run/holo-init/busybox telnetd -l /run/holo-init/sh -b 192.168.77.1
+5.0,proc,Passthrough / our VR tools,627,q1-hangwatch,14508,10037,6428,5028,0,/usr/bin/python3 /usr/local/sbin/q1-hangwatch
+5.0,proc,"System (systemd, network, ssh)",629,systemd-journal,16152,12698,1464,3796,296,/usr/lib/systemd/systemd-journald
+5.0,proc,"System (systemd, network, ssh)",650,systemd-timesyn,4888,4888,,,,/usr/lib/systemd/systemd-timesyncd
+5.0,proc,"System (systemd, network, ssh)",671,systemd-udevd,10532,6972,6472,3924,0,/usr/lib/systemd/systemd-udevd
+5.0,proc,"System (systemd, network, ssh)",674,systemd-network,6636,6636,,,,/usr/lib/systemd/systemd-networkd
+5.0,proc,"System (systemd, network, ssh)",1005,dbus-broker-lau,1976,1976,,,,/usr/bin/dbus-broker-launch --scope system --audit
+5.0,proc,"System (systemd, network, ssh)",1006,dbus-broker,2756,2756,,,,dbus-broker --log 10 --controller 9 --machine-id def1776761144061a83c4f2ffe9a8d90 --max-bytes 536870912 --max-fds 4096 -
+5.0,proc,"System (systemd, network, ssh)",1030,NetworkManager,15004,7671,3900,7976,260,/usr/bin/NetworkManager --no-daemon
+5.0,proc,Other,1033,python3,9160,5492,5176,3984,508,/usr/bin/python3 -u /usr/local/lib/holo/fakelogd.py
+5.0,proc,Meta tracking,1034,hwservicemanage,3460,3460,,,,/system/bin/hwservicemanager
+5.0,proc,"System (systemd, network, ssh)",1058,systemd-logind,5880,5880,,,,/usr/lib/systemd/systemd-logind
+5.0,proc,"System (systemd, network, ssh)",1062,upowerd,7392,7392,,,,/usr/lib/upowerd
+5.0,proc,Desktop apps,1135,Xvfb,36132,28061,18516,9512,0,/usr/sbin/Xvfb :1 -screen 0 1280x720x24 -fbdir /run/xvfb -nolisten tcp
+5.0,proc,Desktop apps,1226,x11vnc,8548,5573,4728,3188,788,/usr/local/bin/x11vnc -display :1 -rfbauth /etc/x11vnc/passwd -forever -shared -rfbport 5900 -noxdamage -nowf -noscr
+5.0,proc,Desktop apps,1250,polkitd,7020,7020,,,,/usr/lib/polkit-1/polkitd --no-debug --log-level=notice
+5.0,proc,Other,1260,configstore@1.1,2740,2740,,,,/system/vendor/bin/hw/android.hardware.configstore@1.1-service
+5.0,proc,Other,1262,allocator@2.0-s,2820,2820,,,,/system/vendor/bin/hw/android.hardware.graphics.allocator@2.0-service
+5.0,proc,Passthrough / our VR tools,1348,q1-wifipower,1848,1848,,,,/bin/sh /usr/local/sbin/q1-wifipower
+5.0,proc,Other,1349,qrtr-ns,1308,1308,,,,/system/vendor/bin/qrtr-ns -f
+5.0,proc,Other,1350,pd-mapper,2280,2280,,,,/system/vendor/bin/pd-mapper
+5.0,proc,"System (systemd, network, ssh)",1356,login,1960,1960,,,,login -- root
+5.0,proc,Passthrough / our VR tools,1402,q1-battery,2212,2212,,,,/bin/sh /usr/local/sbin/q1-battery
+5.0,proc,Other,1453,rmt_storage,1972,1972,,,,/system/vendor/bin/rmt_storage
+5.0,proc,Other,1454,tftp_server,1572,1572,,,,/system/vendor/bin/tftp_server
+5.0,proc,Other,1488,quest1-aecgate,8416,4805,4500,3916,792,/usr/bin/python3 /usr/local/bin/quest1-aecgate
+5.0,proc,Other,1509,rtkit-daemon,1272,1272,,,,/usr/lib/rtkit-daemon
+5.0,proc,Other,1537,sleep,656,656,,,,sleep infinity
+5.0,proc,Other,1538,servicemanager,2248,2248,,,,/system/bin/servicemanager
+5.0,proc,Other,1539,vndservicemanag,2056,2056,,,,/system/vendor/bin/vndservicemanager /dev/vndbinder
+5.0,proc,Other,1560,cnss-daemon,2900,2900,,,,/system/vendor/bin/cnss-daemon -n -l
+5.0,proc,Other,1597,btattach,404,404,,,,btattach -B /dev/ttyHS0 -P qca -S 115200
+5.0,proc,"System (systemd, network, ssh)",1825,bluetoothd,2784,2784,,,,/usr/lib/bluetooth/bluetoothd
+5.0,proc,Meta tracking,1856,adsprpcd,2200,2200,,,,/system/vendor/bin/adsprpcd
+5.0,proc,Meta tracking,1858,ashmemd,2328,2328,,,,/system/bin/ashmemd
+5.0,proc,Meta tracking,1860,ovrstub,728,728,,,,/usr/local/bin/ovrstub --then 2 --skip RuntimeIpcBroker
+5.0,proc,Other,1882,quest1-jack,6644,6644,,,,/usr/bin/python3 /usr/local/bin/quest1-jack
+5.0,proc,Meta tracking,1904,sensors@1.0-iad,3692,3692,,,,/system/vendor/bin/hw/vendor.oculus.hardware.sensors@1.0-iad
+5.0,proc,Meta tracking,1907,power@1.3-servi,3256,3256,,,,/system/vendor/bin/hw/android.hardware.power@1.3-service-libperfmgr
+5.0,proc,Other,1910,settingsserver,4996,4996,,,,/system/bin/settingsserver
+5.0,proc,Meta tracking,1912,telemetry@1.0-s,11080,4950,3972,7076,0,/system/bin/hw/vendor.oculus.hardware.telemetry@1.0-service
+5.0,proc,Meta tracking,1914,vrfocusserver,2852,2852,,,,/system/bin/vrfocusserver
+5.0,proc,Meta tracking,1953,sensors@1.0-ser,7964,7964,,,,/system/vendor/bin/hw/vendor.oculus.hardware.sensors@1.0-service
+5.0,proc,Meta tracking,1967,cameramuxmodese,3820,3820,,,,/system/bin/cameramuxmodeservice
+5.0,proc,Meta tracking,1969,calibrationserv,4032,4032,,,,/system/bin/calibrationserver
+5.0,proc,Meta tracking,1988,Binder:1988_2,11564,5471,4088,7032,0,/system/bin/runtimeipcbroker
+5.0,proc,Meta tracking,2009,trackingservice,71436,58985,41008,15452,0,/system/bin/trackingservice
+5.0,proc,Meta tracking,2017,q1anchord,10096,6395,6072,4024,280,/usr/bin/python3 /usr/local/sbin/q1anchord
+5.0,proc,Meta tracking,2020,Binder:2020_2,11028,4931,3928,7068,0,/data/local/tmp/q1trackd serve 500
+5.0,proc,Meta tracking,2084,Binder:2084_2,11060,4959,3956,7076,0,/data/local/tmp/q1handsd serve 90
+5.0,proc,"System (systemd, network, ssh)",2173,wpa_supplicant,5804,5804,,,,/usr/bin/wpa_supplicant -u -s -O /run/wpa_supplicant
+5.0,proc,Monado,2197,monado-service,27112,16017,10668,14616,0,/opt/monado/bin/monado-service
+5.0,gpu,Monado,2197,monado-service,5904,149200,128800,4600,
+5.0,proc,"System (systemd, network, ssh)",2299,systemd,8992,3805,2716,6268,760,/usr/lib/systemd/systemd --user
+5.0,proc,Other,2301,(sd-pam),112,112,,,,(sd-pam)
+5.0,proc,Other,2324,pw-link,2912,2912,,,,pw-link -l -m
+5.0,proc,"System (systemd, network, ssh)",2325,dbus-broker-lau,1848,1848,,,,/usr/bin/dbus-broker-launch --scope user
+5.0,proc,"System (systemd, network, ssh)",2326,dbus-broker,1904,1904,,,,dbus-broker --log 11 --controller 10 --machine-id def1776761144061a83c4f2ffe9a8d90 --max-bytes 100000000000000 --max-fds
+5.0,proc,Audio,2328,pipewire,10892,7613,6688,3656,60,/usr/bin/pipewire
+5.0,proc,Audio,2329,wireplumber,9132,4654,3536,4884,56,/usr/bin/wireplumber
+5.0,proc,Passthrough / our VR tools,2388,python3,15624,8334,7716,7892,6312,/usr/bin/python3 -u /usr/local/sbin/q1-steamos-manager
+5.0,proc,Desktop apps,2396,xdg-permission-,3608,3608,,,,/usr/lib/xdg-permission-store
+5.0,proc,"System (systemd, network, ssh)",2412,systemd,8604,3546,2580,6024,884,/usr/lib/systemd/systemd --user
+5.0,proc,Other,2414,(sd-pam),172,172,,,,(sd-pam)
+5.0,proc,"System (systemd, network, ssh)",2438,bash,2320,2320,,,,-bash
+5.0,proc,Passthrough / our VR tools,2928,python3,15244,9660,9056,6184,3600,/usr/bin/python3 -u /usr/local/lib/q1qam/q1qamd
+5.0,proc,Other,2949,quest1-powerbut,7228,7228,,,,/usr/bin/python3 /usr/local/sbin/quest1-powerbutton
+5.0,proc,SteamVR,2954,vrserver,58216,40857,30040,21864,0,/opt/steamvr/bin/linuxarm64/vrserver --keepalive
+5.0,gpu,SteamVR,2954,vrserver,608,40800,20400,504,
+5.0,proc,Passthrough / our VR tools,2956,q1-ptprovider,16492,6026,3996,12452,0,/usr/local/bin/q1-ptprovider
+5.0,proc,Desktop apps,2960,xdg-desktop-por,10508,4512,3032,6768,0,/usr/lib/xdg-desktop-portal
+5.0,proc,Passthrough / our VR tools,2963,q1-camoverlay,11524,4172,3740,7772,0,/usr/local/bin/q1-camoverlay
+5.0,proc,Passthrough / our VR tools,2967,q1-handviz,9212,1874,1440,7760,0,/usr/local/bin/q1-handviz
+5.0,proc,Passthrough / our VR tools,2971,q1-pairing,9084,1844,1400,7652,0,/usr/local/bin/q1-pairing
+5.0,proc,Passthrough / our VR tools,2973,q1-perfhud,9120,1777,1336,7760,0,/usr/local/bin/q1-perfhud
+5.0,proc,Desktop apps,2985,xdg-document-po,3932,3932,,,,/usr/lib/xdg-document-portal
+5.0,proc,Other,3003,fusermount3,656,656,,,,"fusermount3 -o rw,nosuid,nodev,fsname=portal,auto_unmount,subtype=portal -- /run/user/1000/doc"
+5.0,proc,Desktop apps,3013,xdg-desktop-por,24984,10626,7752,17088,724,/usr/lib/xdg-desktop-portal-gtk
+5.0,proc,Other,3033,at-spi-bus-laun,4420,4420,,,,/usr/lib/at-spi-bus-launcher
+5.0,proc,"System (systemd, network, ssh)",3040,dbus-broker-lau,1748,1748,,,,/usr/bin/dbus-broker-launch --config-file=/usr/share/defaults/at-spi2/accessibility.conf --scope user
+5.0,proc,"System (systemd, network, ssh)",3041,dbus-broker,1084,1084,,,,dbus-broker --log 10 --controller 9 --machine-id def1776761144061a83c4f2ffe9a8d90 --max-bytes 100000000000000 --max-fds 
+5.0,proc,Other,3047,at-spi2-registr,4464,4464,,,,/usr/lib/at-spi2-registryd --use-gnome-session
+5.0,proc,Steam Link VR / streaming,3053,q1screencast,3268,3268,,,,/usr/local/bin/q1screencast
+5.0,proc,Audio,3059,pipewire-pulse,11500,8458,7852,3368,408,/usr/bin/pipewire-pulse
+5.0,proc,Other,3099,quest1-volkeys,6588,6588,,,,/usr/bin/python3 /usr/local/bin/quest1-volkeys
+5.0,proc,Other,3494,udisksd,13476,8557,6796,5256,0,/usr/lib/udisks2/udisksd
+5.0,proc,SteamVR,3519,vrcmd,10376,2692,1648,8188,0,/opt/steamvr/bin/linuxarm64/vrcmd --waitforquit
+5.0,proc,SteamVR,3571,vrcompositor,275584,251024,152408,30548,0,/opt/steamvr/bin/linuxarm64/vrcompositor
+5.0,gpu,SteamVR,3571,vrcompositor,385624,295812,220260,296828,
+5.0,proc,Passthrough / our VR tools,3621,q1apps,9712,1537,864,8816,840,/usr/local/bin/q1apps
+5.0,proc,SteamVR,3625,vrdashboard,20940,7800,5320,15572,0,/opt/steamvr/bin/linuxarm64/vrdashboard
+5.0,proc,SteamVR web (vrwebhelper),3628,vrwebhelper,154216,105645,53788,70000,0,"./vrwebhelper -lang=""en_us"" -forceOnPaint=cpu"
+5.0,gpu,SteamVR web (vrwebhelper),3628,vrwebhelper,294172,93932,46966,266488,
+5.0,proc,SteamVR web (vrwebhelper),3650,vrwebhelper,18652,6797,12340,18164,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-zygote-sandbox --no-sandbox --log-severity=disabl
+5.0,proc,SteamVR web (vrwebhelper),3651,vrwebhelper,18640,3887,12328,18156,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-sandbox --log-severity=disable --user-agent-produ
+5.0,proc,SteamVR web (vrwebhelper),3710,vrwebhelper,16864,5763,14148,14460,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-sandbox --log-severity=disable --user-agent-produ
+5.0,proc,SteamVR web (vrwebhelper),3715,vrwebhelper,24260,16355,15092,8988,0,/proc/self/exe --type=utility --utility-sub-type=network.mojom.NetworkService --lang=en-US --service-sandbox-type=none -
+5.0,proc,SteamVR web (vrwebhelper),3730,vrwebhelper,104744,73727,67556,44364,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-sandbox --log-severity=disable --user-agent-produ
+5.0,proc,SteamVR web (vrwebhelper),3751,vrwebhelper,77888,47872,14372,57496,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-zygote-sandbox --no-sandbox --log-severity=disabl
+5.0,proc,SteamVR,3819,vrdashboard-run,1772,1772,,,,/bin/sh /usr/local/lib/holo/vrdashboard-run
+5.0,proc,SteamVR web (vrwebhelper),3852,vrwebhelper,21036,13912,13304,7704,0,/proc/self/exe --type=utility --utility-sub-type=audio.mojom.AudioService --lang=en-US --service-sandbox-type=none --no-
+5.0,proc,Passthrough / our VR tools,4360,python3,16216,10899,10352,5864,92,/usr/bin/python3 -u /usr/local/sbin/q1-steamui-patch
+5.0,proc,Steam client,4363,steam-q1,1796,1796,,,,/bin/bash /usr/local/bin/steam-q1 -gamepadui -steamos3 -steamdeck -steamframe -pipewire -skipinitialbootstrap
+5.0,proc,Steam client,4380,steam,196712,167029,111216,36716,0,/home/steamos/.local/share/Steam/steamrtarm64/steam -cef-disable-gpu-sandbox -gamepadui -steamos3 -steamdeck -steamframe
+5.0,proc,Steam UI (steamwebhelper),4443,steamwebhelper,428476,355465,140988,93104,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper -nocrashdialog -lang=en_US -cachedir=/home/steamos/.local/s
+5.0,gpu,Steam UI (steamwebhelper),4443,steamwebhelper,308680,57172,28586,,
+5.0,proc,Steam UI (steamwebhelper),4463,steamwebhelper,44484,17443,12876,31608,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-zygote-sandbox --no-sandbox --enable-cra
+5.0,proc,Steam UI (steamwebhelper),4464,steamwebhelper,44572,8297,12940,43972,0,"/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-sandbox --enable-crash-reporter=, --chan"
+5.0,proc,Steam UI (steamwebhelper),4493,steamwebhelper,221200,179513,48672,51592,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=gpu-process --disable-gpu-sandbox --no-sandbox --ena
+5.0,gpu,Steam UI (steamwebhelper),4493,steamwebhelper,211992,0,0,207600,
+5.0,proc,Steam UI (steamwebhelper),4495,steamwebhelper,57048,24372,15348,39532,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=utility --utility-sub-type=network.mojom.NetworkServ
+5.0,proc,Steam UI (steamwebhelper),4496,steamwebhelper,21860,7125,15060,18992,0,"/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-sandbox --enable-crash-reporter=, --chan"
+5.0,proc,SteamVR web (vrwebhelper),4620,vrwebhelper,87004,49477,37620,57328,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-sandbox --log-severity=disable --user-agent-produ
+5.0,proc,Steam UI (steamwebhelper),4657,steamwebhelper,380852,349994,321740,45956,0,"/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-sandbox --enable-crash-reporter=, --chan"
+5.0,proc,Steam UI (steamwebhelper),4723,steamwebhelper,49812,19882,14392,35176,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=utility --utility-sub-type=audio.mojom.AudioService 
+5.0,proc,Steam UI (steamwebhelper),4876,steamwebhelper,48032,20876,19536,40472,0,"/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-sandbox --enable-crash-reporter=, --chan"
+5.0,proc,Other,66394,timeout,400,400,,,,timeout 100 python3 /tmp/memprof.py sample /tmp/memprof-idle2.csv 40 5.0
+5.0,proc,Other,66396,python3,24208,18853,16684,5912,0,python3 /tmp/memprof.py sample /tmp/memprof-idle2.csv 40 5.0
+5.0,proc,Other,66462,sleep,656,656,,,,sleep 2
+10.0,sys,,,MemTotal,3900272,,,,,
+10.0,sys,,,MemFree,111440,,,,,
+10.0,sys,,,MemAvailable,472216,,,,,
+10.0,sys,,,Buffers,25460,,,,,
+10.0,sys,,,Cached,776792,,,,,
+10.0,sys,,,SwapCached,16,,,,,
+10.0,sys,,,Active(anon),962304,,,,,
+10.0,sys,,,Inactive(anon),679432,,,,,
+10.0,sys,,,Active(file),209352,,,,,
+10.0,sys,,,Inactive(file),273300,,,,,
+10.0,sys,,,Unevictable,14568,,,,,
+10.0,sys,,,Mlocked,14568,,,,,
+10.0,sys,,,SwapTotal,7340024,,,,,
+10.0,sys,,,SwapFree,7280828,,,,,
+10.0,sys,,,Dirty,96,,,,,
+10.0,sys,,,Writeback,0,,,,,
+10.0,sys,,,AnonPages,1336704,,,,,
+10.0,sys,,,Mapped,816560,,,,,
+10.0,sys,,,Shmem,311528,,,,,
+10.0,sys,,,Slab,127376,,,,,
+10.0,sys,,,SReclaimable,42120,,,,,
+10.0,sys,,,SUnreclaim,85256,,,,,
+10.0,sys,,,KernelStack,16928,,,,,
+10.0,sys,,,PageTables,26032,,,,,
+10.0,sys,,,VmallocUsed,0,,,,,
+10.0,sys,,,CmaTotal,229376,,,,,
+10.0,sys,,,CmaFree,0,,,,,
+10.0,sys,,,kgsl_page_alloc,610080,,,,,
+10.0,sys,,,kgsl_page_alloc_max,790592,,,,,
+10.0,sys,,,kgsl_mapped,636916,,,,,
+10.0,sys,,,kgsl_coherent,36,,,,,
+10.0,sys,,,kgsl_secure,12492,,,,,
+10.0,sys,,,kgsl_vmalloc,936,,,,,
+10.0,proc,"System (systemd, network, ssh)",1,systemd,12808,7332,5908,6668,92,/usr/lib/systemd/systemd --log-target=kmsg --log-level=info
+10.0,proc,"System (systemd, network, ssh)",592,busybox,152,152,,,,/run/holo-init/busybox udhcpd /run/holo-init/udhcpd.conf
+10.0,proc,"System (systemd, network, ssh)",594,busybox,316,316,,,,/run/holo-init/busybox telnetd -l /run/holo-init/sh -b 192.168.77.1
+10.0,proc,Passthrough / our VR tools,627,q1-hangwatch,14508,10037,6428,5028,0,/usr/bin/python3 /usr/local/sbin/q1-hangwatch
+10.0,proc,"System (systemd, network, ssh)",629,systemd-journal,16164,12710,1464,3796,296,/usr/lib/systemd/systemd-journald
+10.0,proc,"System (systemd, network, ssh)",650,systemd-timesyn,4888,4888,,,,/usr/lib/systemd/systemd-timesyncd
+10.0,proc,"System (systemd, network, ssh)",671,systemd-udevd,10532,6972,6472,3924,0,/usr/lib/systemd/systemd-udevd
+10.0,proc,"System (systemd, network, ssh)",674,systemd-network,6636,6636,,,,/usr/lib/systemd/systemd-networkd
+10.0,proc,"System (systemd, network, ssh)",1005,dbus-broker-lau,1976,1976,,,,/usr/bin/dbus-broker-launch --scope system --audit
+10.0,proc,"System (systemd, network, ssh)",1006,dbus-broker,2756,2756,,,,dbus-broker --log 10 --controller 9 --machine-id def1776761144061a83c4f2ffe9a8d90 --max-bytes 536870912 --max-fds 4096 -
+10.0,proc,"System (systemd, network, ssh)",1030,NetworkManager,15004,7671,3900,7976,260,/usr/bin/NetworkManager --no-daemon
+10.0,proc,Other,1033,python3,9144,5476,5160,3984,508,/usr/bin/python3 -u /usr/local/lib/holo/fakelogd.py
+10.0,proc,Meta tracking,1034,hwservicemanage,3460,3460,,,,/system/bin/hwservicemanager
+10.0,proc,"System (systemd, network, ssh)",1058,systemd-logind,5880,5880,,,,/usr/lib/systemd/systemd-logind
+10.0,proc,"System (systemd, network, ssh)",1062,upowerd,7392,7392,,,,/usr/lib/upowerd
+10.0,proc,Desktop apps,1135,Xvfb,36132,28061,18516,9512,0,/usr/sbin/Xvfb :1 -screen 0 1280x720x24 -fbdir /run/xvfb -nolisten tcp
+10.0,proc,Desktop apps,1226,x11vnc,8548,5573,4728,3188,788,/usr/local/bin/x11vnc -display :1 -rfbauth /etc/x11vnc/passwd -forever -shared -rfbport 5900 -noxdamage -nowf -noscr
+10.0,proc,Desktop apps,1250,polkitd,7020,7020,,,,/usr/lib/polkit-1/polkitd --no-debug --log-level=notice
+10.0,proc,Other,1260,configstore@1.1,2740,2740,,,,/system/vendor/bin/hw/android.hardware.configstore@1.1-service
+10.0,proc,Other,1262,allocator@2.0-s,2820,2820,,,,/system/vendor/bin/hw/android.hardware.graphics.allocator@2.0-service
+10.0,proc,Passthrough / our VR tools,1348,q1-wifipower,1848,1848,,,,/bin/sh /usr/local/sbin/q1-wifipower
+10.0,proc,Other,1349,qrtr-ns,1308,1308,,,,/system/vendor/bin/qrtr-ns -f
+10.0,proc,Other,1350,pd-mapper,2280,2280,,,,/system/vendor/bin/pd-mapper
+10.0,proc,"System (systemd, network, ssh)",1356,login,1960,1960,,,,login -- root
+10.0,proc,Passthrough / our VR tools,1402,q1-battery,2212,2212,,,,/bin/sh /usr/local/sbin/q1-battery
+10.0,proc,Other,1453,rmt_storage,1972,1972,,,,/system/vendor/bin/rmt_storage
+10.0,proc,Other,1454,tftp_server,1572,1572,,,,/system/vendor/bin/tftp_server
+10.0,proc,Other,1488,quest1-aecgate,8416,4805,4500,3916,792,/usr/bin/python3 /usr/local/bin/quest1-aecgate
+10.0,proc,Other,1509,rtkit-daemon,1272,1272,,,,/usr/lib/rtkit-daemon
+10.0,proc,Other,1537,sleep,656,656,,,,sleep infinity
+10.0,proc,Other,1538,servicemanager,2248,2248,,,,/system/bin/servicemanager
+10.0,proc,Other,1539,vndservicemanag,2056,2056,,,,/system/vendor/bin/vndservicemanager /dev/vndbinder
+10.0,proc,Other,1560,cnss-daemon,2900,2900,,,,/system/vendor/bin/cnss-daemon -n -l
+10.0,proc,Other,1597,btattach,404,404,,,,btattach -B /dev/ttyHS0 -P qca -S 115200
+10.0,proc,"System (systemd, network, ssh)",1825,bluetoothd,2784,2784,,,,/usr/lib/bluetooth/bluetoothd
+10.0,proc,Meta tracking,1856,adsprpcd,2200,2200,,,,/system/vendor/bin/adsprpcd
+10.0,proc,Meta tracking,1858,ashmemd,2328,2328,,,,/system/bin/ashmemd
+10.0,proc,Meta tracking,1860,ovrstub,728,728,,,,/usr/local/bin/ovrstub --then 2 --skip RuntimeIpcBroker
+10.0,proc,Other,1882,quest1-jack,6644,6644,,,,/usr/bin/python3 /usr/local/bin/quest1-jack
+10.0,proc,Meta tracking,1904,sensors@1.0-iad,3692,3692,,,,/system/vendor/bin/hw/vendor.oculus.hardware.sensors@1.0-iad
+10.0,proc,Meta tracking,1907,power@1.3-servi,3256,3256,,,,/system/vendor/bin/hw/android.hardware.power@1.3-service-libperfmgr
+10.0,proc,Other,1910,settingsserver,4996,4996,,,,/system/bin/settingsserver
+10.0,proc,Meta tracking,1912,telemetry@1.0-s,11080,4950,3972,7076,0,/system/bin/hw/vendor.oculus.hardware.telemetry@1.0-service
+10.0,proc,Meta tracking,1914,vrfocusserver,2852,2852,,,,/system/bin/vrfocusserver
+10.0,proc,Meta tracking,1953,sensors@1.0-ser,7964,7964,,,,/system/vendor/bin/hw/vendor.oculus.hardware.sensors@1.0-service
+10.0,proc,Meta tracking,1967,cameramuxmodese,3820,3820,,,,/system/bin/cameramuxmodeservice
+10.0,proc,Meta tracking,1969,calibrationserv,4032,4032,,,,/system/bin/calibrationserver
+10.0,proc,Meta tracking,1988,Binder:1988_2,11564,5471,4088,7032,0,/system/bin/runtimeipcbroker
+10.0,proc,Meta tracking,2009,trackingservice,71436,58985,41008,15452,0,/system/bin/trackingservice
+10.0,proc,Meta tracking,2017,q1anchord,10096,6395,6072,4024,280,/usr/bin/python3 /usr/local/sbin/q1anchord
+10.0,proc,Meta tracking,2020,Binder:2020_2,11028,4931,3928,7068,0,/data/local/tmp/q1trackd serve 500
+10.0,proc,Meta tracking,2084,Binder:2084_2,11060,4959,3956,7076,0,/data/local/tmp/q1handsd serve 90
+10.0,proc,"System (systemd, network, ssh)",2173,wpa_supplicant,5804,5804,,,,/usr/bin/wpa_supplicant -u -s -O /run/wpa_supplicant
+10.0,proc,Monado,2197,monado-service,27112,16017,10668,14616,0,/opt/monado/bin/monado-service
+10.0,gpu,Monado,2197,monado-service,5904,149200,128800,4600,
+10.0,proc,"System (systemd, network, ssh)",2299,systemd,8992,3805,2716,6268,760,/usr/lib/systemd/systemd --user
+10.0,proc,Other,2301,(sd-pam),112,112,,,,(sd-pam)
+10.0,proc,Other,2324,pw-link,2912,2912,,,,pw-link -l -m
+10.0,proc,"System (systemd, network, ssh)",2325,dbus-broker-lau,1848,1848,,,,/usr/bin/dbus-broker-launch --scope user
+10.0,proc,"System (systemd, network, ssh)",2326,dbus-broker,1904,1904,,,,dbus-broker --log 11 --controller 10 --machine-id def1776761144061a83c4f2ffe9a8d90 --max-bytes 100000000000000 --max-fds
+10.0,proc,Audio,2328,pipewire,10892,7613,6688,3656,60,/usr/bin/pipewire
+10.0,proc,Audio,2329,wireplumber,9132,4654,3536,4884,56,/usr/bin/wireplumber
+10.0,proc,Passthrough / our VR tools,2388,python3,15624,8334,7716,7892,6312,/usr/bin/python3 -u /usr/local/sbin/q1-steamos-manager
+10.0,proc,Desktop apps,2396,xdg-permission-,3608,3608,,,,/usr/lib/xdg-permission-store
+10.0,proc,"System (systemd, network, ssh)",2412,systemd,8604,3546,2580,6024,884,/usr/lib/systemd/systemd --user
+10.0,proc,Other,2414,(sd-pam),172,172,,,,(sd-pam)
+10.0,proc,"System (systemd, network, ssh)",2438,bash,2320,2320,,,,-bash
+10.0,proc,Passthrough / our VR tools,2928,python3,15244,9660,9056,6184,3600,/usr/bin/python3 -u /usr/local/lib/q1qam/q1qamd
+10.0,proc,Other,2949,quest1-powerbut,7228,7228,,,,/usr/bin/python3 /usr/local/sbin/quest1-powerbutton
+10.0,proc,SteamVR,2954,vrserver,58216,40857,30040,21864,0,/opt/steamvr/bin/linuxarm64/vrserver --keepalive
+10.0,gpu,SteamVR,2954,vrserver,608,40800,20400,504,
+10.0,proc,Passthrough / our VR tools,2956,q1-ptprovider,16492,6026,3996,12452,0,/usr/local/bin/q1-ptprovider
+10.0,proc,Desktop apps,2960,xdg-desktop-por,10508,4512,3032,6768,0,/usr/lib/xdg-desktop-portal
+10.0,proc,Passthrough / our VR tools,2963,q1-camoverlay,11524,4172,3740,7772,0,/usr/local/bin/q1-camoverlay
+10.0,proc,Passthrough / our VR tools,2967,q1-handviz,9212,1874,1440,7760,0,/usr/local/bin/q1-handviz
+10.0,proc,Passthrough / our VR tools,2971,q1-pairing,9084,1844,1400,7652,0,/usr/local/bin/q1-pairing
+10.0,proc,Passthrough / our VR tools,2973,q1-perfhud,9120,1777,1336,7760,0,/usr/local/bin/q1-perfhud
+10.0,proc,Desktop apps,2985,xdg-document-po,3932,3932,,,,/usr/lib/xdg-document-portal
+10.0,proc,Other,3003,fusermount3,656,656,,,,"fusermount3 -o rw,nosuid,nodev,fsname=portal,auto_unmount,subtype=portal -- /run/user/1000/doc"
+10.0,proc,Desktop apps,3013,xdg-desktop-por,24984,10626,7752,17088,724,/usr/lib/xdg-desktop-portal-gtk
+10.0,proc,Other,3033,at-spi-bus-laun,4420,4420,,,,/usr/lib/at-spi-bus-launcher
+10.0,proc,"System (systemd, network, ssh)",3040,dbus-broker-lau,1748,1748,,,,/usr/bin/dbus-broker-launch --config-file=/usr/share/defaults/at-spi2/accessibility.conf --scope user
+10.0,proc,"System (systemd, network, ssh)",3041,dbus-broker,1084,1084,,,,dbus-broker --log 10 --controller 9 --machine-id def1776761144061a83c4f2ffe9a8d90 --max-bytes 100000000000000 --max-fds 
+10.0,proc,Other,3047,at-spi2-registr,4464,4464,,,,/usr/lib/at-spi2-registryd --use-gnome-session
+10.0,proc,Steam Link VR / streaming,3053,q1screencast,3268,3268,,,,/usr/local/bin/q1screencast
+10.0,proc,Audio,3059,pipewire-pulse,11500,8458,7852,3368,408,/usr/bin/pipewire-pulse
+10.0,proc,Other,3099,quest1-volkeys,6588,6588,,,,/usr/bin/python3 /usr/local/bin/quest1-volkeys
+10.0,proc,Other,3494,udisksd,13476,8557,6796,5256,0,/usr/lib/udisks2/udisksd
+10.0,proc,SteamVR,3519,vrcmd,10376,2692,1648,8188,0,/opt/steamvr/bin/linuxarm64/vrcmd --waitforquit
+10.0,proc,SteamVR,3571,vrcompositor,275584,251024,152408,30548,0,/opt/steamvr/bin/linuxarm64/vrcompositor
+10.0,gpu,SteamVR,3571,vrcompositor,385624,295812,220260,296828,
+10.0,proc,Passthrough / our VR tools,3621,q1apps,9712,1537,864,8816,840,/usr/local/bin/q1apps
+10.0,proc,SteamVR,3625,vrdashboard,20940,7800,5320,15572,0,/opt/steamvr/bin/linuxarm64/vrdashboard
+10.0,proc,SteamVR web (vrwebhelper),3628,vrwebhelper,154216,105645,53788,70000,0,"./vrwebhelper -lang=""en_us"" -forceOnPaint=cpu"
+10.0,gpu,SteamVR web (vrwebhelper),3628,vrwebhelper,294172,93932,46966,266488,
+10.0,proc,SteamVR web (vrwebhelper),3650,vrwebhelper,18652,6797,12340,18164,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-zygote-sandbox --no-sandbox --log-severity=disabl
+10.0,proc,SteamVR web (vrwebhelper),3651,vrwebhelper,18640,3887,12328,18156,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-sandbox --log-severity=disable --user-agent-produ
+10.0,proc,SteamVR web (vrwebhelper),3710,vrwebhelper,16864,5763,14148,14460,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-sandbox --log-severity=disable --user-agent-produ
+10.0,proc,SteamVR web (vrwebhelper),3715,vrwebhelper,24260,16355,15092,8988,0,/proc/self/exe --type=utility --utility-sub-type=network.mojom.NetworkService --lang=en-US --service-sandbox-type=none -
+10.0,proc,SteamVR web (vrwebhelper),3730,vrwebhelper,104744,73727,67556,44364,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-sandbox --log-severity=disable --user-agent-produ
+10.0,proc,SteamVR web (vrwebhelper),3751,vrwebhelper,77888,47872,14372,57496,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-zygote-sandbox --no-sandbox --log-severity=disabl
+10.0,proc,SteamVR,3819,vrdashboard-run,1772,1772,,,,/bin/sh /usr/local/lib/holo/vrdashboard-run
+10.0,proc,SteamVR web (vrwebhelper),3852,vrwebhelper,21036,13912,13304,7704,0,/proc/self/exe --type=utility --utility-sub-type=audio.mojom.AudioService --lang=en-US --service-sandbox-type=none --no-
+10.0,proc,Passthrough / our VR tools,4360,python3,16216,10899,10352,5864,92,/usr/bin/python3 -u /usr/local/sbin/q1-steamui-patch
+10.0,proc,Steam client,4363,steam-q1,1796,1796,,,,/bin/bash /usr/local/bin/steam-q1 -gamepadui -steamos3 -steamdeck -steamframe -pipewire -skipinitialbootstrap
+10.0,proc,Steam client,4380,steam,196716,167034,111216,36720,0,/home/steamos/.local/share/Steam/steamrtarm64/steam -cef-disable-gpu-sandbox -gamepadui -steamos3 -steamdeck -steamframe
+10.0,proc,Steam UI (steamwebhelper),4443,steamwebhelper,428476,355463,140988,93108,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper -nocrashdialog -lang=en_US -cachedir=/home/steamos/.local/s
+10.0,gpu,Steam UI (steamwebhelper),4443,steamwebhelper,308680,57172,28586,,
+10.0,proc,Steam UI (steamwebhelper),4463,steamwebhelper,44484,17443,12876,31608,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-zygote-sandbox --no-sandbox --enable-cra
+10.0,proc,Steam UI (steamwebhelper),4464,steamwebhelper,44572,8297,12940,43972,0,"/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-sandbox --enable-crash-reporter=, --chan"
+10.0,proc,Steam UI (steamwebhelper),4493,steamwebhelper,221200,179513,48672,51592,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=gpu-process --disable-gpu-sandbox --no-sandbox --ena
+10.0,gpu,Steam UI (steamwebhelper),4493,steamwebhelper,211992,0,0,207600,
+10.0,proc,Steam UI (steamwebhelper),4495,steamwebhelper,57048,24372,15348,39532,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=utility --utility-sub-type=network.mojom.NetworkServ
+10.0,proc,Steam UI (steamwebhelper),4496,steamwebhelper,21860,7125,15060,18992,0,"/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-sandbox --enable-crash-reporter=, --chan"
+10.0,proc,SteamVR web (vrwebhelper),4620,vrwebhelper,87004,49477,37620,57328,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-sandbox --log-severity=disable --user-agent-produ
+10.0,proc,Steam UI (steamwebhelper),4657,steamwebhelper,349168,318310,290056,45956,0,"/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-sandbox --enable-crash-reporter=, --chan"
+10.0,proc,Steam UI (steamwebhelper),4723,steamwebhelper,49812,19882,14392,35176,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=utility --utility-sub-type=audio.mojom.AudioService 
+10.0,proc,Steam UI (steamwebhelper),4876,steamwebhelper,48032,20876,19536,40472,0,"/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-sandbox --enable-crash-reporter=, --chan"
+10.0,proc,Other,66394,timeout,400,400,,,,timeout 100 python3 /tmp/memprof.py sample /tmp/memprof-idle2.csv 40 5.0
+10.0,proc,Other,66396,python3,22288,16933,14764,5912,0,python3 /tmp/memprof.py sample /tmp/memprof-idle2.csv 40 5.0
+15.0,sys,,,MemTotal,3900272,,,,,
+15.0,sys,,,MemFree,112956,,,,,
+15.0,sys,,,MemAvailable,473740,,,,,
+15.0,sys,,,Buffers,25468,,,,,
+15.0,sys,,,Cached,776812,,,,,
+15.0,sys,,,SwapCached,16,,,,,
+15.0,sys,,,Active(anon),960824,,,,,
+15.0,sys,,,Inactive(anon),679444,,,,,
+15.0,sys,,,Active(file),209360,,,,,
+15.0,sys,,,Inactive(file),273300,,,,,
+15.0,sys,,,Unevictable,14568,,,,,
+15.0,sys,,,Mlocked,14568,,,,,
+15.0,sys,,,SwapTotal,7340024,,,,,
+15.0,sys,,,SwapFree,7280828,,,,,
+15.0,sys,,,Dirty,72,,,,,
+15.0,sys,,,Writeback,0,,,,,
+15.0,sys,,,AnonPages,1335252,,,,,
+15.0,sys,,,Mapped,816564,,,,,
+15.0,sys,,,Shmem,311548,,,,,
+15.0,sys,,,Slab,127392,,,,,
+15.0,sys,,,SReclaimable,42120,,,,,
+15.0,sys,,,SUnreclaim,85272,,,,,
+15.0,sys,,,KernelStack,16944,,,,,
+15.0,sys,,,PageTables,26020,,,,,
+15.0,sys,,,VmallocUsed,0,,,,,
+15.0,sys,,,CmaTotal,229376,,,,,
+15.0,sys,,,CmaFree,0,,,,,
+15.0,sys,,,kgsl_page_alloc,610080,,,,,
+15.0,sys,,,kgsl_page_alloc_max,790592,,,,,
+15.0,sys,,,kgsl_mapped,636916,,,,,
+15.0,sys,,,kgsl_coherent,36,,,,,
+15.0,sys,,,kgsl_secure,12492,,,,,
+15.0,sys,,,kgsl_vmalloc,936,,,,,
+15.0,proc,"System (systemd, network, ssh)",1,systemd,12808,7332,5908,6668,92,/usr/lib/systemd/systemd --log-target=kmsg --log-level=info
+15.0,proc,"System (systemd, network, ssh)",592,busybox,152,152,,,,/run/holo-init/busybox udhcpd /run/holo-init/udhcpd.conf
+15.0,proc,"System (systemd, network, ssh)",594,busybox,316,316,,,,/run/holo-init/busybox telnetd -l /run/holo-init/sh -b 192.168.77.1
+15.0,proc,Passthrough / our VR tools,627,q1-hangwatch,14508,10037,6428,5028,0,/usr/bin/python3 /usr/local/sbin/q1-hangwatch
+15.0,proc,"System (systemd, network, ssh)",629,systemd-journal,16168,12714,1464,3796,296,/usr/lib/systemd/systemd-journald
+15.0,proc,"System (systemd, network, ssh)",650,systemd-timesyn,4888,4888,,,,/usr/lib/systemd/systemd-timesyncd
+15.0,proc,"System (systemd, network, ssh)",671,systemd-udevd,10532,6972,6472,3924,0,/usr/lib/systemd/systemd-udevd
+15.0,proc,"System (systemd, network, ssh)",674,systemd-network,6636,6636,,,,/usr/lib/systemd/systemd-networkd
+15.0,proc,"System (systemd, network, ssh)",1005,dbus-broker-lau,1976,1976,,,,/usr/bin/dbus-broker-launch --scope system --audit
+15.0,proc,"System (systemd, network, ssh)",1006,dbus-broker,2756,2756,,,,dbus-broker --log 10 --controller 9 --machine-id def1776761144061a83c4f2ffe9a8d90 --max-bytes 536870912 --max-fds 4096 -
+15.0,proc,"System (systemd, network, ssh)",1030,NetworkManager,15004,7671,3900,7976,260,/usr/bin/NetworkManager --no-daemon
+15.0,proc,Other,1033,python3,9188,5520,5204,3984,508,/usr/bin/python3 -u /usr/local/lib/holo/fakelogd.py
+15.0,proc,Meta tracking,1034,hwservicemanage,3460,3460,,,,/system/bin/hwservicemanager
+15.0,proc,"System (systemd, network, ssh)",1058,systemd-logind,5880,5880,,,,/usr/lib/systemd/systemd-logind
+15.0,proc,"System (systemd, network, ssh)",1062,upowerd,7392,7392,,,,/usr/lib/upowerd
+15.0,proc,Desktop apps,1135,Xvfb,36132,28061,18516,9512,0,/usr/sbin/Xvfb :1 -screen 0 1280x720x24 -fbdir /run/xvfb -nolisten tcp
+15.0,proc,Desktop apps,1226,x11vnc,8548,5573,4728,3188,788,/usr/local/bin/x11vnc -display :1 -rfbauth /etc/x11vnc/passwd -forever -shared -rfbport 5900 -noxdamage -nowf -noscr
+15.0,proc,Desktop apps,1250,polkitd,7020,7020,,,,/usr/lib/polkit-1/polkitd --no-debug --log-level=notice
+15.0,proc,Other,1260,configstore@1.1,2740,2740,,,,/system/vendor/bin/hw/android.hardware.configstore@1.1-service
+15.0,proc,Other,1262,allocator@2.0-s,2820,2820,,,,/system/vendor/bin/hw/android.hardware.graphics.allocator@2.0-service
+15.0,proc,Passthrough / our VR tools,1348,q1-wifipower,1848,1848,,,,/bin/sh /usr/local/sbin/q1-wifipower
+15.0,proc,Other,1349,qrtr-ns,1308,1308,,,,/system/vendor/bin/qrtr-ns -f
+15.0,proc,Other,1350,pd-mapper,2280,2280,,,,/system/vendor/bin/pd-mapper
+15.0,proc,"System (systemd, network, ssh)",1356,login,1960,1960,,,,login -- root
+15.0,proc,Passthrough / our VR tools,1402,q1-battery,2212,2212,,,,/bin/sh /usr/local/sbin/q1-battery
+15.0,proc,Other,1453,rmt_storage,1972,1972,,,,/system/vendor/bin/rmt_storage
+15.0,proc,Other,1454,tftp_server,1572,1572,,,,/system/vendor/bin/tftp_server
+15.0,proc,Other,1488,quest1-aecgate,8416,4805,4500,3916,792,/usr/bin/python3 /usr/local/bin/quest1-aecgate
+15.0,proc,Other,1509,rtkit-daemon,1272,1272,,,,/usr/lib/rtkit-daemon
+15.0,proc,Other,1537,sleep,656,656,,,,sleep infinity
+15.0,proc,Other,1538,servicemanager,2248,2248,,,,/system/bin/servicemanager
+15.0,proc,Other,1539,vndservicemanag,2056,2056,,,,/system/vendor/bin/vndservicemanager /dev/vndbinder
+15.0,proc,Other,1560,cnss-daemon,2900,2900,,,,/system/vendor/bin/cnss-daemon -n -l
+15.0,proc,Other,1597,btattach,404,404,,,,btattach -B /dev/ttyHS0 -P qca -S 115200
+15.0,proc,"System (systemd, network, ssh)",1825,bluetoothd,2784,2784,,,,/usr/lib/bluetooth/bluetoothd
+15.0,proc,Meta tracking,1856,adsprpcd,2200,2200,,,,/system/vendor/bin/adsprpcd
+15.0,proc,Meta tracking,1858,ashmemd,2328,2328,,,,/system/bin/ashmemd
+15.0,proc,Meta tracking,1860,ovrstub,728,728,,,,/usr/local/bin/ovrstub --then 2 --skip RuntimeIpcBroker
+15.0,proc,Other,1882,quest1-jack,6644,6644,,,,/usr/bin/python3 /usr/local/bin/quest1-jack
+15.0,proc,Meta tracking,1904,sensors@1.0-iad,3692,3692,,,,/system/vendor/bin/hw/vendor.oculus.hardware.sensors@1.0-iad
+15.0,proc,Meta tracking,1907,power@1.3-servi,3256,3256,,,,/system/vendor/bin/hw/android.hardware.power@1.3-service-libperfmgr
+15.0,proc,Other,1910,settingsserver,4996,4996,,,,/system/bin/settingsserver
+15.0,proc,Meta tracking,1912,telemetry@1.0-s,11080,4950,3972,7076,0,/system/bin/hw/vendor.oculus.hardware.telemetry@1.0-service
+15.0,proc,Meta tracking,1914,vrfocusserver,2852,2852,,,,/system/bin/vrfocusserver
+15.0,proc,Meta tracking,1953,sensors@1.0-ser,7964,7964,,,,/system/vendor/bin/hw/vendor.oculus.hardware.sensors@1.0-service
+15.0,proc,Meta tracking,1967,cameramuxmodese,3820,3820,,,,/system/bin/cameramuxmodeservice
+15.0,proc,Meta tracking,1969,calibrationserv,4032,4032,,,,/system/bin/calibrationserver
+15.0,proc,Meta tracking,1988,Binder:1988_2,11564,5471,4088,7032,0,/system/bin/runtimeipcbroker
+15.0,proc,Meta tracking,2009,trackingservice,71236,58785,40808,15452,0,/system/bin/trackingservice
+15.0,proc,Meta tracking,2017,q1anchord,10096,6395,6072,4024,280,/usr/bin/python3 /usr/local/sbin/q1anchord
+15.0,proc,Meta tracking,2020,Binder:2020_2,11028,4931,3928,7068,0,/data/local/tmp/q1trackd serve 500
+15.0,proc,Meta tracking,2084,Binder:2084_2,11060,4959,3956,7076,0,/data/local/tmp/q1handsd serve 90
+15.0,proc,"System (systemd, network, ssh)",2173,wpa_supplicant,5804,5804,,,,/usr/bin/wpa_supplicant -u -s -O /run/wpa_supplicant
+15.0,proc,Monado,2197,monado-service,27112,16017,10668,14616,0,/opt/monado/bin/monado-service
+15.0,gpu,Monado,2197,monado-service,5904,149200,128800,4600,
+15.0,proc,"System (systemd, network, ssh)",2299,systemd,8992,3805,2716,6268,760,/usr/lib/systemd/systemd --user
+15.0,proc,Other,2301,(sd-pam),112,112,,,,(sd-pam)
+15.0,proc,Other,2324,pw-link,2912,2912,,,,pw-link -l -m
+15.0,proc,"System (systemd, network, ssh)",2325,dbus-broker-lau,1848,1848,,,,/usr/bin/dbus-broker-launch --scope user
+15.0,proc,"System (systemd, network, ssh)",2326,dbus-broker,1904,1904,,,,dbus-broker --log 11 --controller 10 --machine-id def1776761144061a83c4f2ffe9a8d90 --max-bytes 100000000000000 --max-fds
+15.0,proc,Audio,2328,pipewire,10892,7613,6688,3656,60,/usr/bin/pipewire
+15.0,proc,Audio,2329,wireplumber,9132,4654,3536,4884,56,/usr/bin/wireplumber
+15.0,proc,Passthrough / our VR tools,2388,python3,15624,8334,7716,7892,6312,/usr/bin/python3 -u /usr/local/sbin/q1-steamos-manager
+15.0,proc,Desktop apps,2396,xdg-permission-,3608,3608,,,,/usr/lib/xdg-permission-store
+15.0,proc,"System (systemd, network, ssh)",2412,systemd,8604,3546,2580,6024,884,/usr/lib/systemd/systemd --user
+15.0,proc,Other,2414,(sd-pam),172,172,,,,(sd-pam)
+15.0,proc,"System (systemd, network, ssh)",2438,bash,2320,2320,,,,-bash
+15.0,proc,Passthrough / our VR tools,2928,python3,15244,9660,9056,6184,3600,/usr/bin/python3 -u /usr/local/lib/q1qam/q1qamd
+15.0,proc,Other,2949,quest1-powerbut,7228,7228,,,,/usr/bin/python3 /usr/local/sbin/quest1-powerbutton
+15.0,proc,SteamVR,2954,vrserver,58216,40857,30040,21864,0,/opt/steamvr/bin/linuxarm64/vrserver --keepalive
+15.0,gpu,SteamVR,2954,vrserver,608,40800,20400,504,
+15.0,proc,Passthrough / our VR tools,2956,q1-ptprovider,16492,6026,3996,12452,0,/usr/local/bin/q1-ptprovider
+15.0,proc,Desktop apps,2960,xdg-desktop-por,10508,4512,3032,6768,0,/usr/lib/xdg-desktop-portal
+15.0,proc,Passthrough / our VR tools,2963,q1-camoverlay,11524,4172,3740,7772,0,/usr/local/bin/q1-camoverlay
+15.0,proc,Passthrough / our VR tools,2967,q1-handviz,9212,1874,1440,7760,0,/usr/local/bin/q1-handviz
+15.0,proc,Passthrough / our VR tools,2971,q1-pairing,9084,1844,1400,7652,0,/usr/local/bin/q1-pairing
+15.0,proc,Passthrough / our VR tools,2973,q1-perfhud,9120,1777,1336,7760,0,/usr/local/bin/q1-perfhud
+15.0,proc,Desktop apps,2985,xdg-document-po,3932,3932,,,,/usr/lib/xdg-document-portal
+15.0,proc,Other,3003,fusermount3,656,656,,,,"fusermount3 -o rw,nosuid,nodev,fsname=portal,auto_unmount,subtype=portal -- /run/user/1000/doc"
+15.0,proc,Desktop apps,3013,xdg-desktop-por,24984,10626,7752,17088,724,/usr/lib/xdg-desktop-portal-gtk
+15.0,proc,Other,3033,at-spi-bus-laun,4420,4420,,,,/usr/lib/at-spi-bus-launcher
+15.0,proc,"System (systemd, network, ssh)",3040,dbus-broker-lau,1748,1748,,,,/usr/bin/dbus-broker-launch --config-file=/usr/share/defaults/at-spi2/accessibility.conf --scope user
+15.0,proc,"System (systemd, network, ssh)",3041,dbus-broker,1084,1084,,,,dbus-broker --log 10 --controller 9 --machine-id def1776761144061a83c4f2ffe9a8d90 --max-bytes 100000000000000 --max-fds 
+15.0,proc,Other,3047,at-spi2-registr,4464,4464,,,,/usr/lib/at-spi2-registryd --use-gnome-session
+15.0,proc,Steam Link VR / streaming,3053,q1screencast,3268,3268,,,,/usr/local/bin/q1screencast
+15.0,proc,Audio,3059,pipewire-pulse,11500,8458,7852,3368,408,/usr/bin/pipewire-pulse
+15.0,proc,Other,3099,quest1-volkeys,6588,6588,,,,/usr/bin/python3 /usr/local/bin/quest1-volkeys
+15.0,proc,Other,3494,udisksd,13476,8557,6796,5256,0,/usr/lib/udisks2/udisksd
+15.0,proc,SteamVR,3519,vrcmd,10376,2692,1648,8188,0,/opt/steamvr/bin/linuxarm64/vrcmd --waitforquit
+15.0,proc,SteamVR,3571,vrcompositor,275584,251024,152408,30548,0,/opt/steamvr/bin/linuxarm64/vrcompositor
+15.0,gpu,SteamVR,3571,vrcompositor,385624,295812,220260,296828,
+15.0,proc,Passthrough / our VR tools,3621,q1apps,9712,1537,864,8816,840,/usr/local/bin/q1apps
+15.0,proc,SteamVR,3625,vrdashboard,20940,7800,5320,15572,0,/opt/steamvr/bin/linuxarm64/vrdashboard
+15.0,proc,SteamVR web (vrwebhelper),3628,vrwebhelper,154216,105645,53788,70000,0,"./vrwebhelper -lang=""en_us"" -forceOnPaint=cpu"
+15.0,gpu,SteamVR web (vrwebhelper),3628,vrwebhelper,294172,93932,46966,266488,
+15.0,proc,SteamVR web (vrwebhelper),3650,vrwebhelper,18652,6797,12340,18164,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-zygote-sandbox --no-sandbox --log-severity=disabl
+15.0,proc,SteamVR web (vrwebhelper),3651,vrwebhelper,18640,3887,12328,18156,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-sandbox --log-severity=disable --user-agent-produ
+15.0,proc,SteamVR web (vrwebhelper),3710,vrwebhelper,16864,5763,14148,14460,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-sandbox --log-severity=disable --user-agent-produ
+15.0,proc,SteamVR web (vrwebhelper),3715,vrwebhelper,24260,16355,15092,8988,0,/proc/self/exe --type=utility --utility-sub-type=network.mojom.NetworkService --lang=en-US --service-sandbox-type=none -
+15.0,proc,SteamVR web (vrwebhelper),3730,vrwebhelper,104744,73727,67556,44364,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-sandbox --log-severity=disable --user-agent-produ
+15.0,proc,SteamVR web (vrwebhelper),3751,vrwebhelper,77888,47872,14372,57496,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-zygote-sandbox --no-sandbox --log-severity=disabl
+15.0,proc,SteamVR,3819,vrdashboard-run,1772,1772,,,,/bin/sh /usr/local/lib/holo/vrdashboard-run
+15.0,proc,SteamVR web (vrwebhelper),3852,vrwebhelper,21036,13912,13304,7704,0,/proc/self/exe --type=utility --utility-sub-type=audio.mojom.AudioService --lang=en-US --service-sandbox-type=none --no-
+15.0,proc,Passthrough / our VR tools,4360,python3,16216,10899,10352,5864,92,/usr/bin/python3 -u /usr/local/sbin/q1-steamui-patch
+15.0,proc,Steam client,4363,steam-q1,1796,1796,,,,/bin/bash /usr/local/bin/steam-q1 -gamepadui -steamos3 -steamdeck -steamframe -pipewire -skipinitialbootstrap
+15.0,proc,Steam client,4380,steam,196716,167034,111216,36720,0,/home/steamos/.local/share/Steam/steamrtarm64/steam -cef-disable-gpu-sandbox -gamepadui -steamos3 -steamdeck -steamframe
+15.0,proc,Steam UI (steamwebhelper),4443,steamwebhelper,428476,355463,140988,93108,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper -nocrashdialog -lang=en_US -cachedir=/home/steamos/.local/s
+15.0,gpu,Steam UI (steamwebhelper),4443,steamwebhelper,308680,57172,28586,,
+15.0,proc,Steam UI (steamwebhelper),4463,steamwebhelper,44484,17443,12876,31608,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-zygote-sandbox --no-sandbox --enable-cra
+15.0,proc,Steam UI (steamwebhelper),4464,steamwebhelper,44572,8297,12940,43972,0,"/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-sandbox --enable-crash-reporter=, --chan"
+15.0,proc,Steam UI (steamwebhelper),4493,steamwebhelper,221200,179513,48672,51592,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=gpu-process --disable-gpu-sandbox --no-sandbox --ena
+15.0,gpu,Steam UI (steamwebhelper),4493,steamwebhelper,211992,0,0,207600,
+15.0,proc,Steam UI (steamwebhelper),4495,steamwebhelper,57048,24372,15348,39532,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=utility --utility-sub-type=network.mojom.NetworkServ
+15.0,proc,Steam UI (steamwebhelper),4496,steamwebhelper,21860,7125,15060,18992,0,"/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-sandbox --enable-crash-reporter=, --chan"
+15.0,proc,SteamVR web (vrwebhelper),4620,vrwebhelper,87004,49477,37620,57328,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-sandbox --log-severity=disable --user-agent-produ
+15.0,proc,Steam UI (steamwebhelper),4657,steamwebhelper,380864,350006,321752,45956,0,"/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-sandbox --enable-crash-reporter=, --chan"
+15.0,proc,Steam UI (steamwebhelper),4723,steamwebhelper,49812,19882,14392,35176,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=utility --utility-sub-type=audio.mojom.AudioService 
+15.0,proc,Steam UI (steamwebhelper),4876,steamwebhelper,48032,20876,19536,40472,0,"/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-sandbox --enable-crash-reporter=, --chan"
+15.0,proc,Other,66394,timeout,400,400,,,,timeout 100 python3 /tmp/memprof.py sample /tmp/memprof-idle2.csv 40 5.0
+15.0,proc,Other,66396,python3,22292,16937,14768,5912,0,python3 /tmp/memprof.py sample /tmp/memprof-idle2.csv 40 5.0
+15.0,proc,Other,66597,sleep,660,660,,,,sleep 2
+20.0,sys,,,MemTotal,3900272,,,,,
+20.0,sys,,,MemFree,112532,,,,,
+20.0,sys,,,MemAvailable,473324,,,,,
+20.0,sys,,,Buffers,25476,,,,,
+20.0,sys,,,Cached,776828,,,,,
+20.0,sys,,,SwapCached,16,,,,,
+20.0,sys,,,Active(anon),960680,,,,,
+20.0,sys,,,Inactive(anon),679448,,,,,
+20.0,sys,,,Active(file),209368,,,,,
+20.0,sys,,,Inactive(file),273300,,,,,
+20.0,sys,,,Unevictable,14568,,,,,
+20.0,sys,,,Mlocked,14568,,,,,
+20.0,sys,,,SwapTotal,7340024,,,,,
+20.0,sys,,,SwapFree,7280828,,,,,
+20.0,sys,,,Dirty,64,,,,,
+20.0,sys,,,Writeback,0,,,,,
+20.0,sys,,,AnonPages,1335072,,,,,
+20.0,sys,,,Mapped,816712,,,,,
+20.0,sys,,,Shmem,311564,,,,,
+20.0,sys,,,Slab,127392,,,,,
+20.0,sys,,,SReclaimable,42120,,,,,
+20.0,sys,,,SUnreclaim,85272,,,,,
+20.0,sys,,,KernelStack,17104,,,,,
+20.0,sys,,,PageTables,26068,,,,,
+20.0,sys,,,VmallocUsed,0,,,,,
+20.0,sys,,,CmaTotal,229376,,,,,
+20.0,sys,,,CmaFree,352,,,,,
+20.0,sys,,,kgsl_page_alloc,610080,,,,,
+20.0,sys,,,kgsl_page_alloc_max,790592,,,,,
+20.0,sys,,,kgsl_mapped,636916,,,,,
+20.0,sys,,,kgsl_coherent,36,,,,,
+20.0,sys,,,kgsl_secure,12492,,,,,
+20.0,sys,,,kgsl_vmalloc,936,,,,,
+20.0,proc,"System (systemd, network, ssh)",1,systemd,12808,7332,5908,6668,92,/usr/lib/systemd/systemd --log-target=kmsg --log-level=info
+20.0,proc,"System (systemd, network, ssh)",592,busybox,152,152,,,,/run/holo-init/busybox udhcpd /run/holo-init/udhcpd.conf
+20.0,proc,"System (systemd, network, ssh)",594,busybox,316,316,,,,/run/holo-init/busybox telnetd -l /run/holo-init/sh -b 192.168.77.1
+20.0,proc,Passthrough / our VR tools,627,q1-hangwatch,14508,10037,6428,5028,0,/usr/bin/python3 /usr/local/sbin/q1-hangwatch
+20.0,proc,"System (systemd, network, ssh)",629,systemd-journal,16180,12726,1464,3796,296,/usr/lib/systemd/systemd-journald
+20.0,proc,"System (systemd, network, ssh)",650,systemd-timesyn,4888,4888,,,,/usr/lib/systemd/systemd-timesyncd
+20.0,proc,"System (systemd, network, ssh)",671,systemd-udevd,10532,6972,6472,3924,0,/usr/lib/systemd/systemd-udevd
+20.0,proc,"System (systemd, network, ssh)",674,systemd-network,6636,6636,,,,/usr/lib/systemd/systemd-networkd
+20.0,proc,"System (systemd, network, ssh)",1005,dbus-broker-lau,1976,1976,,,,/usr/bin/dbus-broker-launch --scope system --audit
+20.0,proc,"System (systemd, network, ssh)",1006,dbus-broker,2756,2756,,,,dbus-broker --log 10 --controller 9 --machine-id def1776761144061a83c4f2ffe9a8d90 --max-bytes 536870912 --max-fds 4096 -
+20.0,proc,"System (systemd, network, ssh)",1030,NetworkManager,15004,7671,3900,7976,260,/usr/bin/NetworkManager --no-daemon
+20.0,proc,Other,1033,python3,9148,5480,5164,3984,508,/usr/bin/python3 -u /usr/local/lib/holo/fakelogd.py
+20.0,proc,Meta tracking,1034,hwservicemanage,3460,3460,,,,/system/bin/hwservicemanager
+20.0,proc,"System (systemd, network, ssh)",1058,systemd-logind,5880,5880,,,,/usr/lib/systemd/systemd-logind
+20.0,proc,"System (systemd, network, ssh)",1062,upowerd,7392,7392,,,,/usr/lib/upowerd
+20.0,proc,Desktop apps,1135,Xvfb,36132,28061,18516,9512,0,/usr/sbin/Xvfb :1 -screen 0 1280x720x24 -fbdir /run/xvfb -nolisten tcp
+20.0,proc,Desktop apps,1226,x11vnc,8548,5573,4728,3188,788,/usr/local/bin/x11vnc -display :1 -rfbauth /etc/x11vnc/passwd -forever -shared -rfbport 5900 -noxdamage -nowf -noscr
+20.0,proc,Desktop apps,1250,polkitd,7020,7020,,,,/usr/lib/polkit-1/polkitd --no-debug --log-level=notice
+20.0,proc,Other,1260,configstore@1.1,2740,2740,,,,/system/vendor/bin/hw/android.hardware.configstore@1.1-service
+20.0,proc,Other,1262,allocator@2.0-s,2820,2820,,,,/system/vendor/bin/hw/android.hardware.graphics.allocator@2.0-service
+20.0,proc,Passthrough / our VR tools,1348,q1-wifipower,1848,1848,,,,/bin/sh /usr/local/sbin/q1-wifipower
+20.0,proc,Other,1349,qrtr-ns,1308,1308,,,,/system/vendor/bin/qrtr-ns -f
+20.0,proc,Other,1350,pd-mapper,2280,2280,,,,/system/vendor/bin/pd-mapper
+20.0,proc,"System (systemd, network, ssh)",1356,login,1960,1960,,,,login -- root
+20.0,proc,Passthrough / our VR tools,1402,q1-battery,2212,2212,,,,/bin/sh /usr/local/sbin/q1-battery
+20.0,proc,Other,1453,rmt_storage,1972,1972,,,,/system/vendor/bin/rmt_storage
+20.0,proc,Other,1454,tftp_server,1572,1572,,,,/system/vendor/bin/tftp_server
+20.0,proc,Other,1488,quest1-aecgate,8416,4805,4500,3916,792,/usr/bin/python3 /usr/local/bin/quest1-aecgate
+20.0,proc,Other,1509,rtkit-daemon,1272,1272,,,,/usr/lib/rtkit-daemon
+20.0,proc,Other,1537,sleep,656,656,,,,sleep infinity
+20.0,proc,Other,1538,servicemanager,2248,2248,,,,/system/bin/servicemanager
+20.0,proc,Other,1539,vndservicemanag,2056,2056,,,,/system/vendor/bin/vndservicemanager /dev/vndbinder
+20.0,proc,Other,1560,cnss-daemon,2900,2900,,,,/system/vendor/bin/cnss-daemon -n -l
+20.0,proc,Other,1597,btattach,404,404,,,,btattach -B /dev/ttyHS0 -P qca -S 115200
+20.0,proc,"System (systemd, network, ssh)",1825,bluetoothd,2784,2784,,,,/usr/lib/bluetooth/bluetoothd
+20.0,proc,Meta tracking,1856,adsprpcd,2200,2200,,,,/system/vendor/bin/adsprpcd
+20.0,proc,Meta tracking,1858,ashmemd,2328,2328,,,,/system/bin/ashmemd
+20.0,proc,Meta tracking,1860,ovrstub,728,728,,,,/usr/local/bin/ovrstub --then 2 --skip RuntimeIpcBroker
+20.0,proc,Other,1882,quest1-jack,6644,6644,,,,/usr/bin/python3 /usr/local/bin/quest1-jack
+20.0,proc,Meta tracking,1904,sensors@1.0-iad,3692,3692,,,,/system/vendor/bin/hw/vendor.oculus.hardware.sensors@1.0-iad
+20.0,proc,Meta tracking,1907,power@1.3-servi,3256,3256,,,,/system/vendor/bin/hw/android.hardware.power@1.3-service-libperfmgr
+20.0,proc,Other,1910,settingsserver,4996,4996,,,,/system/bin/settingsserver
+20.0,proc,Meta tracking,1912,telemetry@1.0-s,11080,4950,3972,7076,0,/system/bin/hw/vendor.oculus.hardware.telemetry@1.0-service
+20.0,proc,Meta tracking,1914,vrfocusserver,2852,2852,,,,/system/bin/vrfocusserver
+20.0,proc,Meta tracking,1953,sensors@1.0-ser,7964,7964,,,,/system/vendor/bin/hw/vendor.oculus.hardware.sensors@1.0-service
+20.0,proc,Meta tracking,1967,cameramuxmodese,3820,3820,,,,/system/bin/cameramuxmodeservice
+20.0,proc,Meta tracking,1969,calibrationserv,4032,4032,,,,/system/bin/calibrationserver
+20.0,proc,Meta tracking,1988,Binder:1988_2,11564,5471,4088,7032,0,/system/bin/runtimeipcbroker
+20.0,proc,Meta tracking,2009,trackingservice,71336,58885,40908,15452,0,/system/bin/trackingservice
+20.0,proc,Meta tracking,2017,q1anchord,10096,6395,6072,4024,280,/usr/bin/python3 /usr/local/sbin/q1anchord
+20.0,proc,Meta tracking,2020,Binder:2020_2,11028,4931,3928,7068,0,/data/local/tmp/q1trackd serve 500
+20.0,proc,Meta tracking,2084,Binder:2084_2,11060,4959,3956,7076,0,/data/local/tmp/q1handsd serve 90
+20.0,proc,"System (systemd, network, ssh)",2173,wpa_supplicant,5804,5804,,,,/usr/bin/wpa_supplicant -u -s -O /run/wpa_supplicant
+20.0,proc,Monado,2197,monado-service,27112,16017,10668,14616,0,/opt/monado/bin/monado-service
+20.0,gpu,Monado,2197,monado-service,5904,149200,128800,4600,
+20.0,proc,"System (systemd, network, ssh)",2299,systemd,8992,3805,2716,6268,760,/usr/lib/systemd/systemd --user
+20.0,proc,Other,2301,(sd-pam),112,112,,,,(sd-pam)
+20.0,proc,Other,2324,pw-link,2912,2912,,,,pw-link -l -m
+20.0,proc,"System (systemd, network, ssh)",2325,dbus-broker-lau,1848,1848,,,,/usr/bin/dbus-broker-launch --scope user
+20.0,proc,"System (systemd, network, ssh)",2326,dbus-broker,1904,1904,,,,dbus-broker --log 11 --controller 10 --machine-id def1776761144061a83c4f2ffe9a8d90 --max-bytes 100000000000000 --max-fds
+20.0,proc,Audio,2328,pipewire,10892,7613,6688,3656,60,/usr/bin/pipewire
+20.0,proc,Audio,2329,wireplumber,9132,4654,3536,4884,56,/usr/bin/wireplumber
+20.0,proc,Passthrough / our VR tools,2388,python3,15624,8334,7716,7892,6312,/usr/bin/python3 -u /usr/local/sbin/q1-steamos-manager
+20.0,proc,Desktop apps,2396,xdg-permission-,3608,3608,,,,/usr/lib/xdg-permission-store
+20.0,proc,"System (systemd, network, ssh)",2412,systemd,8604,3546,2580,6024,884,/usr/lib/systemd/systemd --user
+20.0,proc,Other,2414,(sd-pam),172,172,,,,(sd-pam)
+20.0,proc,"System (systemd, network, ssh)",2438,bash,2320,2320,,,,-bash
+20.0,proc,Passthrough / our VR tools,2928,python3,15244,9660,9056,6184,3600,/usr/bin/python3 -u /usr/local/lib/q1qam/q1qamd
+20.0,proc,Other,2949,quest1-powerbut,7228,7228,,,,/usr/bin/python3 /usr/local/sbin/quest1-powerbutton
+20.0,proc,SteamVR,2954,vrserver,58216,40857,30040,21864,0,/opt/steamvr/bin/linuxarm64/vrserver --keepalive
+20.0,gpu,SteamVR,2954,vrserver,608,40800,20400,504,
+20.0,proc,Passthrough / our VR tools,2956,q1-ptprovider,16492,6026,3996,12452,0,/usr/local/bin/q1-ptprovider
+20.0,proc,Desktop apps,2960,xdg-desktop-por,10508,4512,3032,6768,0,/usr/lib/xdg-desktop-portal
+20.0,proc,Passthrough / our VR tools,2963,q1-camoverlay,11524,4172,3740,7772,0,/usr/local/bin/q1-camoverlay
+20.0,proc,Passthrough / our VR tools,2967,q1-handviz,9212,1874,1440,7760,0,/usr/local/bin/q1-handviz
+20.0,proc,Passthrough / our VR tools,2971,q1-pairing,9084,1844,1400,7652,0,/usr/local/bin/q1-pairing
+20.0,proc,Passthrough / our VR tools,2973,q1-perfhud,9120,1777,1336,7760,0,/usr/local/bin/q1-perfhud
+20.0,proc,Desktop apps,2985,xdg-document-po,3932,3932,,,,/usr/lib/xdg-document-portal
+20.0,proc,Other,3003,fusermount3,656,656,,,,"fusermount3 -o rw,nosuid,nodev,fsname=portal,auto_unmount,subtype=portal -- /run/user/1000/doc"
+20.0,proc,Desktop apps,3013,xdg-desktop-por,24984,10626,7752,17088,724,/usr/lib/xdg-desktop-portal-gtk
+20.0,proc,Other,3033,at-spi-bus-laun,4420,4420,,,,/usr/lib/at-spi-bus-launcher
+20.0,proc,"System (systemd, network, ssh)",3040,dbus-broker-lau,1748,1748,,,,/usr/bin/dbus-broker-launch --config-file=/usr/share/defaults/at-spi2/accessibility.conf --scope user
+20.0,proc,"System (systemd, network, ssh)",3041,dbus-broker,1084,1084,,,,dbus-broker --log 10 --controller 9 --machine-id def1776761144061a83c4f2ffe9a8d90 --max-bytes 100000000000000 --max-fds 
+20.0,proc,Other,3047,at-spi2-registr,4464,4464,,,,/usr/lib/at-spi2-registryd --use-gnome-session
+20.0,proc,Steam Link VR / streaming,3053,q1screencast,3268,3268,,,,/usr/local/bin/q1screencast
+20.0,proc,Audio,3059,pipewire-pulse,11500,8458,7852,3368,408,/usr/bin/pipewire-pulse
+20.0,proc,Other,3099,quest1-volkeys,6588,6588,,,,/usr/bin/python3 /usr/local/bin/quest1-volkeys
+20.0,proc,Other,3494,udisksd,13476,8557,6796,5256,0,/usr/lib/udisks2/udisksd
+20.0,proc,SteamVR,3519,vrcmd,10376,2692,1648,8188,0,/opt/steamvr/bin/linuxarm64/vrcmd --waitforquit
+20.0,proc,SteamVR,3571,vrcompositor,275584,251024,152408,30548,0,/opt/steamvr/bin/linuxarm64/vrcompositor
+20.0,gpu,SteamVR,3571,vrcompositor,385624,295812,220260,296828,
+20.0,proc,Passthrough / our VR tools,3621,q1apps,9712,1537,864,8816,840,/usr/local/bin/q1apps
+20.0,proc,SteamVR,3625,vrdashboard,20940,7800,5320,15572,0,/opt/steamvr/bin/linuxarm64/vrdashboard
+20.0,proc,SteamVR web (vrwebhelper),3628,vrwebhelper,154216,105645,53788,70000,0,"./vrwebhelper -lang=""en_us"" -forceOnPaint=cpu"
+20.0,gpu,SteamVR web (vrwebhelper),3628,vrwebhelper,294172,93932,46966,266488,
+20.0,proc,SteamVR web (vrwebhelper),3650,vrwebhelper,18652,6797,12340,18164,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-zygote-sandbox --no-sandbox --log-severity=disabl
+20.0,proc,SteamVR web (vrwebhelper),3651,vrwebhelper,18640,3887,12328,18156,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-sandbox --log-severity=disable --user-agent-produ
+20.0,proc,SteamVR web (vrwebhelper),3710,vrwebhelper,16864,5763,14148,14460,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-sandbox --log-severity=disable --user-agent-produ
+20.0,proc,SteamVR web (vrwebhelper),3715,vrwebhelper,24260,16355,15092,8988,0,/proc/self/exe --type=utility --utility-sub-type=network.mojom.NetworkService --lang=en-US --service-sandbox-type=none -
+20.0,proc,SteamVR web (vrwebhelper),3730,vrwebhelper,104744,73727,67556,44364,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-sandbox --log-severity=disable --user-agent-produ
+20.0,proc,SteamVR web (vrwebhelper),3751,vrwebhelper,77888,47872,14372,57496,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-zygote-sandbox --no-sandbox --log-severity=disabl
+20.0,proc,SteamVR,3819,vrdashboard-run,1772,1772,,,,/bin/sh /usr/local/lib/holo/vrdashboard-run
+20.0,proc,SteamVR web (vrwebhelper),3852,vrwebhelper,21036,13912,13304,7704,0,/proc/self/exe --type=utility --utility-sub-type=audio.mojom.AudioService --lang=en-US --service-sandbox-type=none --no-
+20.0,proc,Passthrough / our VR tools,4360,python3,16216,10899,10352,5864,92,/usr/bin/python3 -u /usr/local/sbin/q1-steamui-patch
+20.0,proc,Steam client,4363,steam-q1,1796,1796,,,,/bin/bash /usr/local/bin/steam-q1 -gamepadui -steamos3 -steamdeck -steamframe -pipewire -skipinitialbootstrap
+20.0,proc,Steam client,4380,steam,196716,167034,111216,36720,0,/home/steamos/.local/share/Steam/steamrtarm64/steam -cef-disable-gpu-sandbox -gamepadui -steamos3 -steamdeck -steamframe
+20.0,proc,Steam UI (steamwebhelper),4443,steamwebhelper,428476,355463,140988,93108,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper -nocrashdialog -lang=en_US -cachedir=/home/steamos/.local/s
+20.0,gpu,Steam UI (steamwebhelper),4443,steamwebhelper,308680,57172,28586,,
+20.0,proc,Steam UI (steamwebhelper),4463,steamwebhelper,44484,17443,12876,31608,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-zygote-sandbox --no-sandbox --enable-cra
+20.0,proc,Steam UI (steamwebhelper),4464,steamwebhelper,44572,8297,12940,43972,0,"/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-sandbox --enable-crash-reporter=, --chan"
+20.0,proc,Steam UI (steamwebhelper),4493,steamwebhelper,221200,179513,48672,51592,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=gpu-process --disable-gpu-sandbox --no-sandbox --ena
+20.0,gpu,Steam UI (steamwebhelper),4493,steamwebhelper,211992,0,0,207600,
+20.0,proc,Steam UI (steamwebhelper),4495,steamwebhelper,57048,24372,15348,39532,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=utility --utility-sub-type=network.mojom.NetworkServ
+20.0,proc,Steam UI (steamwebhelper),4496,steamwebhelper,21860,7125,15060,18992,0,"/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-sandbox --enable-crash-reporter=, --chan"
+20.0,proc,SteamVR web (vrwebhelper),4620,vrwebhelper,87004,49477,37620,57328,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-sandbox --log-severity=disable --user-agent-produ
+20.0,proc,Steam UI (steamwebhelper),4657,steamwebhelper,349176,318318,290064,45956,0,"/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-sandbox --enable-crash-reporter=, --chan"
+20.0,proc,Steam UI (steamwebhelper),4723,steamwebhelper,49812,19882,14392,35176,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=utility --utility-sub-type=audio.mojom.AudioService 
+20.0,proc,Steam UI (steamwebhelper),4876,steamwebhelper,48032,20876,19536,40472,0,"/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-sandbox --enable-crash-reporter=, --chan"
+20.0,proc,Other,66394,timeout,400,400,,,,timeout 100 python3 /tmp/memprof.py sample /tmp/memprof-idle2.csv 40 5.0
+20.0,proc,Other,66396,python3,22292,16937,14768,5912,0,python3 /tmp/memprof.py sample /tmp/memprof-idle2.csv 40 5.0
+25.0,sys,,,MemTotal,3900272,,,,,
+25.0,sys,,,MemFree,112564,,,,,
+25.0,sys,,,MemAvailable,473364,,,,,
+25.0,sys,,,Buffers,25484,,,,,
+25.0,sys,,,Cached,776840,,,,,
+25.0,sys,,,SwapCached,16,,,,,
+25.0,sys,,,Active(anon),960604,,,,,
+25.0,sys,,,Inactive(anon),679452,,,,,
+25.0,sys,,,Active(file),209376,,,,,
+25.0,sys,,,Inactive(file),273300,,,,,
+25.0,sys,,,Unevictable,14568,,,,,
+25.0,sys,,,Mlocked,14568,,,,,
+25.0,sys,,,SwapTotal,7340024,,,,,
+25.0,sys,,,SwapFree,7280828,,,,,
+25.0,sys,,,Dirty,60,,,,,
+25.0,sys,,,Writeback,0,,,,,
+25.0,sys,,,AnonPages,1335008,,,,,
+25.0,sys,,,Mapped,816824,,,,,
+25.0,sys,,,Shmem,311576,,,,,
+25.0,sys,,,Slab,127356,,,,,
+25.0,sys,,,SReclaimable,42120,,,,,
+25.0,sys,,,SUnreclaim,85236,,,,,
+25.0,sys,,,KernelStack,16928,,,,,
+25.0,sys,,,PageTables,26020,,,,,
+25.0,sys,,,VmallocUsed,0,,,,,
+25.0,sys,,,CmaTotal,229376,,,,,
+25.0,sys,,,CmaFree,124,,,,,
+25.0,sys,,,kgsl_page_alloc,610080,,,,,
+25.0,sys,,,kgsl_page_alloc_max,790592,,,,,
+25.0,sys,,,kgsl_mapped,636916,,,,,
+25.0,sys,,,kgsl_coherent,36,,,,,
+25.0,sys,,,kgsl_secure,12492,,,,,
+25.0,sys,,,kgsl_vmalloc,936,,,,,
+25.0,cdp,Steam UI page,,SteamVR - Notifications,60531,93276,2157,12,5826,about:blank?createflags=2&pid=0&browser=-1&browserType=1&vrOverlayKey=valve.steam.gamepadui.notifica
+25.0,cdp,Steam UI page,,SteamVR - valve.steam.gamepadui.frame.menu.37330005 (3733000,60531,93276,2157,12,5826,about:blank?createflags=2&pid=0&browser=-1&browserType=1&vrOverlayKey=valve.steam.gamepadui.frame.me
+25.0,cdp,Steam UI page,,SteamVR - valve.steam.gamepadui.bar (37330000),60531,93276,2157,12,5826,about:blank?createflags=2&pid=0&browser=-1&browserType=1&vrOverlayKey=valve.steam.gamepadui.bar
+25.0,cdp,Steam UI page,,SteamVR,60531,93276,2157,12,5826,about:blank?createflags=2&pid=0&browser=-1&browserType=2&vrOverlayKey=valve.steam.gamepadui.main&use
+25.0,cdp,Steam UI page,,SteamVR - valve.steam.gamepadui.floatingfooter (37330004),60531,93276,2157,12,5826,about:blank?createflags=2&pid=0&browser=-1&browserType=1&vrOverlayKey=valve.steam.gamepadui.floating
+25.0,cdp,Steam UI page,,SteamVR - valve.steam.gamepadui.volumelevel (37330003),60531,93276,2157,12,5826,about:blank?createflags=2&pid=0&browser=-1&browserType=1&vrOverlayKey=valve.steam.gamepadui.volumele
+25.0,cdp,Steam UI page,,SteamVR - valve.steam.gamepadui.tooltip.37330002 (37330002),60531,93276,2157,12,5826,about:blank?createflags=2&pid=0&browser=-1&browserType=1&vrOverlayKey=valve.steam.gamepadui.tooltip.
+25.0,cdp,Steam UI page,,SteamVR - valve.steam.gamepadui.barpopup.37330001 (37330001),60531,93276,2157,12,5826,about:blank?createflags=2&pid=0&browser=-1&browserType=1&vrOverlayKey=valve.steam.gamepadui.barpopup
+25.0,cdp,Steam UI page,,SteamVR - Keyboard,60531,93276,2157,12,5826,about:blank?createflags=2&pid=0&browser=-1&browserType=1&vrOverlayKey=valve.steam.gamepadui.keyboard
+25.0,cdp,Steam UI page,,"data:text/html,&lt;body&gt;&lt;%2Fbody&gt;",387,1932,4,1,0,"data:text/html,%3Cbody%3E%3C%2Fbody%3E"
+25.0,cdp,Steam UI page,,SharedJSContext,60531,93276,2157,12,5826,https://steamloopback.host/routes/library/home
+25.0,proc,"System (systemd, network, ssh)",1,systemd,12808,7332,5908,6668,92,/usr/lib/systemd/systemd --log-target=kmsg --log-level=info
+25.0,proc,"System (systemd, network, ssh)",592,busybox,152,152,,,,/run/holo-init/busybox udhcpd /run/holo-init/udhcpd.conf
+25.0,proc,"System (systemd, network, ssh)",594,busybox,316,316,,,,/run/holo-init/busybox telnetd -l /run/holo-init/sh -b 192.168.77.1
+25.0,proc,Passthrough / our VR tools,627,q1-hangwatch,14508,10037,6428,5028,0,/usr/bin/python3 /usr/local/sbin/q1-hangwatch
+25.0,proc,"System (systemd, network, ssh)",629,systemd-journal,16184,12730,1464,3796,296,/usr/lib/systemd/systemd-journald
+25.0,proc,"System (systemd, network, ssh)",650,systemd-timesyn,4888,4888,,,,/usr/lib/systemd/systemd-timesyncd
+25.0,proc,"System (systemd, network, ssh)",671,systemd-udevd,10532,6972,6472,3924,0,/usr/lib/systemd/systemd-udevd
+25.0,proc,"System (systemd, network, ssh)",674,systemd-network,6636,6636,,,,/usr/lib/systemd/systemd-networkd
+25.0,proc,"System (systemd, network, ssh)",1005,dbus-broker-lau,1976,1976,,,,/usr/bin/dbus-broker-launch --scope system --audit
+25.0,proc,"System (systemd, network, ssh)",1006,dbus-broker,2756,2756,,,,dbus-broker --log 10 --controller 9 --machine-id def1776761144061a83c4f2ffe9a8d90 --max-bytes 536870912 --max-fds 4096 -
+25.0,proc,"System (systemd, network, ssh)",1030,NetworkManager,15004,7671,3900,7976,260,/usr/bin/NetworkManager --no-daemon
+25.0,proc,Other,1033,python3,9156,5488,5172,3984,508,/usr/bin/python3 -u /usr/local/lib/holo/fakelogd.py
+25.0,proc,Meta tracking,1034,hwservicemanage,3460,3460,,,,/system/bin/hwservicemanager
+25.0,proc,"System (systemd, network, ssh)",1058,systemd-logind,5880,5880,,,,/usr/lib/systemd/systemd-logind
+25.0,proc,"System (systemd, network, ssh)",1062,upowerd,7392,7392,,,,/usr/lib/upowerd
+25.0,proc,Desktop apps,1135,Xvfb,36132,28061,18516,9512,0,/usr/sbin/Xvfb :1 -screen 0 1280x720x24 -fbdir /run/xvfb -nolisten tcp
+25.0,proc,Desktop apps,1226,x11vnc,8548,5573,4728,3188,788,/usr/local/bin/x11vnc -display :1 -rfbauth /etc/x11vnc/passwd -forever -shared -rfbport 5900 -noxdamage -nowf -noscr
+25.0,proc,Desktop apps,1250,polkitd,7020,7020,,,,/usr/lib/polkit-1/polkitd --no-debug --log-level=notice
+25.0,proc,Other,1260,configstore@1.1,2740,2740,,,,/system/vendor/bin/hw/android.hardware.configstore@1.1-service
+25.0,proc,Other,1262,allocator@2.0-s,2820,2820,,,,/system/vendor/bin/hw/android.hardware.graphics.allocator@2.0-service
+25.0,proc,Passthrough / our VR tools,1348,q1-wifipower,1848,1848,,,,/bin/sh /usr/local/sbin/q1-wifipower
+25.0,proc,Other,1349,qrtr-ns,1308,1308,,,,/system/vendor/bin/qrtr-ns -f
+25.0,proc,Other,1350,pd-mapper,2280,2280,,,,/system/vendor/bin/pd-mapper
+25.0,proc,"System (systemd, network, ssh)",1356,login,1960,1960,,,,login -- root
+25.0,proc,Passthrough / our VR tools,1402,q1-battery,2212,2212,,,,/bin/sh /usr/local/sbin/q1-battery
+25.0,proc,Other,1453,rmt_storage,1972,1972,,,,/system/vendor/bin/rmt_storage
+25.0,proc,Other,1454,tftp_server,1572,1572,,,,/system/vendor/bin/tftp_server
+25.0,proc,Other,1488,quest1-aecgate,8416,4805,4500,3916,792,/usr/bin/python3 /usr/local/bin/quest1-aecgate
+25.0,proc,Other,1509,rtkit-daemon,1272,1272,,,,/usr/lib/rtkit-daemon
+25.0,proc,Other,1537,sleep,656,656,,,,sleep infinity
+25.0,proc,Other,1538,servicemanager,2248,2248,,,,/system/bin/servicemanager
+25.0,proc,Other,1539,vndservicemanag,2056,2056,,,,/system/vendor/bin/vndservicemanager /dev/vndbinder
+25.0,proc,Other,1560,cnss-daemon,2900,2900,,,,/system/vendor/bin/cnss-daemon -n -l
+25.0,proc,Other,1597,btattach,404,404,,,,btattach -B /dev/ttyHS0 -P qca -S 115200
+25.0,proc,"System (systemd, network, ssh)",1825,bluetoothd,2784,2784,,,,/usr/lib/bluetooth/bluetoothd
+25.0,proc,Meta tracking,1856,adsprpcd,2200,2200,,,,/system/vendor/bin/adsprpcd
+25.0,proc,Meta tracking,1858,ashmemd,2328,2328,,,,/system/bin/ashmemd
+25.0,proc,Meta tracking,1860,ovrstub,728,728,,,,/usr/local/bin/ovrstub --then 2 --skip RuntimeIpcBroker
+25.0,proc,Other,1882,quest1-jack,6644,6644,,,,/usr/bin/python3 /usr/local/bin/quest1-jack
+25.0,proc,Meta tracking,1904,sensors@1.0-iad,3692,3692,,,,/system/vendor/bin/hw/vendor.oculus.hardware.sensors@1.0-iad
+25.0,proc,Meta tracking,1907,power@1.3-servi,3256,3256,,,,/system/vendor/bin/hw/android.hardware.power@1.3-service-libperfmgr
+25.0,proc,Other,1910,settingsserver,4996,4996,,,,/system/bin/settingsserver
+25.0,proc,Meta tracking,1912,telemetry@1.0-s,11080,4950,3972,7076,0,/system/bin/hw/vendor.oculus.hardware.telemetry@1.0-service
+25.0,proc,Meta tracking,1914,vrfocusserver,2852,2852,,,,/system/bin/vrfocusserver
+25.0,proc,Meta tracking,1953,sensors@1.0-ser,7964,7964,,,,/system/vendor/bin/hw/vendor.oculus.hardware.sensors@1.0-service
+25.0,proc,Meta tracking,1967,cameramuxmodese,3820,3820,,,,/system/bin/cameramuxmodeservice
+25.0,proc,Meta tracking,1969,calibrationserv,4032,4032,,,,/system/bin/calibrationserver
+25.0,proc,Meta tracking,1988,Binder:1988_2,11564,5471,4088,7032,0,/system/bin/runtimeipcbroker
+25.0,proc,Meta tracking,2009,trackingservice,71364,58913,40936,15452,0,/system/bin/trackingservice
+25.0,proc,Meta tracking,2017,q1anchord,10096,6395,6072,4024,280,/usr/bin/python3 /usr/local/sbin/q1anchord
+25.0,proc,Meta tracking,2020,Binder:2020_2,11028,4931,3928,7068,0,/data/local/tmp/q1trackd serve 500
+25.0,proc,Meta tracking,2084,Binder:2084_2,11060,4959,3956,7076,0,/data/local/tmp/q1handsd serve 90
+25.0,proc,"System (systemd, network, ssh)",2173,wpa_supplicant,5804,5804,,,,/usr/bin/wpa_supplicant -u -s -O /run/wpa_supplicant
+25.0,proc,Monado,2197,monado-service,27112,16017,10668,14616,0,/opt/monado/bin/monado-service
+25.0,gpu,Monado,2197,monado-service,5904,149200,128800,4600,
+25.0,proc,"System (systemd, network, ssh)",2299,systemd,8992,3805,2716,6268,760,/usr/lib/systemd/systemd --user
+25.0,proc,Other,2301,(sd-pam),112,112,,,,(sd-pam)
+25.0,proc,Other,2324,pw-link,2912,2912,,,,pw-link -l -m
+25.0,proc,"System (systemd, network, ssh)",2325,dbus-broker-lau,1848,1848,,,,/usr/bin/dbus-broker-launch --scope user
+25.0,proc,"System (systemd, network, ssh)",2326,dbus-broker,1904,1904,,,,dbus-broker --log 11 --controller 10 --machine-id def1776761144061a83c4f2ffe9a8d90 --max-bytes 100000000000000 --max-fds
+25.0,proc,Audio,2328,pipewire,10892,7613,6688,3656,60,/usr/bin/pipewire
+25.0,proc,Audio,2329,wireplumber,9132,4654,3536,4884,56,/usr/bin/wireplumber
+25.0,proc,Passthrough / our VR tools,2388,python3,15624,8334,7716,7892,6312,/usr/bin/python3 -u /usr/local/sbin/q1-steamos-manager
+25.0,proc,Desktop apps,2396,xdg-permission-,3608,3608,,,,/usr/lib/xdg-permission-store
+25.0,proc,"System (systemd, network, ssh)",2412,systemd,8604,3546,2580,6024,884,/usr/lib/systemd/systemd --user
+25.0,proc,Other,2414,(sd-pam),172,172,,,,(sd-pam)
+25.0,proc,"System (systemd, network, ssh)",2438,bash,2320,2320,,,,-bash
+25.0,proc,Passthrough / our VR tools,2928,python3,15244,9660,9056,6184,3600,/usr/bin/python3 -u /usr/local/lib/q1qam/q1qamd
+25.0,proc,Other,2949,quest1-powerbut,7228,7228,,,,/usr/bin/python3 /usr/local/sbin/quest1-powerbutton
+25.0,proc,SteamVR,2954,vrserver,58216,40857,30040,21864,0,/opt/steamvr/bin/linuxarm64/vrserver --keepalive
+25.0,gpu,SteamVR,2954,vrserver,608,40800,20400,504,
+25.0,proc,Passthrough / our VR tools,2956,q1-ptprovider,16492,6026,3996,12452,0,/usr/local/bin/q1-ptprovider
+25.0,proc,Desktop apps,2960,xdg-desktop-por,10508,4512,3032,6768,0,/usr/lib/xdg-desktop-portal
+25.0,proc,Passthrough / our VR tools,2963,q1-camoverlay,11524,4172,3740,7772,0,/usr/local/bin/q1-camoverlay
+25.0,proc,Passthrough / our VR tools,2967,q1-handviz,9212,1874,1440,7760,0,/usr/local/bin/q1-handviz
+25.0,proc,Passthrough / our VR tools,2971,q1-pairing,9084,1844,1400,7652,0,/usr/local/bin/q1-pairing
+25.0,proc,Passthrough / our VR tools,2973,q1-perfhud,9120,1777,1336,7760,0,/usr/local/bin/q1-perfhud
+25.0,proc,Desktop apps,2985,xdg-document-po,3932,3932,,,,/usr/lib/xdg-document-portal
+25.0,proc,Other,3003,fusermount3,656,656,,,,"fusermount3 -o rw,nosuid,nodev,fsname=portal,auto_unmount,subtype=portal -- /run/user/1000/doc"
+25.0,proc,Desktop apps,3013,xdg-desktop-por,24984,10626,7752,17088,724,/usr/lib/xdg-desktop-portal-gtk
+25.0,proc,Other,3033,at-spi-bus-laun,4420,4420,,,,/usr/lib/at-spi-bus-launcher
+25.0,proc,"System (systemd, network, ssh)",3040,dbus-broker-lau,1748,1748,,,,/usr/bin/dbus-broker-launch --config-file=/usr/share/defaults/at-spi2/accessibility.conf --scope user
+25.0,proc,"System (systemd, network, ssh)",3041,dbus-broker,1084,1084,,,,dbus-broker --log 10 --controller 9 --machine-id def1776761144061a83c4f2ffe9a8d90 --max-bytes 100000000000000 --max-fds 
+25.0,proc,Other,3047,at-spi2-registr,4464,4464,,,,/usr/lib/at-spi2-registryd --use-gnome-session
+25.0,proc,Steam Link VR / streaming,3053,q1screencast,3268,3268,,,,/usr/local/bin/q1screencast
+25.0,proc,Audio,3059,pipewire-pulse,11500,8458,7852,3368,408,/usr/bin/pipewire-pulse
+25.0,proc,Other,3099,quest1-volkeys,6588,6588,,,,/usr/bin/python3 /usr/local/bin/quest1-volkeys
+25.0,proc,Other,3494,udisksd,13476,8557,6796,5256,0,/usr/lib/udisks2/udisksd
+25.0,proc,SteamVR,3519,vrcmd,10376,2692,1648,8188,0,/opt/steamvr/bin/linuxarm64/vrcmd --waitforquit
+25.0,proc,SteamVR,3571,vrcompositor,275584,251024,152408,30548,0,/opt/steamvr/bin/linuxarm64/vrcompositor
+25.0,gpu,SteamVR,3571,vrcompositor,385624,295812,220260,296828,
+25.0,proc,Passthrough / our VR tools,3621,q1apps,9712,1537,864,8816,840,/usr/local/bin/q1apps
+25.0,proc,SteamVR,3625,vrdashboard,20940,7800,5320,15572,0,/opt/steamvr/bin/linuxarm64/vrdashboard
+25.0,proc,SteamVR web (vrwebhelper),3628,vrwebhelper,154216,105645,53788,70000,0,"./vrwebhelper -lang=""en_us"" -forceOnPaint=cpu"
+25.0,gpu,SteamVR web (vrwebhelper),3628,vrwebhelper,294172,93932,46966,266488,
+25.0,proc,SteamVR web (vrwebhelper),3650,vrwebhelper,18652,6797,12340,18164,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-zygote-sandbox --no-sandbox --log-severity=disabl
+25.0,proc,SteamVR web (vrwebhelper),3651,vrwebhelper,18640,3887,12328,18156,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-sandbox --log-severity=disable --user-agent-produ
+25.0,proc,SteamVR web (vrwebhelper),3710,vrwebhelper,16864,5763,14148,14460,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-sandbox --log-severity=disable --user-agent-produ
+25.0,proc,SteamVR web (vrwebhelper),3715,vrwebhelper,24260,16355,15092,8988,0,/proc/self/exe --type=utility --utility-sub-type=network.mojom.NetworkService --lang=en-US --service-sandbox-type=none -
+25.0,proc,SteamVR web (vrwebhelper),3730,vrwebhelper,104744,73727,67556,44364,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-sandbox --log-severity=disable --user-agent-produ
+25.0,proc,SteamVR web (vrwebhelper),3751,vrwebhelper,77888,47872,14372,57496,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-zygote-sandbox --no-sandbox --log-severity=disabl
+25.0,proc,SteamVR,3819,vrdashboard-run,1772,1772,,,,/bin/sh /usr/local/lib/holo/vrdashboard-run
+25.0,proc,SteamVR web (vrwebhelper),3852,vrwebhelper,21036,13912,13304,7704,0,/proc/self/exe --type=utility --utility-sub-type=audio.mojom.AudioService --lang=en-US --service-sandbox-type=none --no-
+25.0,proc,Passthrough / our VR tools,4360,python3,16216,10899,10352,5864,92,/usr/bin/python3 -u /usr/local/sbin/q1-steamui-patch
+25.0,proc,Steam client,4363,steam-q1,1796,1796,,,,/bin/bash /usr/local/bin/steam-q1 -gamepadui -steamos3 -steamdeck -steamframe -pipewire -skipinitialbootstrap
+25.0,proc,Steam client,4380,steam,196716,167034,111216,36720,0,/home/steamos/.local/share/Steam/steamrtarm64/steam -cef-disable-gpu-sandbox -gamepadui -steamos3 -steamdeck -steamframe
+25.0,proc,Steam UI (steamwebhelper),4443,steamwebhelper,428476,355463,140988,93108,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper -nocrashdialog -lang=en_US -cachedir=/home/steamos/.local/s
+25.0,gpu,Steam UI (steamwebhelper),4443,steamwebhelper,308680,57172,28586,,
+25.0,proc,Steam UI (steamwebhelper),4463,steamwebhelper,44484,17443,12876,31608,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-zygote-sandbox --no-sandbox --enable-cra
+25.0,proc,Steam UI (steamwebhelper),4464,steamwebhelper,44572,8297,12940,43972,0,"/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-sandbox --enable-crash-reporter=, --chan"
+25.0,proc,Steam UI (steamwebhelper),4493,steamwebhelper,221200,179513,48672,51592,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=gpu-process --disable-gpu-sandbox --no-sandbox --ena
+25.0,gpu,Steam UI (steamwebhelper),4493,steamwebhelper,211992,0,0,207600,
+25.0,proc,Steam UI (steamwebhelper),4495,steamwebhelper,57048,24372,15348,39532,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=utility --utility-sub-type=network.mojom.NetworkServ
+25.0,proc,Steam UI (steamwebhelper),4496,steamwebhelper,21860,7125,15060,18992,0,"/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-sandbox --enable-crash-reporter=, --chan"
+25.0,proc,SteamVR web (vrwebhelper),4620,vrwebhelper,87004,49477,37620,57328,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-sandbox --log-severity=disable --user-agent-produ
+25.0,proc,Steam UI (steamwebhelper),4657,steamwebhelper,380880,350022,321768,45956,0,"/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-sandbox --enable-crash-reporter=, --chan"
+25.0,proc,Steam UI (steamwebhelper),4723,steamwebhelper,49812,19882,14392,35176,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=utility --utility-sub-type=audio.mojom.AudioService 
+25.0,proc,Steam UI (steamwebhelper),4876,steamwebhelper,48048,20892,19552,40472,0,"/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-sandbox --enable-crash-reporter=, --chan"
+25.0,proc,Other,66394,timeout,400,400,,,,timeout 100 python3 /tmp/memprof.py sample /tmp/memprof-idle2.csv 40 5.0
+25.0,proc,Other,66396,python3,22296,16941,14772,5912,0,python3 /tmp/memprof.py sample /tmp/memprof-idle2.csv 40 5.0
+25.0,proc,Other,66724,sleep,660,660,,,,sleep 2
+25.0,proc,Other,66729,sleep,660,660,,,,sleep 5
+30.0,sys,,,MemTotal,3900272,,,,,
+30.0,sys,,,MemFree,112256,,,,,
+30.0,sys,,,MemAvailable,473076,,,,,
+30.0,sys,,,Buffers,25508,,,,,
+30.0,sys,,,Cached,776860,,,,,
+30.0,sys,,,SwapCached,16,,,,,
+30.0,sys,,,Active(anon),960812,,,,,
+30.0,sys,,,Inactive(anon),679460,,,,,
+30.0,sys,,,Active(file),209396,,,,,
+30.0,sys,,,Inactive(file),273300,,,,,
+30.0,sys,,,Unevictable,14568,,,,,
+30.0,sys,,,Mlocked,14568,,,,,
+30.0,sys,,,SwapTotal,7340024,,,,,
+30.0,sys,,,SwapFree,7280828,,,,,
+30.0,sys,,,Dirty,96,,,,,
+30.0,sys,,,Writeback,0,,,,,
+30.0,sys,,,AnonPages,1335224,,,,,
+30.0,sys,,,Mapped,816600,,,,,
+30.0,sys,,,Shmem,311596,,,,,
+30.0,sys,,,Slab,127356,,,,,
+30.0,sys,,,SReclaimable,42120,,,,,
+30.0,sys,,,SUnreclaim,85236,,,,,
+30.0,sys,,,KernelStack,16912,,,,,
+30.0,sys,,,PageTables,26028,,,,,
+30.0,sys,,,VmallocUsed,0,,,,,
+30.0,sys,,,CmaTotal,229376,,,,,
+30.0,sys,,,CmaFree,4,,,,,
+30.0,sys,,,kgsl_page_alloc,610080,,,,,
+30.0,sys,,,kgsl_page_alloc_max,790592,,,,,
+30.0,sys,,,kgsl_mapped,636916,,,,,
+30.0,sys,,,kgsl_coherent,36,,,,,
+30.0,sys,,,kgsl_secure,12492,,,,,
+30.0,sys,,,kgsl_vmalloc,936,,,,,
+30.0,proc,"System (systemd, network, ssh)",1,systemd,12808,7332,5908,6668,92,/usr/lib/systemd/systemd --log-target=kmsg --log-level=info
+30.0,proc,"System (systemd, network, ssh)",592,busybox,152,152,,,,/run/holo-init/busybox udhcpd /run/holo-init/udhcpd.conf
+30.0,proc,"System (systemd, network, ssh)",594,busybox,316,316,,,,/run/holo-init/busybox telnetd -l /run/holo-init/sh -b 192.168.77.1
+30.0,proc,Passthrough / our VR tools,627,q1-hangwatch,14508,10037,6428,5028,0,/usr/bin/python3 /usr/local/sbin/q1-hangwatch
+30.0,proc,"System (systemd, network, ssh)",629,systemd-journal,16204,12750,1464,3796,296,/usr/lib/systemd/systemd-journald
+30.0,proc,"System (systemd, network, ssh)",650,systemd-timesyn,4888,4888,,,,/usr/lib/systemd/systemd-timesyncd
+30.0,proc,"System (systemd, network, ssh)",671,systemd-udevd,10532,6972,6472,3924,0,/usr/lib/systemd/systemd-udevd
+30.0,proc,"System (systemd, network, ssh)",674,systemd-network,6636,6636,,,,/usr/lib/systemd/systemd-networkd
+30.0,proc,"System (systemd, network, ssh)",1005,dbus-broker-lau,1976,1976,,,,/usr/bin/dbus-broker-launch --scope system --audit
+30.0,proc,"System (systemd, network, ssh)",1006,dbus-broker,2756,2756,,,,dbus-broker --log 10 --controller 9 --machine-id def1776761144061a83c4f2ffe9a8d90 --max-bytes 536870912 --max-fds 4096 -
+30.0,proc,"System (systemd, network, ssh)",1030,NetworkManager,15004,7671,3900,7976,260,/usr/bin/NetworkManager --no-daemon
+30.0,proc,Other,1033,python3,9152,5484,5168,3984,508,/usr/bin/python3 -u /usr/local/lib/holo/fakelogd.py
+30.0,proc,Meta tracking,1034,hwservicemanage,3460,3460,,,,/system/bin/hwservicemanager
+30.0,proc,"System (systemd, network, ssh)",1058,systemd-logind,5880,5880,,,,/usr/lib/systemd/systemd-logind
+30.0,proc,"System (systemd, network, ssh)",1062,upowerd,7392,7392,,,,/usr/lib/upowerd
+30.0,proc,Desktop apps,1135,Xvfb,36132,28061,18516,9512,0,/usr/sbin/Xvfb :1 -screen 0 1280x720x24 -fbdir /run/xvfb -nolisten tcp
+30.0,proc,Desktop apps,1226,x11vnc,8548,5573,4728,3188,788,/usr/local/bin/x11vnc -display :1 -rfbauth /etc/x11vnc/passwd -forever -shared -rfbport 5900 -noxdamage -nowf -noscr
+30.0,proc,Desktop apps,1250,polkitd,7020,7020,,,,/usr/lib/polkit-1/polkitd --no-debug --log-level=notice
+30.0,proc,Other,1260,configstore@1.1,2740,2740,,,,/system/vendor/bin/hw/android.hardware.configstore@1.1-service
+30.0,proc,Other,1262,allocator@2.0-s,2820,2820,,,,/system/vendor/bin/hw/android.hardware.graphics.allocator@2.0-service
+30.0,proc,Passthrough / our VR tools,1348,q1-wifipower,1848,1848,,,,/bin/sh /usr/local/sbin/q1-wifipower
+30.0,proc,Other,1349,qrtr-ns,1308,1308,,,,/system/vendor/bin/qrtr-ns -f
+30.0,proc,Other,1350,pd-mapper,2280,2280,,,,/system/vendor/bin/pd-mapper
+30.0,proc,"System (systemd, network, ssh)",1356,login,1960,1960,,,,login -- root
+30.0,proc,Passthrough / our VR tools,1402,q1-battery,2212,2212,,,,/bin/sh /usr/local/sbin/q1-battery
+30.0,proc,Other,1453,rmt_storage,1972,1972,,,,/system/vendor/bin/rmt_storage
+30.0,proc,Other,1454,tftp_server,1572,1572,,,,/system/vendor/bin/tftp_server
+30.0,proc,Other,1488,quest1-aecgate,8416,4805,4500,3916,792,/usr/bin/python3 /usr/local/bin/quest1-aecgate
+30.0,proc,Other,1509,rtkit-daemon,1272,1272,,,,/usr/lib/rtkit-daemon
+30.0,proc,Other,1537,sleep,656,656,,,,sleep infinity
+30.0,proc,Other,1538,servicemanager,2248,2248,,,,/system/bin/servicemanager
+30.0,proc,Other,1539,vndservicemanag,2056,2056,,,,/system/vendor/bin/vndservicemanager /dev/vndbinder
+30.0,proc,Other,1560,cnss-daemon,2900,2900,,,,/system/vendor/bin/cnss-daemon -n -l
+30.0,proc,Other,1597,btattach,404,404,,,,btattach -B /dev/ttyHS0 -P qca -S 115200
+30.0,proc,"System (systemd, network, ssh)",1825,bluetoothd,2784,2784,,,,/usr/lib/bluetooth/bluetoothd
+30.0,proc,Meta tracking,1856,adsprpcd,2200,2200,,,,/system/vendor/bin/adsprpcd
+30.0,proc,Meta tracking,1858,ashmemd,2328,2328,,,,/system/bin/ashmemd
+30.0,proc,Meta tracking,1860,ovrstub,728,728,,,,/usr/local/bin/ovrstub --then 2 --skip RuntimeIpcBroker
+30.0,proc,Other,1882,quest1-jack,6644,6644,,,,/usr/bin/python3 /usr/local/bin/quest1-jack
+30.0,proc,Meta tracking,1904,sensors@1.0-iad,3692,3692,,,,/system/vendor/bin/hw/vendor.oculus.hardware.sensors@1.0-iad
+30.0,proc,Meta tracking,1907,power@1.3-servi,3256,3256,,,,/system/vendor/bin/hw/android.hardware.power@1.3-service-libperfmgr
+30.0,proc,Other,1910,settingsserver,4996,4996,,,,/system/bin/settingsserver
+30.0,proc,Meta tracking,1912,telemetry@1.0-s,11080,4950,3972,7076,0,/system/bin/hw/vendor.oculus.hardware.telemetry@1.0-service
+30.0,proc,Meta tracking,1914,vrfocusserver,2852,2852,,,,/system/bin/vrfocusserver
+30.0,proc,Meta tracking,1953,sensors@1.0-ser,7964,7964,,,,/system/vendor/bin/hw/vendor.oculus.hardware.sensors@1.0-service
+30.0,proc,Meta tracking,1967,cameramuxmodese,3820,3820,,,,/system/bin/cameramuxmodeservice
+30.0,proc,Meta tracking,1969,calibrationserv,4032,4032,,,,/system/bin/calibrationserver
+30.0,proc,Meta tracking,1988,Binder:1988_2,11564,5471,4088,7032,0,/system/bin/runtimeipcbroker
+30.0,proc,Meta tracking,2009,trackingservice,71240,58789,40812,15452,0,/system/bin/trackingservice
+30.0,proc,Meta tracking,2017,q1anchord,10096,6395,6072,4024,280,/usr/bin/python3 /usr/local/sbin/q1anchord
+30.0,proc,Meta tracking,2020,Binder:2020_2,11028,4931,3928,7068,0,/data/local/tmp/q1trackd serve 500
+30.0,proc,Meta tracking,2084,Binder:2084_2,11060,4959,3956,7076,0,/data/local/tmp/q1handsd serve 90
+30.0,proc,"System (systemd, network, ssh)",2173,wpa_supplicant,5804,5804,,,,/usr/bin/wpa_supplicant -u -s -O /run/wpa_supplicant
+30.0,proc,Monado,2197,monado-service,27112,16017,10668,14616,0,/opt/monado/bin/monado-service
+30.0,gpu,Monado,2197,monado-service,5904,149200,128800,4600,
+30.0,proc,"System (systemd, network, ssh)",2299,systemd,8992,3805,2716,6268,760,/usr/lib/systemd/systemd --user
+30.0,proc,Other,2301,(sd-pam),112,112,,,,(sd-pam)
+30.0,proc,Other,2324,pw-link,2912,2912,,,,pw-link -l -m
+30.0,proc,"System (systemd, network, ssh)",2325,dbus-broker-lau,1848,1848,,,,/usr/bin/dbus-broker-launch --scope user
+30.0,proc,"System (systemd, network, ssh)",2326,dbus-broker,1904,1904,,,,dbus-broker --log 11 --controller 10 --machine-id def1776761144061a83c4f2ffe9a8d90 --max-bytes 100000000000000 --max-fds
+30.0,proc,Audio,2328,pipewire,10892,7613,6688,3656,60,/usr/bin/pipewire
+30.0,proc,Audio,2329,wireplumber,9132,4654,3536,4884,56,/usr/bin/wireplumber
+30.0,proc,Passthrough / our VR tools,2388,python3,15624,8334,7716,7892,6312,/usr/bin/python3 -u /usr/local/sbin/q1-steamos-manager
+30.0,proc,Desktop apps,2396,xdg-permission-,3608,3608,,,,/usr/lib/xdg-permission-store
+30.0,proc,"System (systemd, network, ssh)",2412,systemd,8604,3546,2580,6024,884,/usr/lib/systemd/systemd --user
+30.0,proc,Other,2414,(sd-pam),172,172,,,,(sd-pam)
+30.0,proc,"System (systemd, network, ssh)",2438,bash,2320,2320,,,,-bash
+30.0,proc,Passthrough / our VR tools,2928,python3,15244,9660,9056,6184,3600,/usr/bin/python3 -u /usr/local/lib/q1qam/q1qamd
+30.0,proc,Other,2949,quest1-powerbut,7228,7228,,,,/usr/bin/python3 /usr/local/sbin/quest1-powerbutton
+30.0,proc,SteamVR,2954,vrserver,58216,40857,30040,21864,0,/opt/steamvr/bin/linuxarm64/vrserver --keepalive
+30.0,gpu,SteamVR,2954,vrserver,608,40800,20400,504,
+30.0,proc,Passthrough / our VR tools,2956,q1-ptprovider,16492,6026,3996,12452,0,/usr/local/bin/q1-ptprovider
+30.0,proc,Desktop apps,2960,xdg-desktop-por,10508,4512,3032,6768,0,/usr/lib/xdg-desktop-portal
+30.0,proc,Passthrough / our VR tools,2963,q1-camoverlay,11524,4172,3740,7772,0,/usr/local/bin/q1-camoverlay
+30.0,proc,Passthrough / our VR tools,2967,q1-handviz,9212,1874,1440,7760,0,/usr/local/bin/q1-handviz
+30.0,proc,Passthrough / our VR tools,2971,q1-pairing,9084,1844,1400,7652,0,/usr/local/bin/q1-pairing
+30.0,proc,Passthrough / our VR tools,2973,q1-perfhud,9120,1777,1336,7760,0,/usr/local/bin/q1-perfhud
+30.0,proc,Desktop apps,2985,xdg-document-po,3932,3932,,,,/usr/lib/xdg-document-portal
+30.0,proc,Other,3003,fusermount3,656,656,,,,"fusermount3 -o rw,nosuid,nodev,fsname=portal,auto_unmount,subtype=portal -- /run/user/1000/doc"
+30.0,proc,Desktop apps,3013,xdg-desktop-por,24984,10626,7752,17088,724,/usr/lib/xdg-desktop-portal-gtk
+30.0,proc,Other,3033,at-spi-bus-laun,4420,4420,,,,/usr/lib/at-spi-bus-launcher
+30.0,proc,"System (systemd, network, ssh)",3040,dbus-broker-lau,1748,1748,,,,/usr/bin/dbus-broker-launch --config-file=/usr/share/defaults/at-spi2/accessibility.conf --scope user
+30.0,proc,"System (systemd, network, ssh)",3041,dbus-broker,1084,1084,,,,dbus-broker --log 10 --controller 9 --machine-id def1776761144061a83c4f2ffe9a8d90 --max-bytes 100000000000000 --max-fds 
+30.0,proc,Other,3047,at-spi2-registr,4464,4464,,,,/usr/lib/at-spi2-registryd --use-gnome-session
+30.0,proc,Steam Link VR / streaming,3053,q1screencast,3268,3268,,,,/usr/local/bin/q1screencast
+30.0,proc,Audio,3059,pipewire-pulse,11500,8458,7852,3368,408,/usr/bin/pipewire-pulse
+30.0,proc,Other,3099,quest1-volkeys,6588,6588,,,,/usr/bin/python3 /usr/local/bin/quest1-volkeys
+30.0,proc,Other,3494,udisksd,13476,8557,6796,5256,0,/usr/lib/udisks2/udisksd
+30.0,proc,SteamVR,3519,vrcmd,10376,2692,1648,8188,0,/opt/steamvr/bin/linuxarm64/vrcmd --waitforquit
+30.0,proc,SteamVR,3571,vrcompositor,275584,251024,152408,30548,0,/opt/steamvr/bin/linuxarm64/vrcompositor
+30.0,gpu,SteamVR,3571,vrcompositor,385624,295812,220260,296828,
+30.0,proc,Passthrough / our VR tools,3621,q1apps,9712,1537,864,8816,840,/usr/local/bin/q1apps
+30.0,proc,SteamVR,3625,vrdashboard,20940,7800,5320,15572,0,/opt/steamvr/bin/linuxarm64/vrdashboard
+30.0,proc,SteamVR web (vrwebhelper),3628,vrwebhelper,154216,105645,53788,70000,0,"./vrwebhelper -lang=""en_us"" -forceOnPaint=cpu"
+30.0,gpu,SteamVR web (vrwebhelper),3628,vrwebhelper,294172,93932,46966,266488,
+30.0,proc,SteamVR web (vrwebhelper),3650,vrwebhelper,18652,6797,12340,18164,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-zygote-sandbox --no-sandbox --log-severity=disabl
+30.0,proc,SteamVR web (vrwebhelper),3651,vrwebhelper,18640,3887,12328,18156,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-sandbox --log-severity=disable --user-agent-produ
+30.0,proc,SteamVR web (vrwebhelper),3710,vrwebhelper,16864,5763,14148,14460,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-sandbox --log-severity=disable --user-agent-produ
+30.0,proc,SteamVR web (vrwebhelper),3715,vrwebhelper,24260,16355,15092,8988,0,/proc/self/exe --type=utility --utility-sub-type=network.mojom.NetworkService --lang=en-US --service-sandbox-type=none -
+30.0,proc,SteamVR web (vrwebhelper),3730,vrwebhelper,104744,73727,67556,44364,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-sandbox --log-severity=disable --user-agent-produ
+30.0,proc,SteamVR web (vrwebhelper),3751,vrwebhelper,77888,47872,14372,57496,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-zygote-sandbox --no-sandbox --log-severity=disabl
+30.0,proc,SteamVR,3819,vrdashboard-run,1772,1772,,,,/bin/sh /usr/local/lib/holo/vrdashboard-run
+30.0,proc,SteamVR web (vrwebhelper),3852,vrwebhelper,21036,13912,13304,7704,0,/proc/self/exe --type=utility --utility-sub-type=audio.mojom.AudioService --lang=en-US --service-sandbox-type=none --no-
+30.0,proc,Passthrough / our VR tools,4360,python3,16216,10899,10352,5864,92,/usr/bin/python3 -u /usr/local/sbin/q1-steamui-patch
+30.0,proc,Steam client,4363,steam-q1,1796,1796,,,,/bin/bash /usr/local/bin/steam-q1 -gamepadui -steamos3 -steamdeck -steamframe -pipewire -skipinitialbootstrap
+30.0,proc,Steam client,4380,steam,196716,167034,111216,36720,0,/home/steamos/.local/share/Steam/steamrtarm64/steam -cef-disable-gpu-sandbox -gamepadui -steamos3 -steamdeck -steamframe
+30.0,proc,Steam UI (steamwebhelper),4443,steamwebhelper,428476,355463,140988,93108,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper -nocrashdialog -lang=en_US -cachedir=/home/steamos/.local/s
+30.0,gpu,Steam UI (steamwebhelper),4443,steamwebhelper,308680,57172,28586,,
+30.0,proc,Steam UI (steamwebhelper),4463,steamwebhelper,44484,17443,12876,31608,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-zygote-sandbox --no-sandbox --enable-cra
+30.0,proc,Steam UI (steamwebhelper),4464,steamwebhelper,44572,8297,12940,43972,0,"/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-sandbox --enable-crash-reporter=, --chan"
+30.0,proc,Steam UI (steamwebhelper),4493,steamwebhelper,221200,179513,48672,51592,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=gpu-process --disable-gpu-sandbox --no-sandbox --ena
+30.0,gpu,Steam UI (steamwebhelper),4493,steamwebhelper,211992,0,0,207600,
+30.0,proc,Steam UI (steamwebhelper),4495,steamwebhelper,57048,24372,15348,39532,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=utility --utility-sub-type=network.mojom.NetworkServ
+30.0,proc,Steam UI (steamwebhelper),4496,steamwebhelper,21860,7125,15060,18992,0,"/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-sandbox --enable-crash-reporter=, --chan"
+30.0,proc,SteamVR web (vrwebhelper),4620,vrwebhelper,87004,49477,37620,57328,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-sandbox --log-severity=disable --user-agent-produ
+30.0,proc,Steam UI (steamwebhelper),4657,steamwebhelper,349192,318334,290080,45956,0,"/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-sandbox --enable-crash-reporter=, --chan"
+30.0,proc,Steam UI (steamwebhelper),4723,steamwebhelper,49812,19882,14392,35176,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=utility --utility-sub-type=audio.mojom.AudioService 
+30.0,proc,Steam UI (steamwebhelper),4876,steamwebhelper,48048,20892,19552,40472,0,"/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-sandbox --enable-crash-reporter=, --chan"
+30.0,proc,Other,66394,timeout,400,400,,,,timeout 100 python3 /tmp/memprof.py sample /tmp/memprof-idle2.csv 40 5.0
+30.0,proc,Other,66396,python3,22296,16941,14772,5912,0,python3 /tmp/memprof.py sample /tmp/memprof-idle2.csv 40 5.0
+35.0,sys,,,MemTotal,3900272,,,,,
+35.0,sys,,,MemFree,112896,,,,,
+35.0,sys,,,MemAvailable,473720,,,,,
+35.0,sys,,,Buffers,25508,,,,,
+35.0,sys,,,Cached,776936,,,,,
+35.0,sys,,,SwapCached,16,,,,,
+35.0,sys,,,Active(anon),960524,,,,,
+35.0,sys,,,Inactive(anon),679532,,,,,
+35.0,sys,,,Active(file),209400,,,,,
+35.0,sys,,,Inactive(file),273300,,,,,
+35.0,sys,,,Unevictable,14568,,,,,
+35.0,sys,,,Mlocked,14568,,,,,
+35.0,sys,,,SwapTotal,7340024,,,,,
+35.0,sys,,,SwapFree,7280828,,,,,
+35.0,sys,,,Dirty,28,,,,,
+35.0,sys,,,Writeback,0,,,,,
+35.0,sys,,,AnonPages,1334788,,,,,
+35.0,sys,,,Mapped,816608,,,,,
+35.0,sys,,,Shmem,311672,,,,,
+35.0,sys,,,Slab,127360,,,,,
+35.0,sys,,,SReclaimable,42120,,,,,
+35.0,sys,,,SUnreclaim,85240,,,,,
+35.0,sys,,,KernelStack,16912,,,,,
+35.0,sys,,,PageTables,26024,,,,,
+35.0,sys,,,VmallocUsed,0,,,,,
+35.0,sys,,,CmaTotal,229376,,,,,
+35.0,sys,,,CmaFree,0,,,,,
+35.0,sys,,,kgsl_page_alloc,610080,,,,,
+35.0,sys,,,kgsl_page_alloc_max,790592,,,,,
+35.0,sys,,,kgsl_mapped,636916,,,,,
+35.0,sys,,,kgsl_coherent,36,,,,,
+35.0,sys,,,kgsl_secure,12492,,,,,
+35.0,sys,,,kgsl_vmalloc,936,,,,,
+35.0,proc,"System (systemd, network, ssh)",1,systemd,12808,7332,5908,6668,92,/usr/lib/systemd/systemd --log-target=kmsg --log-level=info
+35.0,proc,"System (systemd, network, ssh)",592,busybox,152,152,,,,/run/holo-init/busybox udhcpd /run/holo-init/udhcpd.conf
+35.0,proc,"System (systemd, network, ssh)",594,busybox,316,316,,,,/run/holo-init/busybox telnetd -l /run/holo-init/sh -b 192.168.77.1
+35.0,proc,Passthrough / our VR tools,627,q1-hangwatch,14508,10037,6428,5028,0,/usr/bin/python3 /usr/local/sbin/q1-hangwatch
+35.0,proc,"System (systemd, network, ssh)",629,systemd-journal,16208,12754,1464,3796,296,/usr/lib/systemd/systemd-journald
+35.0,proc,"System (systemd, network, ssh)",650,systemd-timesyn,4888,4888,,,,/usr/lib/systemd/systemd-timesyncd
+35.0,proc,"System (systemd, network, ssh)",671,systemd-udevd,10532,6972,6472,3924,0,/usr/lib/systemd/systemd-udevd
+35.0,proc,"System (systemd, network, ssh)",674,systemd-network,6636,6636,,,,/usr/lib/systemd/systemd-networkd
+35.0,proc,"System (systemd, network, ssh)",1005,dbus-broker-lau,1976,1976,,,,/usr/bin/dbus-broker-launch --scope system --audit
+35.0,proc,"System (systemd, network, ssh)",1006,dbus-broker,2756,2756,,,,dbus-broker --log 10 --controller 9 --machine-id def1776761144061a83c4f2ffe9a8d90 --max-bytes 536870912 --max-fds 4096 -
+35.0,proc,"System (systemd, network, ssh)",1030,NetworkManager,15004,7671,3900,7976,260,/usr/bin/NetworkManager --no-daemon
+35.0,proc,Other,1033,python3,9152,5484,5168,3984,508,/usr/bin/python3 -u /usr/local/lib/holo/fakelogd.py
+35.0,proc,Meta tracking,1034,hwservicemanage,3460,3460,,,,/system/bin/hwservicemanager
+35.0,proc,"System (systemd, network, ssh)",1058,systemd-logind,5880,5880,,,,/usr/lib/systemd/systemd-logind
+35.0,proc,"System (systemd, network, ssh)",1062,upowerd,7392,7392,,,,/usr/lib/upowerd
+35.0,proc,Desktop apps,1135,Xvfb,36132,28061,18516,9512,0,/usr/sbin/Xvfb :1 -screen 0 1280x720x24 -fbdir /run/xvfb -nolisten tcp
+35.0,map,Desktop apps,1135,[heap],,12188,,,,Xvfb
+35.0,proc,Desktop apps,1226,x11vnc,8548,5573,4728,3188,788,/usr/local/bin/x11vnc -display :1 -rfbauth /etc/x11vnc/passwd -forever -shared -rfbport 5900 -noxdamage -nowf -noscr
+35.0,proc,Desktop apps,1250,polkitd,7020,7020,,,,/usr/lib/polkit-1/polkitd --no-debug --log-level=notice
+35.0,proc,Other,1260,configstore@1.1,2740,2740,,,,/system/vendor/bin/hw/android.hardware.configstore@1.1-service
+35.0,proc,Other,1262,allocator@2.0-s,2820,2820,,,,/system/vendor/bin/hw/android.hardware.graphics.allocator@2.0-service
+35.0,proc,Passthrough / our VR tools,1348,q1-wifipower,1848,1848,,,,/bin/sh /usr/local/sbin/q1-wifipower
+35.0,proc,Other,1349,qrtr-ns,1308,1308,,,,/system/vendor/bin/qrtr-ns -f
+35.0,proc,Other,1350,pd-mapper,2280,2280,,,,/system/vendor/bin/pd-mapper
+35.0,proc,"System (systemd, network, ssh)",1356,login,1960,1960,,,,login -- root
+35.0,proc,Passthrough / our VR tools,1402,q1-battery,2212,2212,,,,/bin/sh /usr/local/sbin/q1-battery
+35.0,proc,Other,1453,rmt_storage,1972,1972,,,,/system/vendor/bin/rmt_storage
+35.0,proc,Other,1454,tftp_server,1572,1572,,,,/system/vendor/bin/tftp_server
+35.0,proc,Other,1488,quest1-aecgate,8416,4805,4500,3916,792,/usr/bin/python3 /usr/local/bin/quest1-aecgate
+35.0,proc,Other,1509,rtkit-daemon,1272,1272,,,,/usr/lib/rtkit-daemon
+35.0,proc,Other,1537,sleep,656,656,,,,sleep infinity
+35.0,proc,Other,1538,servicemanager,2248,2248,,,,/system/bin/servicemanager
+35.0,proc,Other,1539,vndservicemanag,2056,2056,,,,/system/vendor/bin/vndservicemanager /dev/vndbinder
+35.0,proc,Other,1560,cnss-daemon,2900,2900,,,,/system/vendor/bin/cnss-daemon -n -l
+35.0,proc,Other,1597,btattach,404,404,,,,btattach -B /dev/ttyHS0 -P qca -S 115200
+35.0,proc,"System (systemd, network, ssh)",1825,bluetoothd,2784,2784,,,,/usr/lib/bluetooth/bluetoothd
+35.0,proc,Meta tracking,1856,adsprpcd,2200,2200,,,,/system/vendor/bin/adsprpcd
+35.0,proc,Meta tracking,1858,ashmemd,2328,2328,,,,/system/bin/ashmemd
+35.0,proc,Meta tracking,1860,ovrstub,728,728,,,,/usr/local/bin/ovrstub --then 2 --skip RuntimeIpcBroker
+35.0,proc,Other,1882,quest1-jack,6644,6644,,,,/usr/bin/python3 /usr/local/bin/quest1-jack
+35.0,proc,Meta tracking,1904,sensors@1.0-iad,3692,3692,,,,/system/vendor/bin/hw/vendor.oculus.hardware.sensors@1.0-iad
+35.0,proc,Meta tracking,1907,power@1.3-servi,3256,3256,,,,/system/vendor/bin/hw/android.hardware.power@1.3-service-libperfmgr
+35.0,proc,Other,1910,settingsserver,4996,4996,,,,/system/bin/settingsserver
+35.0,proc,Meta tracking,1912,telemetry@1.0-s,11080,4950,3972,7076,0,/system/bin/hw/vendor.oculus.hardware.telemetry@1.0-service
+35.0,proc,Meta tracking,1914,vrfocusserver,2852,2852,,,,/system/bin/vrfocusserver
+35.0,proc,Meta tracking,1953,sensors@1.0-ser,7964,7964,,,,/system/vendor/bin/hw/vendor.oculus.hardware.sensors@1.0-service
+35.0,proc,Meta tracking,1967,cameramuxmodese,3820,3820,,,,/system/bin/cameramuxmodeservice
+35.0,proc,Meta tracking,1969,calibrationserv,4032,4032,,,,/system/bin/calibrationserver
+35.0,proc,Meta tracking,1988,Binder:1988_2,11564,5471,4088,7032,0,/system/bin/runtimeipcbroker
+35.0,proc,Meta tracking,2009,trackingservice,71340,58889,40912,15452,0,/system/bin/trackingservice
+35.0,map,Meta tracking,2009,[anon:libc_malloc],,22056,,,,trackingservice
+35.0,map,Meta tracking,2009,/system/lib64/libtrackingengines.so,,11732,,,,trackingservice
+35.0,proc,Meta tracking,2017,q1anchord,10096,6395,6072,4024,280,/usr/bin/python3 /usr/local/sbin/q1anchord
+35.0,proc,Meta tracking,2020,Binder:2020_2,11028,4931,3928,7068,0,/data/local/tmp/q1trackd serve 500
+35.0,proc,Meta tracking,2084,Binder:2084_2,11060,4959,3956,7076,0,/data/local/tmp/q1handsd serve 90
+35.0,proc,"System (systemd, network, ssh)",2173,wpa_supplicant,5804,5804,,,,/usr/bin/wpa_supplicant -u -s -O /run/wpa_supplicant
+35.0,proc,Monado,2197,monado-service,27112,16017,10668,14616,0,/opt/monado/bin/monado-service
+35.0,gpu,Monado,2197,monado-service,5904,149200,128800,4600,
+35.0,proc,"System (systemd, network, ssh)",2299,systemd,8992,3805,2716,6268,760,/usr/lib/systemd/systemd --user
+35.0,proc,Other,2301,(sd-pam),112,112,,,,(sd-pam)
+35.0,proc,Other,2324,pw-link,2912,2912,,,,pw-link -l -m
+35.0,proc,"System (systemd, network, ssh)",2325,dbus-broker-lau,1848,1848,,,,/usr/bin/dbus-broker-launch --scope user
+35.0,proc,"System (systemd, network, ssh)",2326,dbus-broker,1904,1904,,,,dbus-broker --log 11 --controller 10 --machine-id def1776761144061a83c4f2ffe9a8d90 --max-bytes 100000000000000 --max-fds
+35.0,proc,Audio,2328,pipewire,10892,7613,6688,3656,60,/usr/bin/pipewire
+35.0,proc,Audio,2329,wireplumber,9132,4654,3536,4884,56,/usr/bin/wireplumber
+35.0,proc,Passthrough / our VR tools,2388,python3,15624,8334,7716,7892,6312,/usr/bin/python3 -u /usr/local/sbin/q1-steamos-manager
+35.0,proc,Desktop apps,2396,xdg-permission-,3608,3608,,,,/usr/lib/xdg-permission-store
+35.0,proc,"System (systemd, network, ssh)",2412,systemd,8604,3546,2580,6024,884,/usr/lib/systemd/systemd --user
+35.0,proc,Other,2414,(sd-pam),172,172,,,,(sd-pam)
+35.0,proc,"System (systemd, network, ssh)",2438,bash,2320,2320,,,,-bash
+35.0,proc,Passthrough / our VR tools,2928,python3,15244,9660,9056,6184,3600,/usr/bin/python3 -u /usr/local/lib/q1qam/q1qamd
+35.0,proc,Other,2949,quest1-powerbut,7228,7228,,,,/usr/bin/python3 /usr/local/sbin/quest1-powerbutton
+35.0,proc,SteamVR,2954,vrserver,58216,40857,30040,21864,0,/opt/steamvr/bin/linuxarm64/vrserver --keepalive
+35.0,gpu,SteamVR,2954,vrserver,608,40800,20400,504,
+35.0,proc,Passthrough / our VR tools,2956,q1-ptprovider,16492,6026,3996,12452,0,/usr/local/bin/q1-ptprovider
+35.0,proc,Desktop apps,2960,xdg-desktop-por,10508,4512,3032,6768,0,/usr/lib/xdg-desktop-portal
+35.0,proc,Passthrough / our VR tools,2963,q1-camoverlay,11524,4172,3740,7772,0,/usr/local/bin/q1-camoverlay
+35.0,proc,Passthrough / our VR tools,2967,q1-handviz,9212,1874,1440,7760,0,/usr/local/bin/q1-handviz
+35.0,proc,Passthrough / our VR tools,2971,q1-pairing,9084,1844,1400,7652,0,/usr/local/bin/q1-pairing
+35.0,proc,Passthrough / our VR tools,2973,q1-perfhud,9120,1777,1336,7760,0,/usr/local/bin/q1-perfhud
+35.0,proc,Desktop apps,2985,xdg-document-po,3932,3932,,,,/usr/lib/xdg-document-portal
+35.0,proc,Other,3003,fusermount3,656,656,,,,"fusermount3 -o rw,nosuid,nodev,fsname=portal,auto_unmount,subtype=portal -- /run/user/1000/doc"
+35.0,proc,Desktop apps,3013,xdg-desktop-por,24984,10626,7752,17088,724,/usr/lib/xdg-desktop-portal-gtk
+35.0,proc,Other,3033,at-spi-bus-laun,4420,4420,,,,/usr/lib/at-spi-bus-launcher
+35.0,proc,"System (systemd, network, ssh)",3040,dbus-broker-lau,1748,1748,,,,/usr/bin/dbus-broker-launch --config-file=/usr/share/defaults/at-spi2/accessibility.conf --scope user
+35.0,proc,"System (systemd, network, ssh)",3041,dbus-broker,1084,1084,,,,dbus-broker --log 10 --controller 9 --machine-id def1776761144061a83c4f2ffe9a8d90 --max-bytes 100000000000000 --max-fds 
+35.0,proc,Other,3047,at-spi2-registr,4464,4464,,,,/usr/lib/at-spi2-registryd --use-gnome-session
+35.0,proc,Steam Link VR / streaming,3053,q1screencast,3268,3268,,,,/usr/local/bin/q1screencast
+35.0,proc,Audio,3059,pipewire-pulse,11500,8458,7852,3368,408,/usr/bin/pipewire-pulse
+35.0,proc,Other,3099,quest1-volkeys,6588,6588,,,,/usr/bin/python3 /usr/local/bin/quest1-volkeys
+35.0,proc,Other,3494,udisksd,13476,8557,6796,5256,0,/usr/lib/udisks2/udisksd
+35.0,proc,SteamVR,3519,vrcmd,10376,2692,1648,8188,0,/opt/steamvr/bin/linuxarm64/vrcmd --waitforquit
+35.0,proc,SteamVR,3571,vrcompositor,275584,251024,152408,30548,0,/opt/steamvr/bin/linuxarm64/vrcompositor
+35.0,map,SteamVR,3571,/dev/kgsl-3d0,,83968,,,,vrcompositor
+35.0,map,SteamVR,3571,[anon],,60328,,,,vrcompositor
+35.0,map,SteamVR,3571,[anon],,32772,,,,vrcompositor
+35.0,map,SteamVR,3571,[anon],,21848,,,,vrcompositor
+35.0,map,SteamVR,3571,[anon],,19376,,,,vrcompositor
+35.0,gpu,SteamVR,3571,vrcompositor,385624,295812,220260,296828,
+35.0,proc,Passthrough / our VR tools,3621,q1apps,9712,1537,864,8816,840,/usr/local/bin/q1apps
+35.0,proc,SteamVR,3625,vrdashboard,20940,7800,5320,15572,0,/opt/steamvr/bin/linuxarm64/vrdashboard
+35.0,proc,SteamVR web (vrwebhelper),3628,vrwebhelper,154216,105645,53788,70000,0,"./vrwebhelper -lang=""en_us"" -forceOnPaint=cpu"
+35.0,map,SteamVR web (vrwebhelper),3628,[heap],,27248,,,,vrwebhelper
+35.0,map,SteamVR web (vrwebhelper),3628,/dev/kgsl-3d0,,14976,,,,vrwebhelper
+35.0,map,SteamVR web (vrwebhelper),3628,/dev/kgsl-3d0,,12660,,,,vrwebhelper
+35.0,map,SteamVR web (vrwebhelper),3628,/opt/steamvr/bin/vrwebhelper/linuxarm64/libcef.so,,9108,,,,vrwebhelper
+35.0,gpu,SteamVR web (vrwebhelper),3628,vrwebhelper,294172,93932,46966,266488,
+35.0,proc,SteamVR web (vrwebhelper),3650,vrwebhelper,18652,6797,12340,18164,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-zygote-sandbox --no-sandbox --log-severity=disabl
+35.0,proc,SteamVR web (vrwebhelper),3651,vrwebhelper,18640,3887,12328,18156,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-sandbox --log-severity=disable --user-agent-produ
+35.0,proc,SteamVR web (vrwebhelper),3710,vrwebhelper,16864,5763,14148,14460,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-sandbox --log-severity=disable --user-agent-produ
+35.0,proc,SteamVR web (vrwebhelper),3715,vrwebhelper,24260,16355,15092,8988,0,/proc/self/exe --type=utility --utility-sub-type=network.mojom.NetworkService --lang=en-US --service-sandbox-type=none -
+35.0,map,SteamVR web (vrwebhelper),3715,/opt/steamvr/bin/vrwebhelper/linuxarm64/libcef.so,,9108,,,,vrwebhelper
+35.0,proc,SteamVR web (vrwebhelper),3730,vrwebhelper,104744,73727,67556,44364,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-sandbox --log-severity=disable --user-agent-produ
+35.0,map,SteamVR web (vrwebhelper),3730,[anon:v8],,27640,,,,vrwebhelper
+35.0,map,SteamVR web (vrwebhelper),3730,/opt/steamvr/bin/vrwebhelper/linuxarm64/libcef.so,,10982,,,,vrwebhelper
+35.0,proc,SteamVR web (vrwebhelper),3751,vrwebhelper,77888,47872,14372,57496,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-zygote-sandbox --no-sandbox --log-severity=disabl
+35.0,proc,SteamVR,3819,vrdashboard-run,1772,1772,,,,/bin/sh /usr/local/lib/holo/vrdashboard-run
+35.0,proc,SteamVR web (vrwebhelper),3852,vrwebhelper,21036,13912,13304,7704,0,/proc/self/exe --type=utility --utility-sub-type=audio.mojom.AudioService --lang=en-US --service-sandbox-type=none --no-
+35.0,map,SteamVR web (vrwebhelper),3852,/opt/steamvr/bin/vrwebhelper/linuxarm64/libcef.so,,9108,,,,vrwebhelper
+35.0,proc,Passthrough / our VR tools,4360,python3,16216,10899,10352,5864,92,/usr/bin/python3 -u /usr/local/sbin/q1-steamui-patch
+35.0,proc,Steam client,4363,steam-q1,1796,1796,,,,/bin/bash /usr/local/bin/steam-q1 -gamepadui -steamos3 -steamdeck -steamframe -pipewire -skipinitialbootstrap
+35.0,proc,Steam client,4380,steam,196716,167034,111216,36720,0,/home/steamos/.local/share/Steam/steamrtarm64/steam -cef-disable-gpu-sandbox -gamepadui -steamos3 -steamdeck -steamframe
+35.0,map,Steam client,4380,[heap],,52156,,,,steam
+35.0,map,Steam client,4380,/home/steamos/.local/share/Steam/steamrtarm64/steamclient.so,,17448,,,,steam
+35.0,map,Steam client,4380,/home/steamos/.local/share/Steam/steamrtarm64/steamui.so,,13852,,,,steam
+35.0,map,Steam client,4380,[anon],,11236,,,,steam
+35.0,map,Steam client,4380,[anon],,9960,,,,steam
+35.0,map,Steam client,4380,[anon],,8532,,,,steam
+35.0,proc,Steam UI (steamwebhelper),4443,steamwebhelper,428476,355463,140988,93108,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper -nocrashdialog -lang=en_US -cachedir=/home/steamos/.local/s
+35.0,map,Steam UI (steamwebhelper),4443,/dev/kgsl-3d0,,117120,,,,steamwebhelper
+35.0,map,Steam UI (steamwebhelper),4443,[heap],,40736,,,,steamwebhelper
+35.0,map,Steam UI (steamwebhelper),4443,/home/steamos/.local/share/Steam/steamrtarm64/libcef.so,,26069,,,,steamwebhelper
+35.0,map,Steam UI (steamwebhelper),4443,/dev/shm/u1000-Shm_7caf2d56,,25384,,,,steamwebhelper
+35.0,map,Steam UI (steamwebhelper),4443,/dev/shm/u1000-Shm_65c2b4a8,,24890,,,,steamwebhelper
+35.0,map,Steam UI (steamwebhelper),4443,[anon],,11712,,,,steamwebhelper
+35.0,gpu,Steam UI (steamwebhelper),4443,steamwebhelper,308680,57172,28586,,
+35.0,proc,Steam UI (steamwebhelper),4463,steamwebhelper,44484,17443,12876,31608,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-zygote-sandbox --no-sandbox --enable-cra
+35.0,map,Steam UI (steamwebhelper),4463,/home/steamos/.local/share/Steam/steamrtarm64/libcef.so,,9108,,,,steamwebhelper
+35.0,proc,Steam UI (steamwebhelper),4464,steamwebhelper,44572,8297,12940,43972,0,"/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-sandbox --enable-crash-reporter=, --chan"
+35.0,proc,Steam UI (steamwebhelper),4493,steamwebhelper,221204,179515,48672,51596,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=gpu-process --disable-gpu-sandbox --no-sandbox --ena
+35.0,map,Steam UI (steamwebhelper),4493,[heap],,28304,,,,steamwebhelper
+35.0,map,Steam UI (steamwebhelper),4493,/home/steamos/.local/share/Steam/steamrtarm64/libcef.so,,9108,,,,steamwebhelper
+35.0,gpu,Steam UI (steamwebhelper),4493,steamwebhelper,211992,0,0,207600,
+35.0,proc,Steam UI (steamwebhelper),4495,steamwebhelper,57048,24372,15348,39532,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=utility --utility-sub-type=network.mojom.NetworkServ
+35.0,map,Steam UI (steamwebhelper),4495,/home/steamos/.local/share/Steam/steamrtarm64/libcef.so,,9108,,,,steamwebhelper
+35.0,proc,Steam UI (steamwebhelper),4496,steamwebhelper,21860,7125,15060,18992,0,"/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-sandbox --enable-crash-reporter=, --chan"
+35.0,proc,SteamVR web (vrwebhelper),4620,vrwebhelper,87004,49477,37620,57328,0,/opt/steamvr/bin/vrwebhelper/linuxarm64/vrwebhelper --type=zygote --no-sandbox --log-severity=disable --user-agent-produ
+35.0,map,SteamVR web (vrwebhelper),4620,/opt/steamvr/bin/vrwebhelper/linuxarm64/libcef.so,,10675,,,,vrwebhelper
+35.0,proc,Steam UI (steamwebhelper),4657,steamwebhelper,380892,350032,321776,45960,0,"/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-sandbox --enable-crash-reporter=, --chan"
+35.0,map,Steam UI (steamwebhelper),4657,[anon:v8],,86396,,,,steamwebhelper
+35.0,map,Steam UI (steamwebhelper),4657,[anon:partition_alloc],,31688,,,,steamwebhelper
+35.0,map,Steam UI (steamwebhelper),4657,/home/steamos/.local/share/Steam/steamrtarm64/libcef.so,,27352,,,,steamwebhelper
+35.0,map,Steam UI (steamwebhelper),4657,[heap],,21900,,,,steamwebhelper
+35.0,map,Steam UI (steamwebhelper),4657,[anon],,8440,,,,steamwebhelper
+35.0,map,Steam UI (steamwebhelper),4657,[anon],,8232,,,,steamwebhelper
+35.0,proc,Steam UI (steamwebhelper),4723,steamwebhelper,49812,19882,14392,35176,0,/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=utility --utility-sub-type=audio.mojom.AudioService 
+35.0,map,Steam UI (steamwebhelper),4723,/home/steamos/.local/share/Steam/steamrtarm64/libcef.so,,9108,,,,steamwebhelper
+35.0,proc,Steam UI (steamwebhelper),4876,steamwebhelper,48048,20892,19552,40472,0,"/home/steamos/.local/share/Steam/steamrtarm64/steamwebhelper --type=zygote --no-sandbox --enable-crash-reporter=, --chan"
+35.0,map,Steam UI (steamwebhelper),4876,/home/steamos/.local/share/Steam/steamrtarm64/libcef.so,,8764,,,,steamwebhelper
+35.0,proc,Other,66394,timeout,400,400,,,,timeout 100 python3 /tmp/memprof.py sample /tmp/memprof-idle2.csv 40 5.0
+35.0,proc,Other,66396,python3,22296,16941,14772,5912,0,python3 /tmp/memprof.py sample /tmp/memprof-idle2.csv 40 5.0
+35.0,proc,Other,66853,sleep,656,656,,,,sleep 2

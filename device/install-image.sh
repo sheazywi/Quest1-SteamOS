@@ -118,15 +118,31 @@ sh holo-passthrough.sh install
 sh holo-perf.sh
 sh holo-cpuset.sh
 sh holo-battery.sh install
+sh holo-small.sh install
 sh holo-chargesound.sh install
 sh holo-frame-perf.sh install
 sh holo-pairing.sh install
 sh holo-hands.sh install
 sh holo-qam.sh install
+sh orbit-access.sh
+sh orbit-recovery.sh
+sh holo-native-services.sh install
 sh holo-bluetooth.sh install
 sh holo-desktop.sh install
+if [ -x /usr/local/lib/q1-panel ] || [ -x /usr/local/lib/q1-dashboard ]; then
+	install -Dm755 q1-dashboard /usr/local/bin/q1-dashboard
+	install -Dm644 q1-dashboard.desktop /usr/share/applications/q1-dashboard.desktop
+	if [ -x /usr/local/lib/q1-panel ]; then sh holo-quest-home.sh; fi
+fi
 sh holo-flatpak-gpu.sh install
 sh holo-bootsplash.sh install
+# the flashed slot marked successful at each boot, or the bootloader falls back to the other slot after a few
+sh holo-bootslot.sh install
+# q1-update: the on-headset updater (no reinstall) and its check after the reboot
+bash q1-update.sh install
+# the shared restart lock that the device/ scripts and AGENTS.md send every restart through: a full install had
+# none (2026-12-11, `/root/q1restart.sh: No such file`), so no worker could follow that rule
+install -Dm755 q1restart.sh /root/q1restart.sh
 
 # --- the SteamVR driver: registered for steamos like `vrpathreg adddriver` does ------------------------------
 H=/home/steamos/.config/openvr

@@ -63,7 +63,7 @@ stays installed and untouched. Rebooting the headset brings it back.
 | Video decode | Hardware H.264 and HEVC (FFmpeg, VLC); H.264 in Chromium (YouTube up to 1080p60) |
 | Steam Link | PC games streamed in 2D and in VR, decoded in hardware ([streaming](docs/streaming.md)) |
 | Spectator | Steam's "share your view" |
-| Access | SSH over USB or Wi-Fi, serial console over USB |
+| Access | [Wi-Fi management and USB pairing](docs/wireless.md), SSH, serial console over USB |
 
 ## How it works
 
@@ -123,6 +123,7 @@ the headset they are used from its own partitions, mounted read-only.
 | Page | Contents |
 | --- | --- |
 | [Steam Frame stack](docs/steamframe-stack.md) | How the Steam Frame's software is put together, and what the Quest needs from it |
+| [Steam web processes](docs/steam-web-processes.md) | vrdashboard, vrwebhelper and steamwebhelper: launch chain, overlay config, the VRHTML JavaScript bridge |
 | [SteamVR port](docs/steamvr-port.md) | Running Valve's arm64 SteamVR on the Quest 1 |
 | [Steam on the GPU](docs/steam-gpu.md) | The Steam client UI on the Adreno |
 | [Adreno Vulkan extensions](docs/adreno-vk-extensions.md) | The Adreno 540 driver's hidden extensions and timeline semaphores |

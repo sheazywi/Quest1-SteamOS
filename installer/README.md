@@ -92,8 +92,11 @@ flashes from the PC, and the PC keeps the finished image: re-flashing or repairi
 
    Tested 2026-11-04 in WSL 2 (the arm64 chroot through qemu-user) on the files `prepare.py` staged.
 4. **Flash** from the PC (`adb`/`fastboot` reboot to the bootloader): `fastboot flash userdata` with the
-   sparse image (fastboot splits it to the bootloader's download size), our boot image to `boot_a` and
-   `boot_b`, `system_a`/`system_b` erased, slot `a` active. Cost of the round trip: ~8-10 GB back over
+   sparse image (fastboot splits it to the bootloader's download size), our boot image to the boot partition
+   of the slot Android runs Meta's last build from, `system_a`/`system_b` erased, that slot active (QuestStack
+   leaves v29 firmware on the other slot; booting SteamOS there was a failed install, 2026-12-10). SteamOS marks
+   its slot successful at each boot (`device/holo-bootslot.sh`): the bootloader otherwise counts the boots down
+   and falls back to the other slot. Cost of the round trip: ~8-10 GB back over
    USB and as much free space on the PC, about 10 more minutes. **Never touched:** the boot chain and firmware
    (`xbl`, `abl`, `tz`, `rpm`, `hyp`, `pmic`, `keymaster`, `cmnlib*`, `devcfg`, `ovrtz`, `modem`,
    `bluetooth`...) and the per-device data (`persist`, `private` = the calibration the tracking reads,
@@ -125,6 +128,17 @@ The user must not reinstall for each improvement. The system is split so that ea
   headset itself, later) compares it with `/usr/lib/quest1/version` on the headset over the USB network
   while SteamOS runs, pushes the changed components and runs their install scripts. A new kernel/initramfs
   is written to `boot_a`/`boot_b` the same way.
+  `device/q1-update.sh` (2026-12-10, installed as `q1-update`) is that updater, run on the headset over Wi-Fi:
+  `q1-update check | run | rollback | status`. `run` fetches the latest commit of the repository, adds missing Holo
+  packages, re-runs the base setup, our SteamVR edits, our binaries (the prebuilt branch when it was built from the
+  same commit, else built on the headset) and every install script, saves what it replaces in `/home/q1-update`,
+  then reboots; `q1-update-verify.service` rolls back by itself if Monado, SteamVR or Steam are not up 5 minutes
+  after the reboot, or if two boots do not get that far. Steam's library and the user's data are not touched.
+  Not run on a headset yet.
+  `tools/update-native.sh` is the smaller, binaries-only version of it, for an archive built elsewhere: it takes
+  an archive from `tools/build-native.sh` (built from the same commit as the image's `/usr/lib/quest1/repo`), stops
+  the stack, keeps a copy of what it replaces in `/home/q1-native-backup` and unpacks it (`--rollback` undoes it).
+  Worth it right after an install: the `prebuilt` branch lags behind the scripts the image was built with.
 - **Steam** updates itself, as on a Steam Deck. **SteamVR** comes with a newer Frame image: the app offers it.
 - **Holo base:** a new Holo release means a rebuild of the root file system; `/home` (the Steam library,
   settings) is kept on its own subvolume or partition so that a rebuild does not lose it. To decide.
@@ -193,6 +207,34 @@ language, time zone, network, update), wrote the key at its end and asked for th
 again, one click), then the login and the library (`"CompletedOOBE" "1"` written then).
 The language list showed boxes for Chinese, Japanese and Korean: `noto-fonts-cjk` is now in `device/packages.txt`
 (the Frame has it too).
+
+2026-12-10, a failed install on a headset unlocked with QuestStack (back in the bootloader, the VR side closing):
+two causes found by reading the scripts, fixed, not yet run on a headset:
+- the app always ran `fastboot set_active a`, and `holo-android-blobs` always used `_a`. QuestStack leaves v29
+  firmware on the slot it was not booted from; with a live slot b, SteamOS booted on v29 firmware. The app now
+  stays on the slot Android runs Meta's last build from, and the scripts use the booted slot
+  (`androidboot.slot_suffix`).
+- nothing marked the flashed slot successful (Android's boot_control HAL does it at each boot), so the bootloader
+  counted the boots down and fell back to the other slot. `quest1-boot-success.timer` (`device/holo-bootslot.sh`,
+  qbootctl from `tools/build-native.sh`) marks it 2 minutes after each boot of a full install. To check on the
+  headset: `holo-bootslot status` after a boot, then `fastboot getvar slot-successful:<slot>` = yes.
+
+2026-12-10, `q1-update` made safer after four failed runs on a headset (code read, not yet run on the headset; branch
+`boot-reliability`):
+- A rollback gives files back, never the bootloader's retry count: a slot not marked successful loses one retry at each
+  boot, and the slot the PC installer flashed falls back to the other one (system erased: fastboot) at zero. The
+  update now marks the booted slot successful before it changes anything (when qbootctl is there), right after
+  unpacking our binaries (the older archives lack it) and when the new version is checked. `holo-bootslot status` reads
+  the bootloader's bits (retries, successful, unbootable) from the GPT, read-only, without qbootctl.
+- `die`, Ctrl-C and SIGTERM after the backup now roll back (before, only a failing command did: "the network is gone"
+  left a half-updated system); SIGHUP is ignored and the output is in `/home/q1-update/last-run.log` (an ssh session
+  lost with the Wi-Fi ended run 4's updater); `inprogress` in the pending file makes the next boot roll back an
+  update that never reached its end (power loss, freeze).
+- The shim that makes `systemctl start` a no-op during an update also caught the "restart NetworkManager" calls: they
+  use `/usr/bin/systemctl` now, and a watcher reconnects the Wi-Fi while the update runs.
+- A run first switches to the updater of the version it downloaded, so a fix to `q1-update` applies at once.
+- A rollback no longer deletes or restores the Wi-Fi networks saved since, the machine id, the user database or
+  the ssh host keys.
 
 ## The app
 

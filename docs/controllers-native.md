@@ -258,7 +258,7 @@ SteamVR controllers:
   animations: the Quest models move `/input/joystick` and the left `/input/x`, `/input/y`). SteamVR takes the
   dashboard bindings of `oculus_touch` from its own Oculus driver, so the driver selects ours
   (`quest1_touch_vrcompositor_bindings.json`, setting `oculus_touch_250820_CurrentURL_steamvrinput`) unless the
-  user picked another. Laser always shown, trigger clicks, Menu (left) or Oculus (right) = system (dashboard,
+  user picked another. Laser always shown, trigger clicks, Menu (left) = application menu, Oculus (right) = system (dashboard,
   double click = room view, held 1 s = SteamVR's quick recenter `/actions/quickrecenter/in/Recenter`, the Frame's
   binding), A/X home, B/Y back, grips middle click and laser hand, sticks scroll, locomotion and
   room setup (floor adjust, A/X accept, B/Y back). No gamepad mode (user, 2026-11-07: it does not suit these
@@ -292,6 +292,26 @@ SteamVR controllers:
   from `/sys/class/power_supply/battery`. Steam's VR UI shows `/user/head`'s level with a percentage
   in the dashboard bar (it hides the UPower system battery while VR runs) and the controllers in
   the quick access device list (in the bar only when at 25 % or less).
+
+### Separate game and SteamVR buttons (2026-12-12)
+
+Only right Oculus drives dashboard, room view and quick recenter. Left Menu
+keeps the existing Touch system component because Steam Link reads that exact
+path for the PC menu slot. Legacy local apps receive ApplicationMenu from
+left Menu as well as Y. Games with custom actions control their own bindings.
+Run `python tools/headset-dev/check-touch-bindings.py` to check both routes.
+After reloading SteamVR and Steam on Quest, simulated left presses left the
+dashboard open when open and closed when closed. Right presses closed and
+reopened it with both simulated controllers kept connected. Some shorter
+connection trials missed the toggle.
+
+An OpenVR scene using GetControllerState received Y alone with SteamVR's
+stock Touch binding. The driver now also exposes left Menu as
+`/input/menu/click`. With the Quest legacy binding selected, the scene
+received ApplicationMenu (mask 0x2) for both Menu and Y in 11 and 12 samples
+respectively. Menu kept the dashboard closed. A separate registration test
+verified automatic selection by q1apps and preservation of a custom URL.
+Physical presses, recentering and a streamed PC game still need testing.
 
 ### The Oculus and Menu buttons while the controller moves (2026-11-16)
 

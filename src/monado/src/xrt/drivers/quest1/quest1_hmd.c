@@ -29,6 +29,7 @@
 #include "util/u_device.h"
 #include "util/u_distortion_mesh.h"
 #include "../../compositor/main/quest1_lens_decenter.h"
+#include "../../compositor/main/quest1_refresh.h"
 #include "util/u_logging.h"
 #include "util/u_misc.h"
 #include "util/u_time.h"
@@ -68,7 +69,6 @@ DEBUG_GET_ONCE_BOOL_OPTION(quest1_meta_velocity, "QUEST1_META_VELOCITY", true)
 
 #define Q1_PANEL_W 1440
 #define Q1_PANEL_H 1600
-#define Q1_REFRESH_HZ 72
 //! SCHED_FIFO priority of the thread that takes q1trackd's poses (see meta_thread)
 #define QUEST1_META_RT_PRIO 52
 
@@ -1111,7 +1111,7 @@ setup_display(struct quest1_hmd *h)
 
 	hmd->screens[0].w_pixels = 2 * Q1_PANEL_W;
 	hmd->screens[0].h_pixels = Q1_PANEL_H;
-	hmd->screens[0].nominal_frame_interval_ns = U_TIME_1S_IN_NS / Q1_REFRESH_HZ;
+	hmd->screens[0].nominal_frame_interval_ns = U_TIME_1S_IN_NS / q1_panel_rate();
 	hmd->view_count = 2;
 
 	// Meta's runtime: up 47°, down 53°, outer 52°, inner 42°.

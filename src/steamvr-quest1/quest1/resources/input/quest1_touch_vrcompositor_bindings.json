@@ -5,21 +5,12 @@
 	"category": "steamvr_input",
 	"controller_type": "oculus_touch",
 	"name": "Quest 1 Touch: SteamVR dashboard",
-	"description": "Menu (left) or Oculus (right) button toggles the dashboard, a double click (second press within 0.4 s of the first, SteamVR's default 0.25 being too short for a pinched double click) the camera view (passthrough), held 1 s recenters (as on the Steam Frame); trigger clicks; stick scrolls; A/X home, B/Y back; the laser is always shown (no gamepad mode)",
-	"options": {},
+	"description": "Left Menu is reserved for games. The right Oculus button toggles the dashboard, a double click (second press within 0.4 s of the first, SteamVR's default 0.25 being too short for a pinched double click) the camera view (passthrough), held 1 s recenters (as on the Steam Frame); trigger clicks; stick scrolls; A/X home, B/Y back; the laser is always shown (no gamepad mode)",
+	"options": { "mirror_actions": false },
 	"simulated_actions": [],
 	"bindings": {
 		"/actions/system": {
 			"sources": [
-				{
-					"path": "/user/hand/left/input/system",
-					"mode": "complex_button",
-					"parameters": { "double_press_delay": "0.4" },
-					"inputs": {
-						"single": { "output": "/actions/system/in/toggledashboard" },
-						"double": { "output": "/actions/system/in/toggleroomview" }
-					}
-				},
 				{
 					"path": "/user/hand/right/input/system",
 					"mode": "complex_button",
@@ -33,14 +24,6 @@
 		},
 		"/actions/quickrecenter": {
 			"sources": [
-				{
-					"path": "/user/hand/left/input/system",
-					"mode": "button",
-					"parameters": { "long_press_delay": 1.0, "long_press_expiry": 4.0 },
-					"inputs": {
-						"long": { "output": "/actions/quickrecenter/in/Recenter" }
-					}
-				},
 				{
 					"path": "/user/hand/right/input/system",
 					"mode": "button",

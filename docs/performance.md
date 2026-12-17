@@ -250,6 +250,24 @@ back to 4-7. Installed and checked again: wait 178-263 ms, library 1.79-2.01 s, 
 
 What is left is Valve's React on one A73 core at 2.3 GHz: halving it needs less work in Valve's code (not ours to
 change) or a faster core.
+## 2026-12-10: Valve's `:root:has()` accent rules rewritten in Steam's VR window
+
+The 2026-12-05 lead (below, "a click in Steam's VR window"): sp.css's 70 rules `:root:has(.<theme box> > div[data-accent-color=X]),
+:root [data-accent-color=X] {...}` (accent, dull and body-text colours) make Blink restyle from the root on any insertion
+or class change that might affect them. It was not shipped because rewriting the rules in every Steam window copies
+sp.css's rules in each (+5-9 MB a window, ~10 windows). Only the VR window (`SteamVR` target) restyles on clicks, so
+`q1-steamui-patch` now rewrites them there alone: each `:root:has(...)` part becomes `:root[data-q1h-accent-color=X]`,
+and the patch keeps those attributes on `<html>` equal to the theme box's child (MutationObserver on the box and its
+direct children only, plus a 1 s check for a new box). The rule list is read from the sheet, not hard-coded: hashed
+class names that change with Steam updates are found again; a build without such rules leaves the page alone ("none").
+
+Measured on the PC only (no headset that day), headless Chromium 1243 with the same 70 rules inside a generated
+21.5k-rule sheet and a 19k-node page: 200 nodes inserted then styled 73-75 ms -> 0.7 ms; 1.6k-node page 4.6-4.9 ->
+0.8-1.1 ms; class toggles on 100 elements 0.2 ms in both. Colours: an element outside the theme box followed an accent
+change (blue -> mauve -> blue) with and without the patch. End to end: the service's own CDP client patched a page
+titled `SteamVR` ("patched 70", then "ok"). **To check on the headset:** the click bench of 2026-12-05 (the renderer
+main thread's run and wait from `schedstat`, home -> library and back, 8 clicks A/B), Steam's renderer memory before
+and after (expect +5-9 MB), and the accent colours of menus and toasts in the VR window.
 
 ## 2026-12-04 (evening): the GPU per frame, with 90 Hz in mind
 
@@ -928,6 +946,13 @@ it calms down. `q1-wifipower` (device/holo-wifi.sh) reads wlan0's byte counters 
 after 30 s below 128 kB/s, set again every 30 s (a reconnection brings the driver's default back). Checked: 150 MB
 sent over SSH turned it off within 2 s, and it came back on ~45 s after the transfer.
 
+2026-12-10: every 0.5 s, and held off while Steam Link VR submits pictures (the submit count vrlink's shim keeps in
+`/dev/shm/quest1-vrlink-poses`), and for 30 s after the last one. With power saving on, the frame after an 80 ms
+pause lost 147 of its 180 datagrams (docs/streaming.md, "Stalls of 1-3 s worn"), the first burst of each stream came
+while it was still on, and a still scene under 128 kB/s for 30 s could turn it back on mid-stream. Checked off the
+headset only (the loop with stub counters and `iw`: off within one 0.5 s tick of a submit); to check on the headset:
+`journalctl -u q1-wifipower` shows "off" within a second of a stream's start, and no "on" until 30 s after it ends.
+
 ## 2026-11-11: heat: CPUs at top clock, the telemetry HAL in a loop, a fan with two speeds
 
 The headset got very hot and the fan jumped to full now and then (user). Measured with Steam Link VR streaming:
@@ -1551,3 +1576,159 @@ left moved to the GitHub issues on 2026-12-15.
 - A GPU page fault in a steamwebhelper (2026-11-12 20:28, during a stream) took vrcompositor's device with it
   (`vkQueueSubmit` -4): SteamVR restarted by itself. Again at 21:48, same fault address: the layer's "q1 display
   done" thread spun at 93 % in its fence wait for 5 s, then VK_ERROR_DEVICE_LOST and vrcompositor aborted.
+
+## 2026-12-10: q1-hangwatch logs memory every 5 s under pressure (branch perf-power, not run on a headset)
+
+The freezes of 2026-12-05 and 2026-12-08 left nothing to read: q1-hangwatch's heartbeat is once a minute, and Steam
+staging 1.1 GB of a compatibility tool plus a game's download took the headset down within minutes. Below 500 MB of
+available memory it now logs every 5 s a `q1hang: MEMORY avail ... free ... cached ... dirty ... writeback ... shmem ...
+swap used ... | <the four biggest processes by resident memory>` line to the kernel log (pstore keeps it across the
+reboot). Read it first after the next freeze: `dmesg | grep 'q1hang: MEMORY'` or the console-ramoops from Android.
+It tells whether the growth is a process (which one), the file cache and dirty pages (writeback), or shmem.
+
+## 2026-12-11: let Steam start once the video nodes are usable
+
+At 62.6 s uptime, `quest1-video-nodes.service` was the only running startup job, with Steam,
+SteamVR and 12 other jobs waiting. Both video aliases existed by 74.7 s. We did not measure
+when the nodes first became usable, so this does not establish how much of the wait was avoidable.
+
+The service now checks both Frame device names as steamos, including their targets, character
+device type and read/write access. If either fails it requests udev processing of just video32
+and video33 and rechecks every 250 ms. This avoids waiting for the retriggered events to finish
+if the initial events already provided both nodes. The 60 s timeout still allows one final
+non-blocking trigger, bounded to 3 s. The check does not open or decode on either device.
+
+Run `python3 tools/test-video-nodes.py` on Linux. The offline test substitutes temporary device
+links, a mock udev command and the invoking account. On hardware compare three boots per version
+using `systemd-analyze critical-chain steam.service` and the dashboard visibility timestamp.
+Check both aliases with `setpriv --reuid=steamos --regid=steamos --init-groups -- /usr/local/bin/q1-video-nodes check`,
+then confirm a real Steam Link stream decodes and Remote Play encodes. Hardware comparison pending.
+
+## 2026-12-11: Wi-Fi quiet time after a stream
+
+The two 30-second counters ran consecutively after the final submission. The same 60 quiet
+half-second intervals now cover both traffic and submissions. A new nonzero submission count
+turns off power saving even on the first poll. Reads of the network counters no longer fork
+a subshell, and the script skips od until the stream counter exists.
+
+The mock iw trace in `tools/test-power.py` switched off at tick 1, saw another submission at 31,
+reapplied off at 61 and switched on at 91. A burst at 92 held it off to 152. On the headset
+verify with `iw dev wlan0 get power_save` during a stream and after disconnect. For a battery
+comparison use the same unplugged standby interval, charge range, Wi-Fi and room temperature
+before and after. Compare charge consumed per hour and check for lost tracking on wake.
+
+## 2026-12-12: reclaim renderer memory after a page closes
+
+The renderer trimmer only checked for 32 MiB of resident growth since its last trim.
+A page could free a large heap allocation after that trim and leave RSS unchanged.
+The worker now checks for 32 MiB of additional free arena space too. Both baselines
+are refreshed after a trim. An atomic claim prevents two renderer threads from
+starting separate workers after a fork.
+
+The ordinary interval stays 15 seconds. The worker samples the first 512 bytes of
+/proc/meminfo once a second. Falling below 200 MiB available advances one heap
+check, with rearming at 232 MiB. The same heap thresholds apply. The existing
+memory guard and its thresholds are unchanged. A readable MemAvailable field is
+optional. This adds a once-per-second wakeup to each renderer with a trim thread.
+
+Linux host test, from src/memtrim:
+
+```sh
+gcc -std=gnu11 -O2 -Wall -Wextra -o /tmp/q1-trim-test quest1_memtrim_test.c -ldl -pthread
+/tmp/q1-trim-test
+/tmp/q1-trim-test pressure
+```
+
+The initial reproducer pinned a 1 MiB allocation and freed a 64 MiB page allocation
+after the startup trim. The old code stayed at 66 MiB resident and the fix reached
+2 MiB. The extended test keeps 40 MiB live. RSS went from 105 to 41 MiB twice,
+including reuse of the trimmed blocks. All touched live pages kept their values.
+Neither an unchanged interval nor an 8 MiB allocation triggered another trim.
+With simulated time and memory readings, the first release took 15 ticks normally
+and one under pressure. The actual trim calls took 14-29 ms on the host.
+
+On the headset compare the same Steam UI open/close sequence across builds three
+times. Check renderer PSS, MemAvailable, major faults and q1-memtrim timings before
+and after closing the page. Check dropped frames during a stream and idle CPU cost
+before drawing conclusions about headset performance.
+
+Native Quest 1 test (2026-12-12). The generated workload reclaimed 64 MiB twice
+in both modes, from 104 to 40 MiB, with the second release taking 7.4 ms. Pressure
+and elapsed seconds were simulated. After a Steam-only restart, nine web helpers
+mapped the new library and four trimmer threads were present. The decoder packet
+cache test also passed on-device with memfds. Both updated libraries were mapped
+by Steam. Live UI and ION savings have yet to be measured under the same workload.
+
+## Shorter real-time watchdog bursts (2026-12-12)
+
+The five-second thread scan ran at FIFO priority in one burst of 58-60 ms on the
+idle Quest. Normal tasks on that CPU cannot run during it. Check elapsed time
+between stat reads and sleep for 50 microseconds after about 4 ms. Schedule the
+next scan from the start of the current one. No threads or pressure checks are
+skipped. The slice is a target, since individual directory operations can take longer.
+
+The first experiment (2 ms slices and 1 ms sleeps) raised median CPU time from
+52 to 122 ms per scan. With the shorter sleep and 4 ms target, twelve alternating
+pairs of scans on the Quest, timed with thread_time between sleeps at normal
+priority, gave 62.1 to 58.5 ms CPU per scan and 62.1 to 10.2 ms median longest
+piece. Both returned a median 166 matching threads. The installed FIFO service's
+schedstat showed 14-15 runs per scan at about 60 ms total instead of one at about
+59 ms. Locked memory was 15,008 KiB against 14,996 before. This measures scheduling,
+not frame latency. Run python tools/test-hangwatch.py to check the selection logic.
+
+## Native watchdog (2026-12-12)
+
+The Rust watchdog in src/hangwatch and the Python fallback scan every five seconds.
+Report memory pressure on every scan below 500 MiB. An extra five-second test
+between completion times sometimes skipped a sample when scan duration varied.
+The native reader also checks thread start time before comparing reused IDs.
+
+On Quest 1 an optimized static ARM64 musl build passed three native tests.
+The first build stayed at normal priority. Using the Linux scheduler syscall
+restored FIFO 1, verified with sched_getscheduler and sched_getparam. In the
+same 30 seconds at FIFO 1, Python used 402.18 ms of CPU and locked 14,948 KiB.
+Rust used 271.28 ms and locked 708 KiB. The installed service locked 712 KiB
+and logged pressure at 543.79 and 548.79 seconds uptime. No freeze was induced.
+
+The native build uses Cargo when installed or accepts Q1_HANGWATCH_BIN as the
+absolute path to a cross-build. From src/hangwatch, set
+CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld and run
+`cargo build --locked --release --target aarch64-unknown-linux-musl`.
+The output is target/aarch64-unknown-linux-musl/release/q1-hangwatch.
+Without a native binary, holo-perf.sh uses the Python version.
+
+## 2026-12-12 — Six small background services
+
+The battery and Wi-Fi loops spawned shell utilities. Four mostly idle input
+and audio listeners kept Python interpreters resident. One Rust executable
+now runs in six independent units, preserving privileges and restart policies.
+On the same Quest boot, two idle 20-second samples gave these results.
+
+| Main process | Old PSS KiB | Rust PSS KiB | Old CPU ms | Rust CPU ms |
+| --- | ---: | ---: | ---: | ---: |
+| quest1-battery | 749 | 95 | 16.69 | 4.72 |
+| q1-wifipower | 430 | 86 | 38.64 | 9.27 |
+| quest1-volkeys | 968 | 53 | 0 | 0 |
+| quest1-powerbutton | 1114 | 53 | 0 | 0 |
+| quest1-jack | 1000 | 72 | 0 | 0 |
+| quest1-aecgate | 3928 | 87 | 0 | 0 |
+| Total | 8189 | 446 | 55.33 | 13.99 |
+
+Repeat as root with `timeout 40 python tools/headset-dev/small-service-usage.py`
+on the idle headset. Sum Pss in smaps and take the schedstat runtime delta.
+Children such as pw-link and busctl are excluded. The older processes had
+15,268 KiB swapped out and the new ones had zero. Their ages differed, so
+compare swap again after prolonged use. No streaming or battery-life result
+can be inferred from these numbers.
+
+Build as for the watchdog above from `src/small-services` with Rust 1.88+
+and pass the absolute path of the resulting q1-small as Q1_SMALL_BIN to
+tools/build-native.sh, or build with Cargo in the ARM64 root. Without either
+the image keeps the scripts. Five ARM64 tests passed on the Quest. Each
+unit was switched individually and had zero restarts during observation.
+
+For rollback, run `sh device/holo-small.sh fallback wifi` from the checkout
+on the headset, then
+`sh /root/q1restart.sh perf "restore Wi-Fi helper" systemctl restart q1-wifipower`.
+Use `install` to reselect Rust. The modes in table order are battery, wifi,
+volume, power, jack and echo. Only the ExecStart drop-in changes.

@@ -1,5 +1,55 @@
 # Direct scanout and 72 Hz reprojection
 
+## 2026-12-12 — Experimental Samsung boot timing
+
+The connected Quest reported SDC Lightman, a 60–72 Hz device tree, 72 Hz
+nominal and 638,426,880 Hz dynamic bit clock. The standard build stays at
+72 Hz. [UnLinked](https://github.com/Michy234/UnLinked) targets Windows
+Meta Link and Android. Neither controls MDSS on this SteamOS image.
+
+For an experimental RAM boot only, set `Q1_SDC_HZ=90` on the kernel step
+of tools/build-boot.sh in a separate build directory. Use that output for
+the image step. The Samsung-only transformation checks each original
+value before changing it. Timing values come from
+[TheCez's published panel change](https://github.com/TheCez/quest_kernel_build/blob/3a7ae6e81e759f377b11bacd2a6af8a218d7edde/q1_build/quest1-monterey-extra-patches/0002-True-90Hz-panel-timing-for-the-primary-DSI-display.patch).
+Do not use the stock Monado, Vulkan layer or driver with this experiment.
+Rebuild all three. The updated startup code requires both the Samsung 90 Hz
+device tree and a matching DSI bit clock to select the shorter period.
+The driver and Vulkan layer also accept measured 10.8–11.4 ms periods.
+That check sets software pacing only. It cannot revert hardware timings.
+
+The source transform passed against the pinned Samsung tree and rejected
+modified, AUO-labelled and already transformed input. The driver and layer
+cross-built. The 90 Hz kernel and Monado build have not run on hardware.
+There is no live 90 Hz switch. Before exposing one, compare measured fps,
+pixel clock, vsync intervals, dropped frames, temperatures and wake cycles
+to a stock boot. A 90 Hz label alone proves nothing. Stop streaming before
+testing. Use the stock RAM boot image for recovery. Never flash the test.
+
+## 2026-12-16 — 90 Hz on the headset
+
+First boot of the 90 Hz image (`fastboot boot`, nothing flashed), on the Samsung Lightman panel, about two
+minutes worn. Device tree 90, `dynamic_bitclk` 798,033,600, no MDSS underrun or timeout in dmesg, Monado and the
+layer at 90.000 Hz. The wearer's verdict on the picture is not recorded yet. The image also carries the kernel
+changes of 2026-12-01 to 12-05 (ION pool cap, kgsl-lazy, boot logo), which the kernel booted before did not.
+
+- Monado: warped + kept (not re-warped, head still) stayed at about 90 a second. Vsyncs missed: 34 as the
+  headset was put on, 3 six seconds later, none after. 4 late commits, at the start. Warp 2.1-2.2 ms of GPU
+  (max 3.4).
+- vrcompositor: 65-89 new frames a second, about 68 in the last minute. It does not fill 90. Frames shown a
+  period late (queued) reached 35 in a 2 s window.
+- `measured_fps` follows the commit rate (it drops when Monado keeps a frame): 89.7 in 10 of 24 worn samples,
+  69-89 in the others.
+- Hottest tsens 44 to 52 C while worn.
+
+Not measured: a 72 Hz run of the same scenes, the dashboard closed (it was shown nearly all the time), GPU load
+(`gpubusy` sampled this way gave constant, impossible values), a long soak, streaming.
+
+The panel rate is now also followed by q1apps, the dashboard and the driver's idle sleep, and VR Settings >
+General shows it. The stream client's mode stays at 72 Hz. Only the dashboard was installed on the headset: the
+installed driver, layer and Monado already had the 90 Hz guard. The driver's idle-sleep change has not been
+compiled (the headset's OpenVR headers are older than the driver needs).
+
 How SteamVR's frames reach the Quest 1 panels, and the plan for smooth head motion when vrcompositor
 renders below 72 fps.
 

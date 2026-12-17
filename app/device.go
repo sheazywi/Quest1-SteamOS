@@ -212,6 +212,14 @@ func (a *App) Check() error {
 	} else {
 		a.check("build", "ok", "Meta's last build.")
 	}
+	// The slot that build runs from. The install must stay on it: QuestStack (the usual way to unlock a Quest 1)
+	// downgrades the *other* slot to v29 for its exploit and leaves it there, so that slot's firmware (abl, tz, hyp,
+	// ovrtz, bluetooth, modem...) is not the one Meta's tracking stack in the image comes from. Forcing slot a, as
+	// before, booted SteamOS on v29 firmware on headsets whose live slot is b.
+	a.slot = ""
+	if sfx, _ := a.dev.Adb(serial, "shell", "getprop", "ro.boot.slot_suffix"); sfx == "_a" || sfx == "_b" {
+		a.slot = sfx[1:]
+	}
 
 	a.check("battery", "run", "")
 	out, _ := a.dev.Adb(serial, "shell", "dumpsys", "battery")
@@ -249,6 +257,14 @@ func (a *App) Check() error {
 	}
 	unlocked := a.dev.Getvar(serial, "unlocked")
 	size, _ := strconv.ParseUint(strings.TrimPrefix(a.dev.Getvar(serial, "partition-size:userdata"), "0x"), 16, 64)
+	cur := a.dev.Getvar(serial, "current-slot")
+	if a.slot == "" {
+		a.slot = cur
+	}
+	slotOK := a.slot == "a" || a.slot == "b"
+	if slotOK && cur != "" && cur != a.slot {
+		a.log("the bootloader reports slot %s, Android ran from slot %s: the install keeps slot %s", cur, a.slot, a.slot)
+	}
 	a.check("bootloader", "run", "Going back to Android...")
 	a.dev.Fastboot(serial, "reboot")
 	switch {
@@ -256,8 +272,10 @@ func (a *App) Check() error {
 		fail("bootloader", "The bootloader is locked: unlock it first (see the welcome page).")
 	case size < 40e9:
 		fail("bootloader", fmt.Sprintf("Unexpected partition table (userdata is %d bytes).", size))
+	case !slotOK:
+		fail("bootloader", "Could not tell which slot (a or b) the headset runs from.")
 	default:
-		a.check("bootloader", "ok", "Bootloader unlocked.")
+		a.check("bootloader", "ok", fmt.Sprintf("Bootloader unlocked, Meta's build on slot %s.", a.slot))
 	}
 	if a.dev.WaitAdb(serial, 120*time.Second) != nil {
 		a.log("the headset is not back in Android yet; it will be found again before the install")

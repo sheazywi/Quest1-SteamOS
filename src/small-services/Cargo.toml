@@ -1,0 +1,13 @@
+[package]
+name = "q1-small"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+publish = false
+
+[dependencies]
+libc = "0.2"
+
+[profile.release]
+debug = 1
+panic = "abort"

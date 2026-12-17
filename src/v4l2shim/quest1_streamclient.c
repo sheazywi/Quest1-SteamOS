@@ -24,6 +24,7 @@
 // path, as for the stream client. QUEST1_STEAM_BROWSER_ANGLE=0 in steam.service's environment keeps llvmpipe.
 // Its GPU work then runs next to vrcompositor's, not on the low ring of Steam's GPU process (quest1_compat_device.c).
 #define _GNU_SOURCE
+#include <dlfcn.h>
 #include <libgen.h>
 #include <stdbool.h>
 #include <limits.h>
@@ -36,6 +37,42 @@
 // the browser's own: the stream client's directory also has a libdrm.so.2 and a libopenvr_api.so of ours, which
 // libcef can't link with ("undefined symbol: drmPrimeHandleToFD") and the browser does not need
 #define GLDIR_BROWSER "/usr/local/lib/quest1-steambrowser"
+#define STREAMOVR_LIB "/usr/local/lib/libquest1_streamovr.so"
+
+static int is_streaming_client_proc;
+
+static int ends_with(const char *s, const char *suffix)
+{
+	if (!s || !suffix)
+		return 0;
+	size_t sl = strlen(s), su = strlen(suffix);
+	return sl >= su && strcmp(s + sl - su, suffix) == 0;
+}
+
+// streaming_client passes SDL_OPENVR_LIBRARY as a full path to Valve's libopenvr_api.so,
+// which bypasses LD_LIBRARY_PATH. Redirect that dlopen to libquest1_streamovr.so so
+// SDL_openvrvideo creates a normal world overlay instead of a hidden dashboard overlay.
+__attribute__((visibility("default")))
+void *dlopen(const char *filename, int flags)
+{
+	static void *(*real_dlopen)(const char *, int);
+	if (!real_dlopen)
+		*(void **)&real_dlopen = dlsym(RTLD_NEXT, "dlopen");
+	if (!real_dlopen)
+		return NULL;
+	if (is_streaming_client_proc && filename &&
+	    !getenv("QUEST1_STREAMOVR_BYPASS") &&
+	    (ends_with(filename, "/libopenvr_api.so") ||
+	     ends_with(filename, "/openvr_api.so") ||
+	     strcmp(filename, "libopenvr_api.so") == 0 ||
+	     strcmp(filename, "openvr_api.so") == 0) &&
+	    access(STREAMOVR_LIB, R_OK) == 0) {
+		fprintf(stderr, "quest1_v4l2: stream client: redirecting dlopen(%s) -> %s\n",
+			filename, STREAMOVR_LIB);
+		return real_dlopen(STREAMOVR_LIB, flags);
+	}
+	return real_dlopen(filename, flags);
+}
 
 __attribute__((constructor)) static void quest1_streamclient_init(int argc, char **argv, char **envp)
 {
@@ -46,7 +83,11 @@ __attribute__((constructor)) static void quest1_streamclient_init(int argc, char
 		return;
 	exe[n] = 0;
 	const char *base = strrchr(exe, '/');
-	if (!base || getenv("QUEST1_ANGLE_EGL"))
+	if (!base)
+		return;
+	if (!strcmp(base + 1, "streaming_client"))
+		is_streaming_client_proc = 1;
+	if (getenv("QUEST1_ANGLE_EGL"))
 		return;
 	bool browser = false;
 	if (!strcmp(base + 1, "steamwebhelper")) {

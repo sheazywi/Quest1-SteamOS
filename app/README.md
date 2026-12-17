@@ -18,7 +18,9 @@ the headset is only written by the final flash. About 30 GB on the PC while inst
 `%TEMP%\quest1-steamos\work`, or `X:\TEMP-STEAMOS-QUEST1` on a drive the user picks when the system drive is
 too full; deleted at the end (the scratch file as soon as the image is back).
 
-Flashed partitions: `boot_a`, `boot_b`, `userdata`; `system_a`/`system_b` erased; slot `a`. Nothing else.
+Flashed partitions: `boot_<slot>`, `userdata`; `system_a`/`system_b` erased; `<slot>` stays active. `<slot>` is the
+slot Android runs Meta's last build from (`ro.boot.slot_suffix`, checked against `fastboot getvar current-slot`):
+QuestStack, the usual way to unlock a Quest 1, leaves v29 firmware on the other slot. Nothing else.
 
 ## Build
 

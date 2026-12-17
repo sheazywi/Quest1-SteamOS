@@ -35,6 +35,7 @@
 #include "main/comp_compositor.h"
 
 #include "quest1_direct_proto.h"
+#include "quest1_refresh.h"
 #include "quest1_lens_decenter.h"
 #include "quest1_spect_spv.h"
 #include "quest1_warp_spv.h"
@@ -79,7 +80,8 @@ android_dlsym(void *handle, const char *symbol);
 #define MDP_W 2880
 #define MDP_H 1600
 #define MDP_HALF (MDP_W / 2)
-#define MDP_PERIOD_NS (U_TIME_1S_IN_NS / 72)
+static int64_t mdp_period_ns = U_TIME_1S_IN_NS / 72;
+#define MDP_PERIOD_NS mdp_period_ns
 //! The head pose a commit is shown for, on Monado's pose clock: the vsync before the commit + this (the commit is
 //! latched at the next vsync, 13.9 ms later, and scanned out over the period after that: 21 ms to the middle of
 //! the panel on paper). History: worn on 2026-11-07, 21 ms deformed the dashboard while the head turned, 10 was
@@ -1240,6 +1242,7 @@ factory_create_target(const struct comp_target_factory *ctf, struct comp_composi
 		return false;
 	}
 
+	mdp_period_ns = U_TIME_1S_IN_NS / q1_panel_rate();
 	load_panel_calibration();
 	mdp_files_start();
 	struct mdp_target *t = U_TYPED_CALLOC(struct mdp_target);

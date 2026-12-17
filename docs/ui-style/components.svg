@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 1000" width="1440" height="1000" font-family="'Noto Sans', 'Segoe UI', 'Open Sans', sans-serif">
+<defs><linearGradient id="dusk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff9a6b"/><stop offset="1" stop-color="#5b3a78"/></linearGradient><linearGradient id="space" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#081433"/><stop offset="1" stop-color="#1c2f6b"/></linearGradient><linearGradient id="planet" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7fd8ff"/><stop offset="1" stop-color="#2350a8"/></linearGradient><linearGradient id="sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7fd0e6"/><stop offset="1" stop-color="#1b6e93"/></linearGradient><linearGradient id="night" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#123a4a"/><stop offset="1" stop-color="#0a1c22"/></linearGradient><linearGradient id="neon" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a0f55"/><stop offset="1" stop-color="#d2508c"/></linearGradient><linearGradient id="sun" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe58a"/><stop offset="1" stop-color="#ff5a7a"/></linearGradient><linearGradient id="amber" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f0a646"/><stop offset="1" stop-color="#5a2f12"/></linearGradient><linearGradient id="shade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".75"/></linearGradient></defs>
+<rect x="0" y="0" width="1440" height="1000" rx="0" fill="#090e13" />
+<text x="40" y="56" font-size="26" fill="#f1f2f3" font-weight="800" text-anchor="start" >Colours</text>
+<rect x="40" y="76" width="94" height="70" rx="6" fill="#0e141b" stroke="#3d4450"/>
+<text x="40" y="166" font-size="13" fill="#dcdedf" font-weight="700" text-anchor="start" >base</text>
+<text x="40" y="183" font-size="12" fill="#8b929a" font-weight="400" text-anchor="start" >#0e141b</text>
+<rect x="145" y="76" width="94" height="70" rx="6" fill="#090e13" stroke="#3d4450"/>
+<text x="145" y="166" font-size="13" fill="#dcdedf" font-weight="700" text-anchor="start" >deep</text>
+<text x="145" y="183" font-size="12" fill="#8b929a" font-weight="400" text-anchor="start" >#090e13</text>
+<rect x="250" y="76" width="94" height="70" rx="6" fill="#171d25" stroke="#3d4450"/>
+<text x="250" y="166" font-size="13" fill="#dcdedf" font-weight="700" text-anchor="start" >panel</text>
+<text x="250" y="183" font-size="12" fill="#8b929a" font-weight="400" text-anchor="start" >#171d25</text>
+<rect x="355" y="76" width="94" height="70" rx="6" fill="#1d1f23" stroke="#3d4450"/>
+<text x="355" y="166" font-size="13" fill="#dcdedf" font-weight="700" text-anchor="start" >card</text>
+<text x="355" y="183" font-size="12" fill="#8b929a" font-weight="400" text-anchor="start" >#1d1f23</text>
+<rect x="460" y="76" width="94" height="70" rx="6" fill="#23262e" stroke="#3d4450"/>
+<text x="460" y="166" font-size="13" fill="#dcdedf" font-weight="700" text-anchor="start" >raised</text>
+<text x="460" y="183" font-size="12" fill="#8b929a" font-weight="400" text-anchor="start" >#23262e</text>
+<rect x="565" y="76" width="94" height="70" rx="6" fill="#3d4450" stroke="#3d4450"/>
+<text x="565" y="166" font-size="13" fill="#dcdedf" font-weight="700" text-anchor="start" >control</text>
+<text x="565" y="183" font-size="12" fill="#8b929a" font-weight="400" text-anchor="start" >#3d4450</text>
+<rect x="670" y="76" width="94" height="70" rx="6" fill="#8b929a" stroke="#3d4450"/>
+<text x="670" y="166" font-size="13" fill="#dcdedf" font-weight="700" text-anchor="start" >muted</text>
+<text x="670" y="183" font-size="12" fill="#8b929a" font-weight="400" text-anchor="start" >#8b929a</text>
+<rect x="775" y="76" width="94" height="70" rx="6" fill="#acb2b8" stroke="#3d4450"/>
+<text x="775" y="166" font-size="13" fill="#dcdedf" font-weight="700" text-anchor="start" >body</text>
+<text x="775" y="183" font-size="12" fill="#8b929a" font-weight="400" text-anchor="start" >#acb2b8</text>
+<rect x="880" y="76" width="94" height="70" rx="6" fill="#f1f2f3" stroke="#3d4450"/>
+<text x="880" y="166" font-size="13" fill="#dcdedf" font-weight="700" text-anchor="start" >bright</text>
+<text x="880" y="183" font-size="12" fill="#8b929a" font-weight="400" text-anchor="start" >#f1f2f3</text>
+<rect x="985" y="76" width="94" height="70" rx="6" fill="#1a9fff" stroke="#3d4450"/>
+<text x="985" y="166" font-size="13" fill="#dcdedf" font-weight="700" text-anchor="start" >blue</text>
+<text x="985" y="183" font-size="12" fill="#8b929a" font-weight="400" text-anchor="start" >#1a9fff</text>
+<rect x="1090" y="76" width="94" height="70" rx="6" fill="#59bf40" stroke="#3d4450"/>
+<text x="1090" y="166" font-size="13" fill="#dcdedf" font-weight="700" text-anchor="start" >green</text>
+<text x="1090" y="183" font-size="12" fill="#8b929a" font-weight="400" text-anchor="start" >#59bf40</text>
+<rect x="1195" y="76" width="94" height="70" rx="6" fill="#4c9a2a" stroke="#3d4450"/>
+<text x="1195" y="166" font-size="13" fill="#dcdedf" font-weight="700" text-anchor="start" >play</text>
+<text x="1195" y="183" font-size="12" fill="#8b929a" font-weight="400" text-anchor="start" >#4c9a2a</text>
+<rect x="1300" y="76" width="94" height="70" rx="6" fill="#d94b45" stroke="#3d4450"/>
+<text x="1300" y="166" font-size="13" fill="#dcdedf" font-weight="700" text-anchor="start" >red</text>
+<text x="1300" y="183" font-size="12" fill="#8b929a" font-weight="400" text-anchor="start" >#d94b45</text>
+<text x="40" y="244" font-size="26" fill="#f1f2f3" font-weight="800" text-anchor="start" >Buttons and states</text>
+<rect x="40" y="268" width="172" height="44" rx="3" fill="#3d4450" />
+<text x="126" y="296" font-size="15" fill="#f1f2f3" font-weight="700" text-anchor="middle" >Rest</text>
+<rect x="235" y="268" width="172" height="44" rx="3" fill="#f1f2f3" />
+<text x="321" y="296" font-size="15" fill="#0e141b" font-weight="700" text-anchor="middle" >Focus</text>
+<rect x="430" y="268" width="172" height="44" rx="3" fill="#4a5261" />
+<text x="516" y="296" font-size="15" fill="#f1f2f3" font-weight="700" text-anchor="middle" >Pressed</text>
+<rect x="625" y="268" width="172" height="44" rx="3" fill="#23262e" />
+<text x="711" y="296" font-size="15" fill="#636b74" font-weight="700" text-anchor="middle" >Disabled</text>
+<rect x="820" y="268" width="172" height="44" rx="3" fill="#4c9a2a" />
+<text x="906" y="296" font-size="15" fill="#f1f2f3" font-weight="700" text-anchor="middle" >Play</text>
+<rect x="1015" y="268" width="172" height="44" rx="3" fill="#1a9fff" />
+<text x="1101" y="296" font-size="15" fill="#f1f2f3" font-weight="700" text-anchor="middle" >Install</text>
+<rect x="1210" y="268" width="172" height="44" rx="3" fill="#d94b45" />
+<text x="1296" y="296" font-size="15" fill="#f1f2f3" font-weight="700" text-anchor="middle" >Remove</text>
+<text x="40" y="376" font-size="26" fill="#f1f2f3" font-weight="800" text-anchor="start" >Controls</text>
+<rect x="40" y="398" width="640" height="200" rx="6" fill="#171d25" />
+<text x="64" y="436" font-size="15" fill="#f1f2f3" font-weight="500" text-anchor="start" >24-hour clock</text>
+<text x="64" y="456" font-size="12" fill="#8b929a" font-weight="400" text-anchor="start" >Show times in 24-hour format</text>
+<rect x="596" y="424" width="60" height="30" rx="15" fill="#1a9fff" />
+<circle cx="641" cy="439" r="12" fill="#fff"/>
+<rect x="64" y="476" width="592" height="1" rx="0" fill="#3d4450" />
+<text x="64" y="508" font-size="15" fill="#f1f2f3" font-weight="500" text-anchor="start" >Volume</text>
+<rect x="300" y="500" width="356" height="6" rx="3" fill="#3d4450" />
+<rect x="300" y="500" width="232" height="6" rx="3" fill="#1a9fff" />
+<circle cx="532" cy="503" r="11" fill="#fff"/>
+<rect x="64" y="530" width="592" height="1" rx="0" fill="#3d4450" />
+<text x="64" y="566" font-size="15" fill="#f1f2f3" font-weight="500" text-anchor="start" >Language</text>
+<rect x="476" y="544" width="180" height="36" rx="3" fill="#3d4450" />
+<text x="492" y="567" font-size="14" fill="#f1f2f3" font-weight="400" text-anchor="start" >English</text>
+<text x="636" y="567" font-size="14" fill="#f1f2f3" font-weight="400" text-anchor="middle" >▾</text>
+<rect x="720" y="398" width="680" height="200" rx="6" fill="#171d25" />
+<rect x="744" y="424" width="130" height="34" rx="17" fill="#23262e" />
+<text x="809" y="446" font-size="12" fill="#f1f2f3" font-weight="700" text-anchor="middle" >ALL GAMES</text>
+<text x="934" y="446" font-size="12" fill="#dcdedf" font-weight="700" text-anchor="middle" >INSTALLED</text>
+<text x="1046" y="446" font-size="12" fill="#dcdedf" font-weight="700" text-anchor="middle" >RECENT</text>
+<rect x="744" y="480" width="330" height="40" rx="20" fill="#0e141b" stroke="#3d4450"/>
+<rect x="744" y="480" width="110" height="40" rx="20" fill="#fff" />
+<text x="799" y="505" font-size="14" fill="#000" font-weight="800" text-anchor="middle" >ALL</text>
+<text x="909" y="505" font-size="14" fill="#f1f2f3" font-weight="800" text-anchor="middle" >VR</text>
+<text x="1019" y="505" font-size="14" fill="#f1f2f3" font-weight="800" text-anchor="middle" >NON-VR</text>
+<rect x="744" y="540" width="326" height="38" rx="4" fill="#000" opacity=".55"/>
+<text x="760" y="564" font-size="13" fill="#f1f2f3" font-weight="400" text-anchor="start" >Ana is now playing Tidewake</text>
+<rect x="1130" y="424" width="246" height="150" rx="6" fill="#0e141b" stroke="#3d4450" stroke-dasharray="6 4"/>
+<text x="1253" y="504" font-size="13" fill="#8b929a" font-weight="400" text-anchor="middle" >Nothing here yet</text>
+<text x="40" y="662" font-size="26" fill="#f1f2f3" font-weight="800" text-anchor="start" >Capsules (invented games)</text>
+<clipPath id="c040684"><rect x="40" y="684" width="192" height="285" rx="3" fill="#000" /></clipPath><g clip-path="url(#c040684)"><rect x="40" y="684" width="192" height="285" rx="0" fill="url(#dusk)" /><circle cx="170.56" cy="780.9" r="37.050000000000004" fill="#ffd9a0"/><path d="M40 863.55 L82.24000000000001 803.7 L120.64 846.45 L166.72 792.3 L232 857.85 V969 H40 Z" fill="#7a4a6e"/><path d="M40 900.5999999999999 L82.24000000000001 840.75 L120.64 883.5 L166.72 829.3499999999999 L232 894.9 V969 H40 Z" fill="#4a2f5c"/><path d="M40 937.65 L82.24000000000001 877.8000000000001 L120.64 920.5500000000001 L166.72 866.4 L232 931.95 V969 H40 Z" fill="#24183a"/><rect x="40" y="883.5" width="192" height="85.5" rx="0" fill="url(#shade)" /><text x="50" y="958" font-size="17" fill="#f1f2f3" font-weight="800" text-anchor="start" >RIDGELINE</text></g>
+<rect x="265" y="681" width="198" height="291" rx="6" fill="#fff" />
+<clipPath id="c1268684"><rect x="268" y="684" width="192" height="285" rx="3" fill="#000" /></clipPath><g clip-path="url(#c1268684)"><rect x="268" y="684" width="192" height="285" rx="0" fill="url(#space)" /><circle cx="268.0" cy="684.0" r="1.3" fill="#cfe8ff"/><circle cx="341.2371134020618" cy="853.7191011235955" r="1.3" fill="#cfe8ff"/><circle cx="414.4742268041237" cy="738.438202247191" r="1.3" fill="#cfe8ff"/><circle cx="295.7113402061856" cy="908.1573033707865" r="1.3" fill="#cfe8ff"/><circle cx="368.9484536082474" cy="792.8764044943821" r="1.3" fill="#cfe8ff"/><circle cx="442.1855670103093" cy="962.5955056179776" r="1.3" fill="#cfe8ff"/><circle cx="323.42268041237116" cy="847.314606741573" r="1.3" fill="#cfe8ff"/><circle cx="396.659793814433" cy="732.0337078651685" r="1.3" fill="#cfe8ff"/><circle cx="277.89690721649487" cy="901.7528089887641" r="1.3" fill="#cfe8ff"/><circle cx="351.1340206185567" cy="786.4719101123595" r="1.3" fill="#cfe8ff"/><circle cx="424.37113402061857" cy="956.1910112359551" r="1.3" fill="#cfe8ff"/><circle cx="305.6082474226804" cy="840.9101123595506" r="1.3" fill="#cfe8ff"/><circle cx="378.8453608247423" cy="725.629213483146" r="1.3" fill="#cfe8ff"/><circle cx="452.08247422680415" cy="895.3483146067416" r="1.3" fill="#cfe8ff"/><circle cx="333.319587628866" cy="780.0674157303371" r="1.3" fill="#cfe8ff"/><circle cx="406.5567010309278" cy="949.7865168539327" r="1.3" fill="#cfe8ff"/><circle cx="287.7938144329897" cy="834.5056179775281" r="1.3" fill="#cfe8ff"/><circle cx="361.03092783505156" cy="719.2247191011236" r="1.3" fill="#cfe8ff"/><circle cx="434.2680412371134" cy="888.943820224719" r="1.3" fill="#cfe8ff"/><circle cx="315.50515463917526" cy="773.6629213483146" r="1.3" fill="#cfe8ff"/><circle cx="388.74226804123714" cy="943.3820224719101" r="1.3" fill="#cfe8ff"/><circle cx="269.97938144329896" cy="828.1011235955057" r="1.3" fill="#cfe8ff"/><circle cx="343.21649484536084" cy="712.8202247191011" r="1.3" fill="#cfe8ff"/><circle cx="416.4536082474227" cy="882.5393258426966" r="1.3" fill="#cfe8ff"/><circle cx="297.69072164948454" cy="767.2584269662922" r="1.3" fill="#cfe8ff"/><circle cx="370.92783505154637" cy="936.9775280898876" r="1.3" fill="#cfe8ff"/><circle cx="444.16494845360825" cy="821.6966292134831" r="1.3" fill="#cfe8ff"/><circle cx="325.4020618556701" cy="706.4157303370787" r="1.3" fill="#cfe8ff"/><circle cx="398.63917525773195" cy="876.1348314606741" r="1.3" fill="#cfe8ff"/><circle cx="279.87628865979383" cy="760.8539325842696" r="1.3" fill="#cfe8ff"/><circle cx="364.0" cy="826.5" r="49.92" fill="url(#planet)"/><ellipse cx="364.0" cy="826.5" rx="89.85600000000001" ry="20.9664" fill="none" stroke="#9fe6ff" stroke-width="3" transform="rotate(-18 364.0 826.5)"/><rect x="268" y="883.5" width="192" height="85.5" rx="0" fill="url(#shade)" /><text x="278" y="958" font-size="17" fill="#f1f2f3" font-weight="800" text-anchor="start" >HALO DRIFT</text></g>
+<clipPath id="c2496684"><rect x="496" y="684" width="192" height="285" rx="3" fill="#000" /></clipPath><g clip-path="url(#c2496684)"><rect x="496" y="684" width="192" height="285" rx="0" fill="url(#sea)" /><path d="M592.0 741.0 L630.4 843.6 H592.0 Z" fill="#f4f7fa"/><path d="M557.44 855.0 h80.64 l-13.440000000000001 25.65 h-51.84 Z" fill="#16324a"/><path d="M496 877.8 q24.0 -14.25 48.0 0 t48.0 0 t48.0 0 t48.0 0 V969 H496 Z" fill="#0d5a7a" opacity="0.45"/><path d="M496 903.45 q24.0 -14.25 48.0 0 t48.0 0 t48.0 0 t48.0 0 V969 H496 Z" fill="#0d5a7a" opacity="0.63"/><path d="M496 929.1 q24.0 -14.25 48.0 0 t48.0 0 t48.0 0 t48.0 0 V969 H496 Z" fill="#0d5a7a" opacity="0.81"/><path d="M496 954.75 q24.0 -14.25 48.0 0 t48.0 0 t48.0 0 t48.0 0 V969 H496 Z" fill="#0d5a7a" opacity="0.99"/><rect x="496" y="883.5" width="192" height="85.5" rx="0" fill="url(#shade)" /><text x="506" y="958" font-size="17" fill="#f1f2f3" font-weight="800" text-anchor="start" >TIDEWAKE</text></g>
+<clipPath id="c3724684"><rect x="724" y="684" width="192" height="285" rx="3" fill="#000" /></clipPath><g clip-path="url(#c3724684)"><rect x="724" y="684" width="192" height="285" rx="0" fill="url(#night)" /><circle cx="772.0" cy="746.7" r="22.8" fill="#e8f6ee"/><path d="M728.5714285714286 872.1 l17.28 96.9 h-34.56 Z" fill="#12392e"/><path d="M751.4285714285714 852.15 l17.28 116.85000000000001 h-34.56 Z" fill="#0c2b24"/><path d="M774.2857142857143 832.2 l17.28 136.8 h-34.56 Z" fill="#12392e"/><path d="M797.1428571428571 812.25 l17.28 156.75 h-34.56 Z" fill="#0c2b24"/><path d="M820.0 872.1 l17.28 96.9 h-34.56 Z" fill="#12392e"/><path d="M842.8571428571429 852.15 l17.28 116.85000000000001 h-34.56 Z" fill="#0c2b24"/><path d="M865.7142857142858 832.2 l17.28 136.8 h-34.56 Z" fill="#12392e"/><path d="M888.5714285714286 812.25 l17.28 156.75 h-34.56 Z" fill="#0c2b24"/><path d="M911.4285714285714 872.1 l17.28 96.9 h-34.56 Z" fill="#12392e"/><rect x="724" y="883.5" width="192" height="85.5" rx="0" fill="url(#shade)" /><text x="734" y="958" font-size="17" fill="#f1f2f3" font-weight="800" text-anchor="start" >PINEHOLLOW</text></g>
+<clipPath id="c4952684"><rect x="952" y="684" width="192" height="285" rx="3" fill="#000" /></clipPath><g clip-path="url(#c4952684)"><rect x="952" y="684" width="192" height="285" rx="0" fill="url(#neon)" /><circle cx="1048.0" cy="826.5" r="57.0" fill="url(#sun)"/><rect x="952" y="843.6" width="192" height="125.4" rx="0" fill="#160a2c" /><path d="M1048.0 843.6 L832.96 969" stroke="#c04cff" stroke-width="1.5"/><path d="M1048.0 843.6 L886.72 969" stroke="#c04cff" stroke-width="1.5"/><path d="M1048.0 843.6 L940.48 969" stroke="#c04cff" stroke-width="1.5"/><path d="M1048.0 843.6 L994.24 969" stroke="#c04cff" stroke-width="1.5"/><path d="M1048.0 843.6 L1048.0 969" stroke="#c04cff" stroke-width="1.5"/><path d="M1048.0 843.6 L1101.76 969" stroke="#c04cff" stroke-width="1.5"/><path d="M1048.0 843.6 L1155.52 969" stroke="#c04cff" stroke-width="1.5"/><path d="M1048.0 843.6 L1209.28 969" stroke="#c04cff" stroke-width="1.5"/><path d="M1048.0 843.6 L1263.04 969" stroke="#c04cff" stroke-width="1.5"/><path d="M952 859.56 h192" stroke="#c04cff" stroke-width="1.5"/><path d="M952 873.24 h192" stroke="#c04cff" stroke-width="1.5"/><path d="M952 896.04 h192" stroke="#c04cff" stroke-width="1.5"/><path d="M952 927.96 h192" stroke="#c04cff" stroke-width="1.5"/><path d="M952 969.0 h192" stroke="#c04cff" stroke-width="1.5"/><rect x="952" y="883.5" width="192" height="85.5" rx="0" fill="url(#shade)" /><text x="962" y="958" font-size="17" fill="#f1f2f3" font-weight="800" text-anchor="start" >NIGHTGRID</text></g>
+<clipPath id="c51180684"><rect x="1180" y="684" width="192" height="285" rx="3" fill="#000" /></clipPath><g clip-path="url(#c51180684)"><rect x="1180" y="684" width="192" height="285" rx="0" fill="url(#amber)" /><path d="M1276.0 747.78 l33.408 19.200000000000003 l-33.408 19.200000000000003 l-33.408 -19.200000000000003 Z" fill="#ffe0a3"/><path d="M1242.592 766.9799999999999 l33.408 19.200000000000003 v38.400000000000006 l-33.408 -19.200000000000003 Z" fill="#c8802c"/><path d="M1309.408 766.9799999999999 l-33.408 19.200000000000003 v38.400000000000006 l33.408 -19.200000000000003 Z" fill="#8c531c"/><path d="M1241.44 807.3000000000001 l33.408 19.200000000000003 l-33.408 19.200000000000003 l-33.408 -19.200000000000003 Z" fill="#ffe0a3"/><path d="M1208.0320000000002 826.5 l33.408 19.200000000000003 v38.400000000000006 l-33.408 -19.200000000000003 Z" fill="#c8802c"/><path d="M1274.848 826.5 l-33.408 19.200000000000003 v38.400000000000006 l33.408 -19.200000000000003 Z" fill="#8c531c"/><path d="M1310.56 807.3000000000001 l33.408 19.200000000000003 l-33.408 19.200000000000003 l-33.408 -19.200000000000003 Z" fill="#ffe0a3"/><path d="M1277.152 826.5 l33.408 19.200000000000003 v38.400000000000006 l-33.408 -19.200000000000003 Z" fill="#c8802c"/><path d="M1343.9679999999998 826.5 l-33.408 19.200000000000003 v38.400000000000006 l33.408 -19.200000000000003 Z" fill="#8c531c"/><rect x="1180" y="883.5" width="192" height="85.5" rx="0" fill="url(#shade)" /><text x="1190" y="958" font-size="17" fill="#f1f2f3" font-weight="800" text-anchor="start" >CUBEWORKS</text></g>
+</svg>

@@ -26,43 +26,73 @@ ConfigureWithoutCarrier=yes
 IPv6AcceptRA=no
 IPv6SendRA=no
 EOF2
-networkctl reload
+networkctl reload || true   # 2026-12-10: times out while systemd is busy; the config is picked up at the next boot
 # android-modem.service is enabled by holo-android-modem.sh install, which runs after this script
 systemctl enable NetworkManager.service
+# 2026-12-11: after a reboot NetworkManager listed wlan0 as "unmanaged" and the Wi-Fi stayed down until NetworkManager was
+# restarted: wlan0 was created by android-modem.service 12 s after NetworkManager had started (it was there first, with
+# no device to manage). NetworkManager now starts once the modem and its Wi-Fi firmware are up.
+mkdir -p /etc/systemd/system/NetworkManager.service.d
+cat > /etc/systemd/system/NetworkManager.service.d/quest1-after-modem.conf <<'EOF3'
+[Unit]
+After=android-modem.service
+Wants=android-modem.service
+EOF3
 # no 30 s boot stall when no Wi-Fi network is around
 systemctl disable NetworkManager-wait-online.service
 
 # Wi-Fi power saving only while little goes through (user, 2026-11-12): the chip sleeps between beacons when idle
 # (battery), and stays awake while a stream or a download runs, where its wake-ups would delay packets. q1-wifipower
-# looks at wlan0's byte counters every 2 s: power saving off above 1 MB/s, back on after 30 s below 128 kB/s. It sets
+# looks at wlan0's byte counters every 0.5 s: power saving off above 1 MB/s, back on after 30 s below 128 kB/s. It sets
 # the state again every 30 s, since a reconnection gives the driver's default (on) back.
+# 2026-12-10: every 0.5 s instead of 2 s, and held off while Steam Link VR submits pictures. With power saving on, the
+# frame after an 80 ms pause lost 147 of its 180 datagrams (udpburst.py, docs/streaming.md "Stalls of 1-3 s worn"), the
+# kind of loss vrlink aborts its stream on, and the first burst of each stream came while it was still on (it took up
+# to 2 s to go off). A stream whose traffic falls below 128 kB/s for 30 s (a still loading screen) could also have
+# turned it back on in the middle of a session. vrlink's shim counts its submits in /dev/shm/quest1-vrlink-poses (the
+# first u32, src/vklayer-steamvr/quest1_views.h q1_poses.n): while that count moves the stream runs, whatever its rate.
 mkdir -p /usr/local/sbin
 cat > /usr/local/sbin/q1-wifipower <<'EOF2'
-#!/bin/sh
-D=wlan0 S=/sys/class/net/wlan0/statistics
-want=on cur= calm=0 tick=0 last=
-bytes() { echo $(( $(cat $S/rx_bytes 2>/dev/null || echo 0) + $(cat $S/tx_bytes 2>/dev/null || echo 0) )); }
+#!/bin/bash
+D=wlan0 S=/sys/class/net/wlan0/statistics P=/dev/shm/quest1-vrlink-poses
+want=on cur='' calm=0 tick=0 last='' sub=''
 while :; do
-	now=$(bytes)
-	if [ -n "$last" ] && [ "$now" -ge "$last" ]; then
-		rate=$(( (now - last) / 2 ))
-		if [ $rate -gt 1048576 ]; then
+	# Bash reads sysfs directly. Avoid a subshell and an od process every
+	# half second when the headset has not started a Steam Link session.
+	read -r r 2>/dev/null < "$S/rx_bytes" || r=0
+	read -r t 2>/dev/null < "$S/tx_bytes" || t=0
+	now=$((r + t))
+	n=
+	if [[ -r $P ]]; then
+		n=$(od -An -tu4 -N4 "$P" 2>/dev/null)
+		n=${n// /}
+	fi
+	# 2026-12-11: count silence once. Previously the submit hold and the
+	# quiet-traffic timer ran consecutively, leaving power saving off for 60 s.
+	if [[ -n $n && $n != 0 && $n != "$sub" ]]; then
+		want=off calm=0
+	elif [[ -n $last ]] && (( now >= last )); then
+		rate=$(((now - last) * 2))
+		if (( rate > 1048576 )); then
 			want=off calm=0
-		elif [ $rate -lt 131072 ]; then
-			calm=$((calm + 2))
-			[ $calm -ge 30 ] && want=on
+		elif (( rate < 131072 )); then
+			calm=$((calm + 1))
+			(( calm >= 60 )) && want=on
 		else
 			calm=0
 		fi
+	else
+		calm=0
 	fi
+	sub=$n
 	last=$now
-	tick=$((tick + 2))
-	if [ "$want" != "$cur" ] || [ $tick -ge 30 ]; then
+	tick=$((tick + 1))
+	if [ "$want" != "$cur" ] || [ $tick -ge 60 ]; then
 		[ -d /sys/class/net/$D ] && iw dev $D set power_save $want 2>/dev/null &&
 			{ [ "$want" != "$cur" ] && echo "q1-wifipower: power saving $want"; cur=$want; }
 		tick=0
 	fi
-	sleep 2
+	sleep 0.5
 done
 EOF2
 chmod 755 /usr/local/sbin/q1-wifipower

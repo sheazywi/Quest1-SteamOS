@@ -21,6 +21,18 @@ wide at 1 m, cameras 0 and 2 side by side (not eye-aligned, no depth correction)
 - The overlay connects as a Background app after vrserver and vrcompositor run: an Overlay-type connection starts vrserver and
   the dashboard inside the service's cgroup (stopping the unit would kill them).
 
+### 2026-12-12 — Overlay frame storage
+
+Route (b) used to allocate 2,457,600 bytes while hidden, rotate every
+new frame before checking the upload deadline, then copy the result to
+a second bottom-up buffer. It now converts only due stereo pairs into
+the upload buffer and releases the buffer and ring mapping on hide.
+Malformed and incomplete pairs are skipped. On the Quest,
+src/camtap/overlay_frame_test.cpp checked every channel of both layouts
+against synthetic padded input and rejected unstable and truncated frames.
+Idle PSS was 4,119 KiB before and 3,179 KiB after the locked restart.
+The panels stayed off. No real camera frames or visual comparison were used.
+
 ## Route (a), SteamVR's own camera path: findings
 - `AcquireVideoStreamingService` is answered by **vrcompositor** (CTrackedCamera), not vrserver. It needs
   1. the "camera enabled" byte of the shared state `VR_CameraPassthroughState` (25088-byte `/dev/shm/u<uid>-Shm_*` file, byte 24):
@@ -1015,6 +1027,48 @@ an update; how many updates a second depends on how much of the picture changes 
 Measuring tools (not in the repository): the recording, a replay program built on `passthrough_sim.cpp`'s driver part and
 `roomview_gpu.h`, a camera-share map (each camera filled with its own gray), and the turned-back difference map. User, worn, after the
 wider seams and the shared surface: "much better".
+## Reusing the far nose-side pixels (2026-12-12)
+
+The far edge already samples alternate pixels. DynRun used to duplicate the four samples into eight
+lanes before blending, then repeat the colour lookup on the next row. It now blends four lanes and
+caches the finished pixel pairs for the same two rows within one eye and frame. A split cell can use
+the cache again on the same row. The cache replaces the float array at the same size. The overlap
+still uses all eight samples.
+
+Compared with 43f31df using `tools/headset-dev/ptfar-test.py` on generated inputs. All 3,563,520
+pixels across both paths and the overlap gain sums and counts matched under ARM64 QEMU and on
+x86-64 with SIMDe. For the far path alone (56 x 480 pixels, alternating order, 100 timed batches of
+eight), the median of seven PC run medians fell from 228.54 to 201.71 microseconds with GCC -O2
+-march=native. All seven improved, though one differed by less than a microsecond.
+
+Headset check pending. Run the same harness on the Quest, then compare provider CPU time, camera
+frame cadence and late commits on the same scene with room view during a stream. Check the inside
+edge of each eye during turns. The PC measurement covers only this loop.
+
+## Skip zero-weight camera reads (2026-12-12)
+
+In DynRun the top share has a factor of one minus the bottom weight. If the minimum
+bottom weight is exactly one across the cell row, the output is the bottom sample
+and the denominator is one. Skip the top gathers and division in this case. Check
+all eight lanes in the overlap and all four distinct samples in the far region.
+
+Native Quest 1, GCC -O2, CPU 5, generated inputs only. First, the preceding far cache
+change against 43f31df reduced the median of three run medians from 671 to 519 us.
+Then, against 8c58d82, the zero-weight shortcut gave the following results. Run the
+generated test in tools/headset-dev/ptfar-test.py with no argument, band and edge.
+
+| 56 x 480 synthetic region | Before (us) | After (us) |
+| --- | ---: | ---: |
+| Far | 523 | 376 |
+| Full-resolution overlap | 2277 | 1905 |
+| Far with bottom weights forced below one | 488 | 490 |
+
+All 3,563,520 comparisons and the gain totals matched. A repeat with the combined
+test executable gave 521 to 377, 2258 to 1899 and 489 to 496 us respectively.
+The last case measures the extra weight check when no work can be skipped. Actual
+coverage depends on calibration and scene depth. The rebuilt provider started and
+the running executable matched the build. The sensors HAL reported zero cameras,
+so live frame timing, camera coverage and perceived quality remain unmeasured.
 
 ## The camera test (2026-11-17)
 

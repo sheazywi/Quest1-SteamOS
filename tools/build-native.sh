@@ -20,6 +20,7 @@
 #   /usr/local/share/quest1/chromium-hwvideo   the Flatpak Chromium's extension (src/chromium-hwvideo)
 #   /usr/local/sbin/q1-memguard (src/memguard), /usr/local/sbin/q1-led (src/q1led)
 #   /usr/local/sbin/mount.exfat-fuse (fuse-exfat), /usr/local/bin/ntfs-3g   USB drives in exFAT and NTFS
+#   /usr/local/sbin/qbootctl   marks the booted A/B slot successful (device/holo-bootslot.sh)
 #   /usr/local/lib/quest1-vk, quest1-vk-steam   the Vulkan shim (vrcompositor; Steam's webhelper + vkredirect)
 #   /usr/local/lib/q1track/q1trackd, /data/local/tmp/libq1camtap.so   bionic tools (src/q1track, src/camtap)
 #   /usr/local/lib/q1track/q1engines.so, q1hexagon.so                   the v72 hands (src/q1track)
@@ -42,6 +43,9 @@ EXFAT_VER=1.4.0; EXFAT=https://github.com/relan/exfat/releases/download/v$EXFAT_
 EXFAT_SHA256=a1cfedc55e0e7a12c184605aa0f0bf44b24a3fb272449b20b2c8bbe6edb3001e
 NTFS3G_VER=2022.10.3; NTFS3G=https://download.tuxera.com/opensource/ntfs-3g_ntfsprogs-$NTFS3G_VER.tgz
 NTFS3G_SHA256=f20e36ee68074b845e3629e6bced4706ad053804cbaf062fbae60738f854170c
+# qbootctl: AOSP's Qualcomm bootctrl HAL for Linux (GPL-3.0), marks the booted A/B slot successful
+# (device/holo-bootslot.sh); without it the bootloader falls back to the other slot after a few boots
+QBOOTCTL=https://github.com/linux-msm/qbootctl;          QBOOTCTL_COMMIT=39a6e6daaf029fb0a083777679a15ea2c18f72de
 
 step() { echo "@step {\"step\": \"$1\"}"; echo "== $1"; }
 fetch() { # url ref dir: a shallow checkout of one commit or tag
@@ -116,8 +120,11 @@ cc -fPIC -shared -fvisibility=hidden -Wextra -o $D/usr/local/lib/libquest1_v4l2.
 # libdrm.so.2, and its libopenvr_api.so (device/holo-steam-session.sh links them into /usr/local/lib/quest1-streamclient)
 cc -fPIC -shared -fvisibility=hidden -Wextra -o $D/usr/local/lib/libquest1_angle_egl.so v4l2shim/quest1_angle_egl.c -ldl
 cc -fPIC -shared -fvisibility=hidden -Wextra -o $D/usr/local/lib/libquest1_streamdrm.so v4l2shim/quest1_streamdrm.c
-cc -fPIC -shared -fvisibility=hidden -Wextra -o $D/usr/local/lib/libquest1_streamovr.so v4l2shim/quest1_streamovr.c -ldl \
-	-lpthread
+# Remote Play in Theater: the stream as an overlay in the room, the Touch controllers as the game's gamepad
+cc -fPIC -shared -fvisibility=hidden -Wextra -o $D/usr/local/lib/libquest1_streamovr.so v4l2shim/quest1_streamovr.c \
+	-ldl -lpthread
+install -d $D/usr/local/share/quest1-streampad
+cp v4l2shim/streampad/*.json $D/usr/local/share/quest1-streampad/
 # VA-API on the venus decoder (quest1_drv_video.so, libva's driver "quest1"), and the GBM device and render node
 # that Chromium wants for it on X11 (libquest1_gbm.so): the Flatpak Chromium's hardware video (device/holo-flatpak-gpu.sh)
 install -d $D/usr/local/lib/dri $D/usr/local/share/quest1
@@ -141,13 +148,48 @@ cc -std=gnu11 -O2 -fPIC -shared -fvisibility=hidden -Wall -Wextra -o $D/usr/loca
 	q1denoise/quest1_denoise.c -lm
 # Ends the biggest app when memory runs out, before the headset freezes (device/holo-perf.sh)
 mkdir -p $D/usr/local/sbin
-cc -std=gnu11 -O2 -Wall -Wextra -o $D/usr/local/sbin/q1-memguard memguard/q1_memguard.c
+# Don't pull a Rust toolchain onto a space-limited headset just for these builds.
+# PC cross-builds may be supplied by absolute path.
+rust_helper() {
+	local crate=$1 name=$2 dest=$3 binary=$4
+	if [ -z "$binary" ]; then
+		if ! command -v cargo >/dev/null; then
+			echo "No Cargo or prebuilt $name. Using the scripted fallback."
+			return 0
+		fi
+		cargo build --locked --release --manifest-path "$crate/Cargo.toml" --target-dir "$W/$crate-target"
+		binary="$W/$crate-target/release/$name"
+	fi
+	install -D -m 755 "$binary" "$D/usr/local/$dest"
+}
+rust_helper memguard q1-memguard sbin/q1-memguard "${Q1_MEMGUARD_BIN:-}"
+[ -x "$D/usr/local/sbin/q1-memguard" ] || cc -std=gnu11 -O2 -Wall -Wextra -o $D/usr/local/sbin/q1-memguard memguard/q1_memguard.c
+rust_helper hangwatch q1-hangwatch sbin/q1-hangwatch-rs "${Q1_HANGWATCH_BIN:-}"
+rust_helper small-services q1-small bin/q1-small "${Q1_SMALL_BIN:-}"
+rust_helper manager q1-manager bin/q1-manager "${Q1_MANAGER_BIN:-}"
+rust_helper ui-services q1-ui bin/q1-ui "${Q1_UI_BIN:-}"
+rust_helper logd q1-logd bin/q1-logd "${Q1_LOGD_BIN:-}"
+rust_helper anchor q1-anchor bin/q1-anchor "${Q1_ANCHOR_BIN:-}"
+if [ -n "${Q1_DASHBOARD_BIN:-}" ]; then
+	install -D -m 755 "$Q1_DASHBOARD_BIN" "$D/usr/local/lib/q1-dashboard"
+fi
 # The power LED and its effects (device/holo-battery.sh installs its unit)
-cc -std=gnu11 -O2 -Wall -Wextra -o $D/usr/local/sbin/q1-led q1led/q1led.c -lm
+rust_helper q1led q1-led sbin/q1-led "${Q1_LED_BIN:-}"
+[ -x "$D/usr/local/sbin/q1-led" ] || cc -std=gnu11 -O2 -Wall -Wextra -o $D/usr/local/sbin/q1-led q1led/q1led.c -lm
 # Remote Play's capture: the ScreenCast portal backend for Steam's X screen (device/holo-steam-session.sh installs
 # its portal and D-Bus files)
-gcc -std=gnu11 -O3 -Wall -Wextra -o $D/usr/local/bin/q1screencast q1screencast/q1screencast.c \
-	$(pkg-config --cflags --libs libpipewire-0.3 libsystemd x11 xext xdamage xfixes)
+sc_lib="${Q1_SCREENCAST_LIB:-}"
+if [ -z "$sc_lib" ] && command -v cargo >/dev/null; then
+	cargo build --locked --release --manifest-path "$R/src/q1screencast/Cargo.toml" --target-dir "$W/q1screencast-target"
+	sc_lib="$W/q1screencast-target/release/libq1screencast.a"
+fi
+if [ -n "$sc_lib" ] && [ -f "$sc_lib" ]; then
+	gcc -std=gnu11 -O3 -Wall -Wextra -s -Wl,--gc-sections -o $D/usr/local/bin/q1screencast q1screencast/bridge.c "$sc_lib" \
+		$(pkg-config --cflags --libs libpipewire-0.3 x11 xext xdamage xfixes) -lpthread -ldl -lm
+else
+	gcc -std=gnu11 -O3 -Wall -Wextra -o $D/usr/local/bin/q1screencast q1screencast/q1screencast.c \
+		$(pkg-config --cflags --libs libpipewire-0.3 libsystemd x11 xext xdamage xfixes)
+fi
 cc -Wextra -o $D/usr/local/bin/ovrstub ovrstub/ovrstub.c
 gcc -O2 -Wall -o $D/usr/local/bin/q1black q1black/q1black.c $HY
 gcc -O2 -Wall -o $D/usr/local/lib/q1splash/q1splash q1splash/q1splash.c $HY
@@ -199,6 +241,15 @@ gcc -shared -nostdlib -Wl,-soname,libq1hexagon72.so -Wl,-z,now -Wl,--no-undefine
 step steamvr
 fetch $OPENVR $OPENVR_TAG $S/openvr
 OVR="-I$S/openvr/headers -L$S/openvr/bin/linuxarm64 -l:libopenvr_api.so -Wl,-rpath,/opt/steamvr/bin/linuxarm64 -Wl,--allow-shlib-undefined"
+panel=${Q1_PANEL_LIB:-}
+if [ -z "$panel" ] && command -v cargo >/dev/null; then
+	cargo build --locked --release --manifest-path "$R/src/dashboard/vr/Cargo.toml" --target-dir "$W/q1-panel-target"
+	panel="$W/q1-panel-target/release/libq1_panel.a"
+fi
+if [ -n "$panel" ]; then
+	g++ -std=c++17 -O2 -s -Wl,--gc-sections -o "$D/usr/local/lib/q1-panel" "$R/src/dashboard/vr/bridge.cpp" \
+		"$panel" $OVR -l:libcairo.so.2 -l:libfreetype.so.6 -l:libturbojpeg.so.0 -ldl -lpthread -lm
+fi
 V=$D/opt/quest1-steamvr/quest1
 install -d $V/bin/linuxarm64 $V/resources/input $V/resources/settings
 cd "$R/src/steamvr-quest1"
@@ -275,19 +326,26 @@ cd $S/ntfs-3g
 make -j$J >/dev/null
 install -Dm755 src/ntfs-3g $D/usr/local/bin/ntfs-3g
 
+step qbootctl
+fetch $QBOOTCTL $QBOOTCTL_COMMIT $S/qbootctl
+cd $S/qbootctl
+meson setup build --buildtype=release >/dev/null
+meson compile -C build >/dev/null
+install -Dm755 build/qbootctl $D/usr/local/sbin/qbootctl
+
 step package
 rm -rf $D/usr/local/include $D/usr/local/lib/pkgconfig $D/usr/local/lib/cmake $D/opt/monado/include
 find $D -name '*.a' -delete; find $D -name '*.la' -delete
 # no debug info in the image (Monado alone: 475 MB with it). An "if", not "&&": with "&&" a batch whose last file is
 # not an ELF ends with status 1, find returns it and set -e stopped the build here without a message (2026-12-15, the
 # first CI build: it depends on the order find lists the files in)
-find $D -type f -exec sh -c 'for f; do if head -c4 "$f" | grep -q ELF; then strip --strip-debug "$f"; fi; done' sh {} +
+find $D -type f -exec sh -c 'for f; do if head -c4 "$f" | grep -q ELF; then strip --strip-debug "$f" || true; fi; done' sh {} +
 mkdir -p $D/usr/lib
 cat >$D/usr/lib/quest1-native.json <<EOF
 {"repo": "$(git -c safe.directory='*' -C "$R" rev-parse HEAD 2>/dev/null || echo unknown)",
  "libhybris": "$HYBRIS_COMMIT", "android-headers": "$AHEADERS_COMMIT", "monado": "$MONADO_COMMIT",
  "openvr": "$OPENVR_TAG", "libvncserver": "$VNCSERVER_TAG", "x11vnc": "$X11VNC_TAG",
- "fuse-exfat": "$EXFAT_VER", "ntfs-3g": "$NTFS3G_VER"}
+ "fuse-exfat": "$EXFAT_VER", "ntfs-3g": "$NTFS3G_VER", "qbootctl": "$QBOOTCTL_COMMIT"}
 EOF
 mkdir -p "$(dirname "$OUT")"
 tar -C $D --numeric-owner --owner=0 --group=0 -cf - . | zstd -19 -T0 -q -f -o "$OUT"

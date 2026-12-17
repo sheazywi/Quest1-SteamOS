@@ -3,7 +3,7 @@
 # shown in the headset by xscreen (an OpenXR quad layer on Monado) and controllable from the PC over VNC.
 #   xvfb.service      Xvfb :1, 1280x720 (the Frame's gamescope screen), framebuffer exported as an XWD file in /run/xvfb
 #   steam.service     steam-q1 -gamepadui -steamos3 -steamdeck -steamframe -skipinitialbootstrap (Frame identity: ON_FRAME, Frame OOBE; docs/frame-mode.md) as steamos (restarts itself after client self-updates)
-#   x11vnc.service    VNC on port 5900, password in /etc/x11vnc/passwd
+#   x11vnc.service    VNC on port 5900 of the USB link only (192.168.77.1), password in /etc/x11vnc/passwd
 #   steam-screen.service  shows the Steam screen in VR (xscreen); the Monado target keeps the
 #                     panels off while the proximity sensor says the headset is not worn
 # The webhelper's GPU process (Chromium) renders on the Adreno: ANGLE Vulkan through libhybris, with
@@ -23,6 +23,12 @@
 #   MTSRC: build and install /usr/local/lib/libquest1_memtrim.so (src/memtrim; same)
 #   SCSRC: build and install /usr/local/bin/q1screencast (src/q1screencast; same)
 set -e
+
+# 2026-12-12: logind removed /run/user/1000 between the splash session and
+# SteamVR, losing the Pulse socket and Monado link. Keep the UI user's manager
+# alive across that gap. The image builder has no running logind in its chroot.
+mkdir -p /var/lib/systemd/linger
+touch /var/lib/systemd/linger/steamos
 
 # --- Steam launcher -------------------------------------------------------------------------------
 cat > /usr/local/bin/steam-q1 <<'EOF'
@@ -155,6 +161,11 @@ if [ -n "$V4L2SRC" ]; then
 		"$V4L2SRC/quest1_streamovr.c" -ldl -lpthread
 	gcc -std=gnu11 -O2 -Wall -fPIC -shared -fvisibility=hidden -o /usr/local/lib/libquest1_vlcfix.so \
 		"$V4L2SRC/quest1_vlcfix.c" -ldl
+	gcc -std=gnu11 -O2 -Wall -fPIC -shared -fvisibility=hidden -o /usr/local/lib/libquest1_streamovr.so \
+		"$V4L2SRC/quest1_streamovr.c" -ldl -lpthread
+	# the stream client's gamepad: SteamVR actions with bindings for the Touch controllers
+	mkdir -p /usr/local/share/quest1-streampad
+	cp "$V4L2SRC"/streampad/*.json /usr/local/share/quest1-streampad/
 fi
 # Steam's stream client (Steam Link) draws with ANGLE, on the GPU: these are its libEGL.so.1 and libGL.so.1, in a
 # directory only that process has in its library path (src/v4l2shim/quest1_streamclient.c). Its libdrm.so.2 there
@@ -168,8 +179,11 @@ if [ -f /usr/local/lib/libquest1_angle_egl.so ]; then
 	ln -sfn ../libquest1_angle_egl.so /usr/local/lib/quest1-streamclient/libGL.so.1
 	[ -f /usr/local/lib/libquest1_streamdrm.so ] &&
 		ln -sfn ../libquest1_streamdrm.so /usr/local/lib/quest1-streamclient/libdrm.so.2
+	# Theater and its gamepad (src/v4l2shim/quest1_streamovr.c)
 	[ -f /usr/local/lib/libquest1_streamovr.so ] &&
-		ln -sfn ../libquest1_streamovr.so /usr/local/lib/quest1-streamclient/libopenvr_api.so
+		for l in libopenvr_api.so openvr_api.so; do
+			ln -sfn ../libquest1_streamovr.so /usr/local/lib/quest1-streamclient/$l
+		done
 	# Steam's browser process hands its VR pages to SteamVR through the same ANGLE (on the GPU instead of Mesa's
 	# llvmpipe, docs/steam-gpu.md): the same two names, in a directory of its own (libcef can't link with that libdrm)
 	mkdir -p /usr/local/lib/quest1-steambrowser
@@ -276,7 +290,33 @@ ln -sfn video33 /dev/video-enc0
 ln -sfn video32 /dev/video-dec0
 # At boot udev's v4l_id opens the nodes before holo-android-blobs has made the venus firmware reachable: the open
 # waits for it, udev kills the worker after 3 min and the rule above is never applied (no video-dec0, video32 root
-# only: no stream decoded, 2026-11-11). Once the firmware is there, the nodes go through udev again.
+# only: no stream decoded, 2026-11-11). Retry after firmware setup only if Steam still needs it.
+cat > /usr/local/bin/q1-video-nodes <<'EOF'
+#!/bin/bash
+# 2026-12-11: Steam was still waiting at 62 s into boot. A completed udev event
+# is neither required nor sufficient: check both aliases with Steam's access.
+ready() {
+	for pair in dec0:32 enc0:33; do
+		node=/dev/video-${pair%:*}
+		[[ -c "$node" && "$node" -ef "/dev/video${pair#*:}" &&
+		   -r "$node" && -w "$node" ]] || return 1
+	done
+}
+case $1 in
+check) ready; exit $? ;;
+wait)
+	while ! ready; do sleep 0.25; done
+	exit 0 ;;
+esac
+as_steam() {
+	setpriv --reuid=steamos --regid=steamos --init-groups -- "$0" "$1"
+}
+as_steam check && exit 0
+udevadm trigger --action=add /sys/class/video4linux/video32 /sys/class/video4linux/video33 ||
+	echo "q1-video-nodes: initial trigger failed" >&2
+as_steam wait
+EOF
+chmod 755 /usr/local/bin/q1-video-nodes
 cat > /etc/systemd/system/quest1-video-nodes.service <<'EOF'
 [Unit]
 Description=Video decoder and encoder nodes under their Frame names (udev again, once the firmware is reachable)
@@ -287,11 +327,8 @@ Before=steam.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-# (these two only: v4l_id on the camera nodes takes minutes too). --settle waits for the events udev is still on: at
-# one boot the first v4l_id's were left zombies and it waited forever, with Steam and SteamVR behind it (2026-11-11);
-# 60 s, then again without waiting.
-ExecStart=-/usr/bin/timeout 60 /usr/bin/udevadm trigger --action=add --settle /sys/class/video4linux/video32 /sys/class/video4linux/video33
-ExecStart=/bin/sh -c '[ -e /dev/video-dec0 ] || /usr/bin/udevadm trigger --action=add /sys/class/video4linux/video32 /sys/class/video4linux/video33'
+# Keep the 60 s ceiling and one asynchronous retry if permissions or either alias never arrived.
+ExecStart=/bin/sh -c '/usr/bin/timeout -k 2 60 /usr/local/bin/q1-video-nodes || /usr/bin/timeout -k 2 3 /usr/bin/udevadm trigger --action=add /sys/class/video4linux/video32 /sys/class/video4linux/video33'
 
 [Install]
 WantedBy=multi-user.target
@@ -465,7 +502,7 @@ BindReadOnlyPaths=/usr/share/quest1/steam-dt-model:/sys/firmware/devicetree/base
 # Steam's VR UI (SteamVR overlays from the webhelper's browser process, steam-q1 above). Steam's xcomposite composer
 # is kept (QUEST1_STEAM_CEF_ARGS empty). The browser's OpenGL is Mesa llvmpipe: vrclient must not see its
 # GL_EXT_memory_object/semaphore (llvmpipe can't import the Adreno's memory), so it takes its CPU fallback.
-Environment=QUEST1_STEAM_VR=1 QUEST1_STEAM_CEF_ARGS=
+Environment=QUEST1_STEAM_VR=1 QUEST1_STEAM_CEF_ARGS= STEAMVR_WEBHELPER=0
 Environment="MESA_EXTENSION_OVERRIDE=-GL_EXT_memory_object -GL_EXT_memory_object_fd -GL_EXT_semaphore -GL_EXT_semaphore_fd"
 # -pipewire: Remote Play captures the screen through the ScreenCast portal (q1screencast above), not with OpenGL
 # -skipinitialbootstrap, as the Frame's RUNSTEAM.sh: the client is already installed (the image's), so it starts
@@ -505,10 +542,16 @@ cat > /etc/systemd/system/x11vnc.service <<'EOF'
 [Unit]
 Description=VNC access to the Steam screen (:1)
 Requires=xvfb.service
-After=xvfb.service
+After=xvfb.service systemd-networkd.service
 
 [Service]
-ExecStart=/usr/local/bin/x11vnc -display :1 -rfbauth /etc/x11vnc/passwd -forever -shared -rfbport 5900 -noxdamage -nowf -noscr
+# 2026-12-10: only on the USB link to the PC (192.168.77.1, the PC is .2). It listened on every interface, the Wi-Fi's
+# too, with the install's default password: anyone on the network could see and drive the Steam screen. The unit
+# restarts until usb0 has its address.
+# this x11vnc build ignores -no6, -listen6 and -rfbportv6 and still opens :::5900 (checked 2026-12-11): the Wi-Fi gets no
+# IPv6 address for it to answer on, which keeps the port off the network
+ExecStartPre=-/bin/sh -c 'echo 1 > /proc/sys/net/ipv6/conf/wlan0/disable_ipv6'
+ExecStart=/usr/local/bin/x11vnc -display :1 -rfbauth /etc/x11vnc/passwd -forever -shared -rfbport 5900 -listen 192.168.77.1 -no6 -allow 192.168.77.2 -noxdamage -nowf -noscr
 Restart=on-failure
 RestartSec=2
 

@@ -1,0 +1,13 @@
+[package]
+name="q1-anchor"
+version="0.1.0"
+edition="2021"
+publish=false
+
+[dependencies]
+libc="0.2"
+
+[profile.release]
+opt-level="s"
+strip=true
+panic="abort"

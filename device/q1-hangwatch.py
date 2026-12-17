@@ -18,6 +18,7 @@ import ctypes, os, threading, time
 
 INTERVAL = 5.0
 HZ = os.sysconf("SC_CLK_TCK")
+SCAN_SLICE = 0.004
 
 libc = ctypes.CDLL(None, use_errno=True)
 # Locked memory stays in RAM for good, so keep it small (2026-12-04: 48 MB locked, measured in /proc/<pid>/smaps): the
@@ -76,6 +77,10 @@ def threads():
     (schedstat, 60 s each, same boot; 50 -> 28-31 ms a scan in a loop on a busy big core), time this
     real-time thread takes from everything else at once every INTERVAL."""
     out = {}
+    # A FIFO task cannot yield to normal work with sched_yield(). Sleep briefly
+    # between chunks instead. Keep every thread in the scan, including the
+    # per-thread stat path for process leaders (the process total differs).
+    deadline = time.monotonic() + SCAN_SLICE
     for pid in os.listdir("/proc"):
         if not pid.isdigit():
             continue
@@ -85,6 +90,11 @@ def threads():
         except OSError:
             continue
         for tid in tids:
+            if time.monotonic() >= deadline:
+                # 2026-12-12: a 1 ms pause more than doubled scan CPU time
+                # on the Quest at idle. A 50 us pause kept it near baseline.
+                time.sleep(0.00005)
+                deadline = time.monotonic() + SCAN_SLICE
             try:
                 fd = os.open(base + tid + "/stat", os.O_RDONLY)
                 try:
@@ -121,12 +131,43 @@ def vm():
     return v
 
 
+def meminfo():
+    """The few /proc/meminfo fields that tell a memory freeze's story, in MB."""
+    m = {}
+    for line in read("/proc/meminfo").splitlines():
+        k, _, rest = line.partition(":")
+        if k in ("MemAvailable", "MemFree", "Cached", "Dirty", "Writeback", "Shmem", "SwapTotal", "SwapFree"):
+            m[k] = int(rest.split()[0]) // 1024
+    return m
+
+
+def top_rss(n=4):
+    """The n processes with the most resident memory (pages from /proc/<pid>/statm; names from comm)."""
+    page = os.sysconf("SC_PAGE_SIZE")
+    big = []
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        f = read("/proc/%s/statm" % pid).split()
+        if len(f) >= 2:
+            big.append((int(f[1]) * page // 1048576, pid))
+    big.sort(reverse=True)
+    return ", ".join("%s %d MB" % (read("/proc/%s/comm" % p).strip(), mb) for mb, p in big[:n])
+
+
+# Below this much available memory the one-minute heartbeat is too slow to tell how a freeze came (2026-12-08: Steam
+# staging 1.1 GB of a compatibility tool and a game's download, the headset went down within minutes and nothing
+# survived to say which process grew): every beat then, with the numbers that matter and the biggest processes.
+PRESSURE_MB = 500
+
+next_scan = time.monotonic() + INTERVAL
 prev, prev_t, prev_vm = threads(), time.monotonic(), vm()
 reported = {}
 last_beat = 0.0
 log("started")
 while True:
-    time.sleep(INTERVAL)
+    time.sleep(max(0, next_scan - time.monotonic()))
+    next_scan = time.monotonic() + INTERVAL
     cur, now = threads(), time.monotonic()
     dt = now - prev_t
     for tid, (comm, state, ticks, cpu, rtprio, policy, pid) in cur.items():
@@ -151,5 +192,12 @@ while True:
              (v.get("pswpout", 0) - prev_vm.get("pswpout", 0)) / max(now - last_beat, 1)) if last_beat else
             "load %s, available %d MB" % (" ".join(read("/proc/loadavg").split()[:3]), v.get("avail", 0)))
         prev_vm, last_beat = v, now
+    m = meminfo()
+    # One check per scan. Comparing completion times to INTERVAL skipped every
+    # other sample when a scan finished even slightly sooner than its predecessor.
+    if m.get("MemAvailable", 1 << 30) < PRESSURE_MB:
+        log("MEMORY avail %d MB free %d cached %d dirty %d writeback %d shmem %d swap used %d MB | %s" %
+            (m.get("MemAvailable", 0), m.get("MemFree", 0), m.get("Cached", 0), m.get("Dirty", 0),
+             m.get("Writeback", 0), m.get("Shmem", 0), m.get("SwapTotal", 0) - m.get("SwapFree", 0), top_rss()))
     reported = {t: r for t, r in reported.items() if t in cur}
     prev, prev_t = cur, now

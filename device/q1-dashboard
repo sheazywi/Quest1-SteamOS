@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+export DISPLAY=:1
+export XDG_RUNTIME_DIR=/run/user/1000
+export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
+export LD_PRELOAD=/opt/hybris/lib/libbionictls.so
+export QUEST1_STEAMVR_COMPAT=1
+if [ -x /usr/local/lib/q1-panel ] && [ "${1:-}" != --desktop ]; then
+	export LD_LIBRARY_PATH=/usr/local/lib/quest1-vk-steam:/opt/hybris/lib
+	exec /usr/local/lib/q1-panel
+fi
+test -x /usr/local/lib/q1-dashboard || exit 1
+export LD_LIBRARY_PATH=/usr/local/lib/quest1-vk-steam:/usr/lib:/opt/hybris/lib
+export EGL_PLATFORM=x11
+export QUEST1_VKSHIM_WSI=1
+exec /usr/local/lib/q1-dashboard

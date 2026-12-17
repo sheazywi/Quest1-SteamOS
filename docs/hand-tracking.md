@@ -365,7 +365,14 @@ hands; with hands-fake.py's fixed fake head and a moving real head it is not mea
 **Dark hands.** Hand: dark grey (0.05) and translucent (0.55), a lighter grey rim; button: a dark translucent disc
 (0.45) with a white mark, blue while pressed.
 
-**Shown as SteamVR shows controllers.** q1handviz asks `IVRSystem::IsSteamVRDrawingControllers()` (5 times a second):
+2026-12-12. With hand tracking explicitly off at startup, q1handviz now
+waits for a mode change before initializing OpenVR, Vulkan and the meshes.
+Controller mode still preloads the renderer for automatic hand switching.
+With hands off, PSS fell from 5,391 to 701 KiB and main-thread CPU time
+from 31.36 ms to zero in five seconds on Quest. Mode changes were tested
+with a synthetic file. A worn switch remains untested.
+
+**Shown as SteamVR shows controllers.** While hands are tracked, q1handviz asks `IVRSystem::IsSteamVRDrawingControllers()` (5 times a second):
 when SteamVR draws controllers (its dashboard, its home with no scene application) the hands are drawn; otherwise
 only the floating button, while the palm faces the user (the vertex shader puts the hand off the picture; the picture
 is fitted to the button only). Logged on each change; seen on the headset: "does not draw" while vrlink.client ran,
@@ -784,3 +791,52 @@ Resumed on 2026-12-04 (section 13). Open:
 - Worn 2026-12-15 (user): the fingers still follow badly; likely a lack of headroom, to measure (issue #84).
 - Optional (user): "multimodal" toggle (Quest 1's cameras cannot track both: docs/hand-tracking.md section 2), the
   Quest 2's hand tracking model; the vrlink hand path (controller inputs only today).
+
+## 2026-12-10: the v72 binds and `nrcversion=INPUT` decided together (branch tracking-fixes, not run on a headset)
+
+After `q1-update` brought `q1engines.so` to a headset installed without it, tracking broke (the daemon's log
+`q1trackd: 0/500 head samples valid` where the old build gave 5000/5000; 500 in 10 s is the 50 Hz of the unworn
+throttle of 2026-12-05, not a lost rate: the zero is the fault), the v72 engine logged "Failed to open
+NimbleReleaseConfig", and going back to Meta's hands did not help. The code explains all three:
+
+- the property `persist.oculus.nrcversion=INPUT` was decided at every boot (`setup`), the binds that go with it
+  (our engine library over `libtrackingengines.so`, the v72 engine and models, `libhexagon`) once, at install, from the
+  same test (`v72_on`). Whenever the files or `/etc/quest1-hands-engine` changed in between, the two disagreed: INPUT
+  with Meta's own engine, which has no `nimble_release_config_input.json` (it stops on it, with no hand and no head
+  poses), or the v72 engine bound without INPUT (same message). Writing `meta` to the file changed the property at the
+  next boot but left the binds: still a mixed state, "switching back did not fix it";
+- `v72_on` did not check the file INPUT reads, nor `q1hexagon.so`.
+
+Now `setup()` writes the property and a volatile drop-in (`/run/systemd/system/android-trackingservice.service.d/
+hands-v72.conf`) from one test, which also needs the config file and `q1hexagon.so`; the install only removes the old
+persistent drop-in. `holo-android-tracking hands-engine v72|meta|status` flips it and runs `setup` (then restart the
+stack: `holo-android-tracking restart`). To check on the headset: after a reboot `holo-android-tracking hands-engine
+status`, `q1trackd: N/N head samples valid` (put the headset on, or compare at the same state as the old build), and
+in v72 mode `q1engines: v72 engine: second registry made`.
+
+
+## 2026-12-11: head-pose recovery in the v72 fallback
+
+The normal v72 path uses the Quest 1 engine's history at exposure. Its fallback mapped the
+q1trackd file once even though each new writer renames a fresh inode over it. The fallback
+now checks the inode once a second, validates the layout version and applies the same 100 ms
+sensor age limit as the bridges. Readers serialize mapping changes and shared-memory copies.
+The hand camera's own sample limit and prediction remain unchanged.
+
+The Linux host test `src/q1track/q1head_test.c` simulated a frozen timestamp, atomic file
+replacement, an unknown version and removal. All passed. On the Quest check hand acquisition,
+pinch release and controller return after standby. Wrist drift while moving the fingers
+is still a separate worn test.
+
+## 2026-12-12: native bridge build and freshness check
+
+The headset recipe failed to link q1engines.so because the fallback lock generated
+an unresolved __aarch64_swp1_acq. Use -mno-outline-atomics for this library, as in
+tools/build-native.sh. The native build linked against the installed bionic runtime
+and the q1head_test freshness and inode replacement cases passed on the Quest.
+
+After a normal reboot both bridge executables matched the installed builds. Off-head,
+100 stable reads over two seconds all reported valid orientation. Median sample age
+was 17.4 ms and the maximum was 27.9 ms. The hand bridge published at 2 Hz. The
+selected engine remained the stock Quest 1 engine, so this did not exercise the v72
+fallback in a live session or verify hand gestures.

@@ -19,7 +19,7 @@
 #             all of it (steamvr.vrsettings keeps the dashboard keys, its pre-frame backup is in
 #             ~steamos/.local/share/Steam/config/steamvr.vrsettings.pre-frame)
 set -e
-UNITS="quest1-steamvr.service quest1-vrsession.service quest1-frame-dashboard.service quest1-powerbutton.service"
+UNITS="quest1-steamvr.service quest1-vrsession.service quest1-powerbutton.service"
 # The pre-Frame way of showing Steam (device/holo-steam-session.sh): xscreen's flat quad on Monado and its virtual
 # Xbox 360 pad from the Touch controllers. In Frame mode Steam's UI is SteamVR overlays and the controllers are
 # SteamVR's, so it only left a ghost "controller" in Steam's settings (user, 2026-11-10): off while Frame mode is on.
@@ -37,6 +37,7 @@ uninstall)
 		/etc/systemd/system/reboot.target.d/quest1-timeout.conf \
 		/etc/systemd/system/poweroff.target.d/quest1-timeout.conf \
 		/etc/systemd/logind.conf.d/quest1-power.conf /etc/polkit-1/rules.d/50-quest1-power.rules \
+		/etc/systemd/system.conf.d/quest1-no-vrwebhelper.conf \
 		/usr/local/sbin/quest1-frame-settings /usr/local/sbin/quest1-standby /usr/local/sbin/quest1-frame \
 		/etc/quest1/qgl_config-steamvr.txt \
 		/usr/local/sbin/quest1-powerbutton
@@ -68,18 +69,32 @@ FRAME = {
         "allowFreeTransform": True,
         "allowIncognitoMode": True,
         "allowQuickLaunchInVRGamepadUI": True,
-        "showOnAppExit": True,
         "maxInlineTabs": 3,
         "scaleSliderMin": 0.5,
         "scaleSliderMax": 2.5,
-        "laserRayWidthScale": 0.8,
         "allowPassthroughPortalManager": False,
         # the Frame does not render Steam's VR UI at the headset's refresh rate (CPU)
         "steamMatchesHMDFramerate": False,
+        # 2026-12-13: native Rust dashboard (q1-panel) runs standalone as a normal overlay,
+        # so SteamVR's vrdashboard + 8 vrwebhelper processes (~550 MB RSS) stay stopped.
+        # q1-panel can switch it on in the running vrserver during a Steam Link VR session, as a fallback
+        # (src/dashboard/vr/bridge.cpp, host_poll); writing False here at every SteamVR start also undoes a session
+        # that ended in a crash.
+        "enableDashboard": False,
+        # 2026-12-14: in a Steam Link VR session the dashboard is the PC's. A headset that says it can show the PC's
+        # panels in its own dashboard (the Frame's "unified" mode, vrserver's capability 25) makes the PC draw none;
+        # without it the PC draws its whole dashboard into the stream, and the STEAM button asks for it
+        # (bridge.cpp, pc_dashboard). The Frame's stream profile comes from the model name, not from this.
+        "disableUnifiedDashboard_2": True,
+        # True on the Frame: vrserver opens the dashboard when a scene app ends. With no web
+        # helper to close it again it stays "visible" (IsDashboardVisible) into the next session, where our menu long
+        # press then closed the panel instead of opening it.
+        "showOnAppExit": False,
     },
     "steamvr": {
         # no desktop-window webhelpers (SteamVR settings/bindings windows nobody sees here)
         "omitDesktopWebhelpers": True,
+        "startDashboardFromAppLaunch": False,
         "showDashboardSettings": True,
         "laserMouseAutoHideTimeout": 7.0,
         # vrcompositor otherwise ignores the driver's per-channel distortion: no chromatic
@@ -116,6 +131,7 @@ PORT = {
         "showMirrorView": False,
         "enableHomeApp": False,
     },
+    "dashboard": {"laserRayWidthScale": 0.8},   # the panel's Settings > Controls changes it
     "power": {"pauseCompositorOnStandby": False},
     "audio": {"enableSpatializeGlobal": False, "enableSpatializeSurround": False},
     "camera": {"enableCamera": True},       # passthrough (q1-ptprovider)
@@ -147,6 +163,17 @@ def main():
     # shader, which the layer does not replace, and the whole stream turned green (user, 2026-11-17). The layer's sRGB
     # output for them (quest1_modifier.c, qcp_srgb_out) stays, unused while this is off (docs/streaming.md).
     d["steamvr"]["enableSimplifiedShaders"] = False
+    # 2026-12-16: Steam Link VR asks the PC for the panels' own rate. The user file held 72 while the panels ran the
+    # 90 Hz boot image. 90 by quest1_refresh.h's rule (the Samsung panel's device tree and its DSI clock), else 72.
+    try:
+        with open("/proc/device-tree/soc/qcom,mdss_mdp@c900000/qcom,mdss_dsi_sdc_lightman_video/"
+                  "qcom,mdss-dsi-panel-framerate", "rb") as f:
+            high = f.read(4) == b"\x00\x00\x00\x5a"
+        with open("/sys/class/graphics/fb0/dynamic_bitclk") as f:
+            high = high and 790000000 <= int(f.read()) <= 806000000
+    except (OSError, ValueError):
+        high = False
+    d.setdefault("vrlink.client", {})["preferredRefreshRate"] = 90.0 if high else 72.0
     # safe mode after a crash (same as /root/vrunsafe.py)
     s = d.setdefault("steamvr", {})
     s["enableSafeMode"] = False
@@ -184,7 +211,7 @@ cat > /etc/systemd/system/quest1-steamvr.service <<EOF
 [Unit]
 Description=SteamVR (Frame mode: vrserver + vrcompositor with driver_quest1)
 Requires=monado.service
-Wants=steam.service quest1-vrsession.service quest1-frame-dashboard.service
+Wants=steam.service quest1-vrsession.service
 After=monado.service xvfb.service steam.service
 StartLimitIntervalSec=120
 StartLimitBurst=5
@@ -247,7 +274,7 @@ mkdir -p /usr/local/lib/holo
 cat > /usr/local/lib/holo/vrdashboard-run <<'EOW'
 #!/bin/sh
 /usr/local/bin/steamvr-q1 vrdashboard &
-alive() { [ -n "$1" ] && [ "$(cat /proc/$1/comm 2>/dev/null)" = "$2" ]; }
+alive() { [ -n "$1" ] && read -r comm 2>/dev/null < "/proc/$1/comm" && [ "$comm" = "$2" ]; }
 seen=; d=; w=
 while :; do
 	sleep 5
@@ -260,9 +287,13 @@ while :; do
 		seen=$d
 	elif [ "$seen" = "$d" ]; then
 		echo "vrdashboard-run: the dashboard's vrwebhelper is gone: ending vrdashboard $d (vrserver starts a new one)"
-		kill $d; sleep 3; kill -9 $d 2>/dev/null
+		kill "$d"; sleep 3; alive "$d" vrdashboard && kill -9 "$d" 2>/dev/null
 		seen=; d=
-		(sleep 30; LD_LIBRARY_PATH=/opt/steamvr/bin/linuxarm64 timeout 20 /usr/local/bin/vrdash show) &
+		if [ -x /usr/local/lib/q1-panel ]; then
+			(sleep 3; /usr/local/bin/q1-dashboard) &
+		else
+			(sleep 3; LD_LIBRARY_PATH=/opt/steamvr/bin/linuxarm64 timeout 50 /usr/local/bin/vrdash show --wait 45) &
+		fi
 	fi
 done
 EOW
@@ -281,11 +312,15 @@ StartLimitBurst=5
 User=steamos
 $ENV
 Nice=5
+# Allow the 60 s compositor wait, 5 s settling and 45 s overlay wait on a slow boot.
+TimeoutStartSec=120
 # vrcompositor must be up first
 ExecStartPre=/bin/sh -c 'for i in \$(seq 1 30); do pgrep -u steamos -x vrcompositor >/dev/null && exit 0; sleep 2; done; exit 1'
 ExecStartPre=/bin/sleep 5
 ExecStart=/usr/local/lib/holo/vrdashboard-run
-ExecStartPost=-/bin/sh -c 'sleep 25; LD_LIBRARY_PATH=/opt/steamvr/bin/linuxarm64 timeout 20 /usr/local/bin/vrdash show'
+# opened as soon as Steam's VR page has its overlay and the dashboard takes the call, at the latest 40 s after
+# vrdashboard started (was a fixed 25 s, then up to 20 s more; vrdash.cpp, 2026-12-10)
+ExecStartPost=-/bin/sh -c 'LD_LIBRARY_PATH=/opt/steamvr/bin/linuxarm64 timeout 45 /usr/local/bin/vrdash show --wait 40'
 Restart=on-failure
 RestartSec=3
 
@@ -1241,7 +1276,18 @@ def woke_at():
 
 def steam(url):
     print(f"quest1-powerbutton: {url}", flush=True)
-    subprocess.Popen(["/usr/bin/steam", "-ifrunning", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    client = "/home/steamos/.local/share/Steam/steamrtarm64"
+    subprocess.Popen([client + "/steam", "-ifrunning", url], env=dict(os.environ, DISPLAY=":1", LD_LIBRARY_PATH=client),
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+def waking(now):
+    if os.path.exists(STANDBY):
+        return True
+    try:
+        with open(STANDBY + "-wake") as f:
+            return now - float(f.read()) < 1.0
+    except (OSError, ValueError):
+        return False
 
 def idle_settings():
     # Steam's "sleep after" setting, on battery and on the charger (config.vdf, "system" section; seconds, 0 = never;
@@ -1310,6 +1356,8 @@ def main():
     auto = AutoSleep()
     next_auto = 0.0
     while True:
+        # 2026-12-11: no periodic wakeups while idle. The wait covers only what is due: the held press's
+        # deadline and the next AutoSleep tick (the headset's automatic sleep, counted off the head).
         now = time.monotonic()
         if os.path.exists(STANDBY):
             standby_seen = now
@@ -1320,15 +1368,20 @@ def main():
                          max(woke_at(), standby_seen)):
                 print("quest1-powerbutton: off the head for Steam's sleep time", flush=True)
                 steam("steam://shortpowerpress")
-        if down is not None and not skip and now - down >= LONG:
+        waits = [max(0.0, next_auto - now)]
+        if down is not None and not skip:
+            waits.append(max(0.0, LONG - (now - down)))
+        ready, _, _ = select.select(fds, [], [], min(waits))
+        if not ready and down is not None and not skip and time.monotonic() - down >= LONG:
             steam("steam://longpowerpress")
             skip = True
-        ready, _, _ = select.select(fds, [], [], 0.1)
         for fd in ready:
             try:
                 data = os.read(fd, EVENT.size * 64)
             except BlockingIOError:
                 continue
+            if not data:
+                return 1
             for off in range(0, len(data) - EVENT.size + 1, EVENT.size):
                 _, _, t, code, value = EVENT.unpack_from(data, off)
                 if t != EV_KEY or code != KEY_POWER:
@@ -1338,8 +1391,8 @@ def main():
                     down = now
                     skip = os.path.exists(STANDBY) or now - standby_seen < 1.0 or now - woke_at() < 1.0
                 elif value == 0 and down is not None:
-                    if not skip and now - down < LONG:
-                        steam("steam://shortpowerpress")
+                    if not skip:
+                        steam("steam://shortpowerpress" if now - down < LONG else "steam://longpowerpress")
                     down = None
 
 if __name__ == "__main__":
@@ -1375,7 +1428,7 @@ cat > /usr/local/sbin/quest1-frame <<'EOF'
 #!/bin/sh
 # quest1-frame start|stop|restart|status: the Frame-mode SteamVR units (Steam and Monado untouched).
 # Restarts that others may be relying on should go through /root/q1restart.sh while developing.
-U="quest1-steamvr.service quest1-vrsession.service quest1-frame-dashboard.service"
+U="quest1-steamvr.service quest1-vrsession.service"
 case "$1" in
 start)   systemctl start quest1-steamvr.service ;;
 stop)    systemctl stop $U ;;
@@ -1385,6 +1438,14 @@ status)  systemctl --no-pager status $U | grep -E "^.? quest1|Active:" ;;
 esac
 EOF
 chmod 755 /usr/local/sbin/quest1-frame
+
+# 2026-12-13: keep SteamVR's vrwebhelper stopped across all VR units (q1-panel replaces it);
+# can still be overridden per-process with STEAMVR_WEBHELPER=1.
+mkdir -p /etc/systemd/system.conf.d
+cat > /etc/systemd/system.conf.d/quest1-no-vrwebhelper.conf <<'EOF'
+[Manager]
+DefaultEnvironment=STEAMVR_WEBHELPER=0
+EOF
 
 systemctl daemon-reload
 systemctl enable $UNITS

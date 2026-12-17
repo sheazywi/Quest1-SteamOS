@@ -34,6 +34,33 @@ is in the **Advanced view**, in three groups:
   (user, 2026-11-17: on the Quest 1 the headset is best left in its performance profile). The daemon tells systemd it
   is ready once its name is on the bus (Type=notify) and steam.service is ordered after it.
 
+### 2026-12-12 — Rust manager
+
+The optional src/manager daemon replaces Python and PyGObject with zbus.
+Build with Cargo in the native build or supply an absolute Q1_MANAGER_BIN
+cross-build. The session bus exposes the same five properties at all three
+ObjectManager roots. The profile slider stays hidden. On the Quest, two tests
+exercised clock transitions and D-Bus setters on temporary files in a private
+session. Live reads returned auto and 710 MHz before and after switching.
+Main process PSS fell from 14,408 to 1,324 KiB. No live clock writes or worn
+menu checks were performed. To revert, run
+`sh device/holo-native-services.sh fallback manager` and restart
+q1-steamos-manager under the shared restart lock.
+
+### 2026-12-12 — Rust Steam UI patch service
+
+The patch and menu modes share the local DevTools transport in src/ui-services.
+Set Q1_UI_BIN to an absolute ARM64 q1-ui build or use Cargo in the native build.
+The build reads both existing patch expressions from q1-steamui-patch.py.
+The first trial rolled back after discovery failed. HTTP/1.1 and reading
+Content-Length allowed both pages to respond. The four ARM64 tests included
+an opt-in live page check. On the same boot the Python service used 5,913 KiB
+PSS with 5,140 KiB swapped before trials and 14,860 KiB with no swap immediately
+after rollback. Rust used 460 KiB with no swap. The existing patches were
+already loaded. Fresh UI injection and worn keyboard use remain to test.
+Use `sh device/holo-native-services.sh fallback patch` and a locked
+q1-steamui-patch restart to revert.
+
 ## The Performance tab itself: a gamescope spoof
 
 - [H] In VR the quick menu shows its Performance tab only when the web UI's `IN_GAMESCOPE` is true (steamui.js:
@@ -74,6 +101,12 @@ is in the **Advanced view**, in three groups:
   typing works in Steam's search field and in a Wi-Fi password.
 
 ## Performance overlay
+
+2026-12-12. The hidden HUD now waits for a config change before connecting
+to OpenVR. Once connected it also waits while hidden. A parent-directory
+watch catches Steam replacing the file. An on-device fixture woke on rename,
+in-place write and deletion. With no_display, PSS fell from 1,772 to 927 KiB
+and main-thread CPU time from 2.05 ms to zero in five seconds. No worn checks.
 
 - [H] The Non-VR overlay level makes Steam (`systemperfmanager_linux.cpp`) write `<Steam>/config/mangohud.conf`
   (`preset=<level>` when `STEAM_MANGOAPP_PRESETS_SUPPORTED` is set) and run `mangohudctl`; mangoapp is a gamescope

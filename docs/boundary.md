@@ -430,3 +430,39 @@ left moved to the GitHub issues on 2026-12-15.
   and it stops searching once two are connected (the user wants more than two later). Real pairing call not wired.
 - SteamVR's playspace setup (user, 2026-11-12): the controllers' models are wrong there (seen before elsewhere too: a
   dark disc where the ring should be), and it runs poorly.
+
+## 2026-12-12 — Rust log receiver
+
+The optional q1-logd service uses a reusable 64 KiB datagram buffer and
+bounded batches of 512. It preserves controller state across restarts and
+writes tracking events to the local map log. Controller diagnostics in
+the journal use event names only. An ARM64 synthetic test checked battery
+updates, controller publication, throttling, warning bursts and tracking
+loss. In two eight-second samples on Quest the receiver used 45.01 then
+9.90 ms of CPU and 3,780 then 1,188 KiB of PSS. Tracking remained active
+and the map-state heartbeat stayed fresh. Real reconnects and worn tracking
+loss were not exercised. Supply Q1_LOGD_BIN or use Cargo. Run
+`sh device/holo-native-services.sh fallback logd` and restart fakelogd
+under the lock to revert.
+
+## 2026-12-12 — Rust anchor manager
+
+The Rust service keeps the three-second heartbeat, tracking state machine,
+Binder calls, map backup and pre-tracking restore. The first live comparison
+missed a loss event that happened before startup. A fresh lost heartbeat
+from the same engine now carries across a service restart. A new engine
+starts with no known frame. Map copies are staged and checked against the
+source signature before replacement. Directory read errors do not count
+as an empty map.
+
+Four ARM64 tests exercised Binder decoding, relocalization and loss,
+backup and restore with temporary fixtures, and a read-only comparison
+with the live engine. On the unworn Quest, both versions reported lost
+and unknown for the map and frame. PSS fell from 7,213 to 312 KiB. Main
+process runtime across eight seconds fell from 8.62 to 2.41 ms, excluding
+children. The heartbeat continued. No real map clear, save, restoration,
+reboot or worn boundary validation was attempted.
+
+Use Cargo or Q1_ANCHOR_BIN for builds. To revert both units, run
+`sh device/holo-native-services.sh fallback anchor` and restart only
+android-q1anchord under the lock. Leave the restore unit for the next boot.

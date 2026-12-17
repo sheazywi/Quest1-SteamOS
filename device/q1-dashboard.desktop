@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Quest Dashboard
+Comment=Open the Quest controls and Steam library
+Exec=/usr/local/bin/q1-dashboard
+Icon=applications-games
+Categories=Game;
+Terminal=false

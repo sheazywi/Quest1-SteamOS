@@ -33,6 +33,7 @@
 #include <unistd.h>
 
 #include "q1hands_shm.h"
+#include "q1head_sample.h"
 #include "../steamvr-quest1/handviz_shm.h"
 
 /* ---- bionic process start (crtbegin_dynamic without the NDK), as in q1trackd.c ---- */
@@ -115,7 +116,7 @@ static void get_head(int64_t t, struct q1hands_shm *m)
 		return;
 	void **vt = *(void ***)head;
 	struct big_state s = ((get_state_ptr_fn)vt[0])(head, &t);
-	if (!s.b[0xA0] || !s.b[0x00])
+	if (!q1_head_state_valid(s.b, now_ns()))
 		return;
 	m->head_valid = 1;
 	memcpy(m->head_rot, s.b + 0x10, 16);

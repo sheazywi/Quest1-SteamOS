@@ -1,0 +1,17 @@
+[package]
+name = "q1screencast"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+libc = "0.2"
+zbus = "5"
+
+[profile.release]
+opt-level = 3
+debug = 1
+panic = "abort"

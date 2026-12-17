@@ -221,3 +221,56 @@ left moved to the GitHub issues on 2026-12-15.
 ## 2026-12-15: real sleep
 
 See docs/sleep.md (kernel suspend: tracking stack stopped around it, sound redone, fan and battery guard).
+## The dashboard opened when Steam's VR page is there, not after a fixed wait (2026-12-10)
+
+`quest1-frame-dashboard.service` opened the dashboard (Steam's VR UI as the main panel) with `vrdash show` a fixed
+25 s after vrdashboard started, and `vrdashboard-run` 30 s after it replaced a dashboard whose vrwebhelper had died:
+the time it took on the slowest boot, paid on every boot. `vrdash show --wait S` now checks once a second for the
+overlay of Steam's main VR page (`valve.steam.gamepadui.main`, the `SteamVR` CEF target), opens the dashboard as soon
+as it exists, asks again until `IsDashboardVisible()` says it shows, and at the latest after S seconds (40 at boot,
+45 after a dashboard restart) opens it whatever is there, as before. **Not yet checked on the headset:** the time
+from boot to the panel (the unit's journal prints "Steam's VR page found after N s"), and that the panel shows
+Steam's UI and not an empty dashboard when opened that early.
+
+## 2026-12-11: startup and the power key
+
+The dashboard startup budget now covers its existing waits (60 s for the compositor, 5 s settling,
+45 s for the overlay, 10 s margin). This ceiling only applies while starting. Its watcher reads
+the two cached process names without launching cat and checks the dashboard name again before
+escalating a stop. For decoder startup see docs/performance.md.
+
+The power-key reader now blocks until input arrives, with a one-second deadline only during a press.
+Previously it woke ten times a second to watch standby. Standby now opens the wake button before
+putting tracking to sleep and records the monotonic wake time before clearing the flag. The reader
+ignores the wake press even if scheduled after the flag disappears. Loss of the input exits standby.
+Kernel suspend remains opt-in because of the tracking and audio losses documented above.
+
+Offline tests covered short, long and wake presses, a missing wake key and the tracking signals
+around standby. On the headset check three sleep/wake cycles, recheck tracking after each, verify
+the dashboard remains available after boot and test audio only with permission. The charger-mode
+branch and short commit named in todo.md were unavailable on the public upstream on 2026-12-11.
+
+## Keeping the Steam user runtime across startup (2026-12-12)
+
+On a full install with lingering off, the first user manager started at 18.4 s.
+Logind stopped it at 28.8 s and removed /run/user/1000 at 29.1 s. Steam and
+SteamVR reported a missing Pulse directory, xrCreateInstance returned
+XR_ERROR_RUNTIME_UNAVAILABLE, and both services restarted. The dashboard unit
+reached active at 49.9 s. The Monado socket lives elsewhere but SteamVR uses
+a link inside this runtime directory.
+
+Enable lingering for steamos as assumed by the audio setup. The installer creates
+the same empty marker as loginctl enable-linger steamos, including in a chroot.
+The user manager then survived both test boots and the Pulse and Monado sockets
+were present. On an existing image use loginctl enable-linger steamos, verified
+with loginctl show-user steamos -p Linger. To undo that change on a machine
+where it was previously off, use loginctl disable-linger steamos.
+
+On the first test boot the old video unit waited from 8.2 to 68.3 s despite both
+aliases existing by 47.6 s. The dashboard service reached active at 85.1 s.
+With the repository's q1-video-nodes helper installed, the check took 1.7 s
+and completed at 10.0 s. Steam started at 19.0 s and SteamVR at 24.0 s. Steam
+exited cleanly once and restarted at 44.1 s. The dashboard became active at
+52.5 s. SteamVR did not restart and there were no new core dumps at two minutes.
+Both nodes passed the helper's check under the Steam account. These are individual
+systemd timestamps, not a repeatable speedup estimate or a measure of panel visibility.

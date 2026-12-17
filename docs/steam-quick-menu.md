@@ -1,5 +1,15 @@
 # Our own tab in Steam's quick menu
 
+## 2026-12-12 — Dashboard shortcut
+
+The Rust menu service advertises the shortcut only with the native panel
+installed. The button sends an authenticated local POST to `/dashboard`.
+The service runs the fixed launcher as steamos, throttles repeat presses
+and waits for its own child off the request thread. The shortcut is
+independent of hand mode. After installing the build and restarting only
+q1-qam with the shared lock, Steam's JS context reported the capability.
+The physical controller click still needs a worn test.
+
 Can the headset get its own tab (toggles, sliders, buttons, text) in Steam's Quick Access menu, the "quick menu" of the
 gamepad UI that SteamVR shows in VR? Research of 2026-12-02: read-only on the headset (sp.js, the CEF targets, a few
 read-only expressions), and Decky Loader's public source. Nothing was injected or changed on the headset yet. Tags: [H]
@@ -212,6 +222,18 @@ keep the panel small, no animation, no polling faster than 1 Hz and only while o
 
 If step 1 shows the QAM is not reachable in VR (for example, the VR menu is built from a different bundle), the fallback is
 our own SteamVR overlay with a UI of ours (the `q1perfhud` / `q1marker` pattern), without Steam's look.
+
+### 2026-12-12 — Rust menu daemon
+
+The menu mode of src/ui-services keeps the existing inject.js and reads
+the icon at injection time. It serves only loopback, checks origin and a
+per-run token, and validates hand mode and LED arguments before dispatch.
+The Quest tab mounted and the live state, LED and color endpoints responded.
+Wrong tokens, foreign origins, invalid modes and malformed colors failed.
+No live LED or hand mode changes were requested. PSS fell from 6,211 KiB
+(7,264 KiB swapped) to 476 KiB (zero swapped). Use
+`sh device/holo-native-services.sh fallback menu` and a locked restart of
+q1-qam to revert. A worn check and a Steam restart are still outstanding.
 
 ## 5. First tab built, 2026-12-04 (src/q1qam, device/holo-qam.sh)
 

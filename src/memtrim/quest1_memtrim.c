@@ -10,8 +10,8 @@
 //
 // Preloaded into Steam (steam-q1). Active only in processes forked by a steamwebhelper zygote, that is
 // Chromium's renderers. A zygote must stay single-threaded to fork, so nothing starts in it. In a forked
-// child, the first pthread_create (renderers make threads at once) also starts one thread that wakes every
-// TRIM_PERIOD_S seconds and calls malloc_trim(0) when glibc holds more than TRIM_FREE_MB of free memory in its
+// child, the first pthread_create (renderers make threads at once) also starts one thread that checks the heap every
+// TRIM_PERIOD_S seconds or at the onset of memory pressure. It trims only if glibc holds TRIM_FREE_MB free in its
 // arenas. Elsewhere (steam, the browser, games launched by Steam) pthread_create is passed through untouched.
 //
 // It also keeps steamwebhelper's browser process from freeing a VR overlay's texture holder twice
@@ -19,9 +19,11 @@
 // included below: one translation unit.
 #define _GNU_SOURCE
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <malloc.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
@@ -31,6 +33,7 @@
 
 #define TRIM_PERIOD_S 15
 #define TRIM_FREE_MB 32
+#define PRESSURE_MB 200 // q1-memguard's thrashing threshold
 
 typedef int (*create_fn)(pthread_t *, const pthread_attr_t *, void *(*)(void *), void *);
 
@@ -58,25 +61,64 @@ static long rss_mb(void)
 	return resident < 0 ? -1 : resident * (sysconf(_SC_PAGESIZE) / 1024) / 1024;
 }
 
-// A trim holds the arena's lock for 3-19 ms (2026-12-01, a 254 MB heap): it runs only when the process grew by
-// TRIM_FREE_MB since the last one and glibc holds at least that much free. Free chunks stay free in glibc's
-// count once their pages are given back, so that count alone would trim every period.
+// The guard can act after 2 s. Only the first poll of a pressure episode
+// advances a check. Never trim every second during sustained pressure.
+static int under_pressure(int low)
+{
+	char buf[512];
+	int fd = open("/proc/meminfo", O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return low;
+	ssize_t n = read(fd, buf, sizeof(buf) - 1);
+	close(fd);
+	if (n <= 0)
+		return low;
+	buf[n] = 0;
+	char *p = strstr(buf, "MemAvailable:");
+	if (!p)
+		return low;
+	p += strlen("MemAvailable:");
+	char *end;
+	long kb = strtol(p, &end, 10);
+	if (end == p || kb < 0 || strncmp(end, " kB", 3))
+		return low;
+	// Require one trim threshold of headroom before rearming.
+	return kb < (PRESSURE_MB + (low ? TRIM_FREE_MB : 0)) * 1024;
+}
+
+// A trim holds the arena's lock for 3-19 ms (2026-12-01, a 254 MB heap). glibc
+// still counts released pages as free, so don't trim the same idle heap twice.
+// 2026-12-12: after a page closes the free heap can grow with no change in RSS.
+// Keep the RSS trigger too: reusing previously trimmed chunks can raise RSS
+// without raising the free count when the chunks are freed a second time.
 static void *trimmer(void *unused)
 {
 	pthread_setname_np(pthread_self(), "q1-memtrim");
-	long base = 0; // resident MB right after the last trim (0: none yet)
+	const size_t threshold = (size_t)TRIM_FREE_MB << 20;
+	long base = -1;
+	size_t free_base = 0;
+	int elapsed = 0, low = 0;
 	for (;;) {
-		sleep(TRIM_PERIOD_S);
+		sleep(1);
+		int pressure = under_pressure(low);
+		int urgent = pressure && !low;
+		low = pressure;
+		if (++elapsed < TRIM_PERIOD_S && !urgent)
+			continue;
+		elapsed = 0;
 		const long rss = rss_mb();
-		if (rss < 0 || (base && rss < base + TRIM_FREE_MB))
+		if (rss < TRIM_FREE_MB)
 			continue;
 		const struct mallinfo2 mi = mallinfo2();
-		if (mi.fordblks < (size_t)TRIM_FREE_MB << 20)
+		if (mi.fordblks < threshold)
+			continue;
+		if (base >= 0 && rss < base + TRIM_FREE_MB && mi.fordblks < free_base + threshold)
 			continue;
 		const double t0 = now_ms();
 		malloc_trim(0);
 		const double ms = now_ms() - t0;
 		base = rss_mb();
+		free_base = mallinfo2().fordblks;
 		fprintf(stderr, "q1-memtrim: renderer %d: %zu MB free in the heap, trimmed in %.1f ms: resident %ld -> %ld MB\n",
 		        (int)getpid(), mi.fordblks >> 20, ms, rss, base);
 	}

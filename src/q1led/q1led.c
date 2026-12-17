@@ -665,8 +665,12 @@ static int daemon_main(void)
 			last_bat = now;
 			read_battery(&s);
 		}
+		// 2026-12-11: a hidden effect still kept pw-record or the sensor readers active in standby.
+		bool standby = s.standby && strcmp(c.standby, "effect");
+		bool warning = c.alerts && s.level < 10 && !s.charging;
+		bool visible = !standby && !warning;
 		bool want_load = !strcmp(c.shown, "load"), want_temp = !strcmp(c.shown, "temperature");
-		if ((want_load || want_temp) && now - last_sys >= 0.25) {
+		if (visible && (want_load || want_temp) && now - last_sys >= 0.25) {
 			float l = 0;
 			if (want_load)
 				l = !strcmp(c.source, "cpu") ? read_cpu_load()
@@ -676,18 +680,21 @@ static int daemon_main(void)
 				s.temp = read_temp();
 			last_sys = now;
 		}
-		if (!strcmp(c.shown, "audio")) {
+		if (visible && !strcmp(c.shown, "audio")) {
 			audio_start();
 			s.audio = audio_level(dt);
+		} else if (audio_pid > 0) {
+			audio_stop();
+			s.audio = 0;
 		}
 
 		// what shows: standby, the low-battery warning, else the effect
 		struct rgb out;
 		bool moving = animated(c.shown);
-		if (s.standby && strcmp(c.standby, "effect")) {
+		if (standby) {
 			out = !strcmp(c.standby, "battery") && s.charging ? battery_color(&s) : (struct rgb){0, 0, 0};
 			moving = false;
-		} else if (c.alerts && s.level < 10 && !s.charging) {
+		} else if (warning) {
 			out = (struct rgb){1, 0, 0};
 			moving = false;
 		} else

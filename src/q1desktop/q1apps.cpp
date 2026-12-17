@@ -26,10 +26,11 @@
 //    headset shows (comp_window_mdp.c spect_tick, src/q1screencast). The cover turns dark blue for the session: that
 //    is what the stream shows when no VR frame comes (headset taken off and asleep), as the Frame's stream does. Its
 //    cursor is empty, and it takes the pointer 1 s after the last laser input, so no app's cursor is streamed either.
-// Usage (as steamos, SteamVR running): DISPLAY=:1 q1apps. Env: Q1A_HZ (max uploads per second per app, 72),
+// Usage (as steamos, SteamVR running): DISPLAY=:1 q1apps. Env: Q1A_HZ (max uploads per second per app, panel rate),
 // Q1A_WIDTH (overlay width in m, 2.67), Q1A_DEBUG=1. Exits when SteamVR quits (systemd starts it again).
 #include "q1frames.h"
 #include "q1overlay.h"
+#include "../monado/src/xrt/compositor/main/quest1_refresh.h"
 
 #include <X11/Xatom.h>
 #include <X11/Xlib-xcb.h>
@@ -109,8 +110,8 @@ static Window front; // the group raised under the cover, with the keyboard focu
 static Gfx gfx;
 static bool gfx_ready;
 static float width_m = 2.67f;
-static double min_dt = 1.0 / 72; // the panels refresh at 72 Hz: a 60 fps app whose frames come a little unevenly
-                                 // lost some under a 60 cap (2026-12-05)
+static double min_dt = 1.0 / q1_panel_rate(); // the panels' refresh rate: a 60 fps app whose frames come a little
+                                               // unevenly lost some under a 60 cap (2026-12-05)
 static Atom a_pid, a_net_name, a_utf8, a_icon, a_protocols, a_delete;
 
 struct Shm {
@@ -1017,6 +1018,35 @@ static void close_app(Window group, App &a)
 		a.close_at = now_s() + 5;
 }
 
+static void select_legacy_touch()
+{
+	auto apps = VRApplications();
+	auto settings = VRSettings();
+	const char *binding = "/opt/quest1-steamvr/quest1/resources/input/quest1_touch_legacy_bindings.json";
+	if (!apps || !settings || access(binding, R_OK) != 0)
+		return;
+	const std::string url = std::string("file://") + binding;
+	const char *key = "oculus_touch_250820_CurrentURL_legacy";
+	const uint32_t count = apps->GetApplicationCount();
+	for (uint32_t i = 0; i < count; ++i) {
+		char app[k_unMaxApplicationKeyLength] = {};
+		if (apps->GetApplicationKeyByIndex(i, app, sizeof(app)) != VRApplicationError_None ||
+		    !app[0] || !strcmp(app, "vrlink.client") || !strncmp(app, "openvr.", 7) ||
+		    !strncmp(app, "system.", 7) || !strncmp(app, "steamvr.", 8) ||
+		    apps->GetApplicationPropertyBool(app, VRApplicationProperty_IsDashboardOverlay_Bool) ||
+		    apps->GetApplicationPropertyBool(app, VRApplicationProperty_IsTemplate_Bool) ||
+		    apps->GetApplicationPropertyBool(app, VRApplicationProperty_IsInternal_Bool))
+			continue;
+		char current[4096] = {};
+		EVRSettingsError error = VRSettingsError_None;
+		settings->GetString(app, key, current, sizeof(current), &error);
+		if (error != VRSettingsError_None && error != VRSettingsError_UnsetSettingHasNoDefault)
+			continue;
+		if (!current[0] || strstr(current, "/drivers/oculus/resources/input/legacy_bindings_touch.json"))
+			settings->SetString(app, key, url.c_str());
+	}
+}
+
 int main()
 {
 	g_prog = "q1apps";
@@ -1062,6 +1092,7 @@ int main()
 		fprintf(stderr, "q1apps: VR_Init: %s\n", VR_GetVRInitErrorAsEnglishDescription(verr));
 		return 1;
 	}
+	select_legacy_touch();
 
 	// the cover: the streamed screen shows it, not the apps; input goes through it to them
 	XSetWindowAttributes sa{};
@@ -1275,7 +1306,9 @@ int main()
 
 		VREvent_t ev;
 		while (VRSystem()->PollNextEvent(&ev, sizeof(ev)))
-			if (ev.eventType == VREvent_Quit) {
+			if (ev.eventType == VREvent_ApplicationListUpdated)
+				select_legacy_touch();
+			else if (ev.eventType == VREvent_Quit) {
 				VRSystem()->AcknowledgeQuit_Exiting();
 				VR_Shutdown();
 				return 1;

@@ -587,3 +587,34 @@ sensor HAL logged one packet that took 212.9 ms to process, the only one over 15
 8 camera frames were lost. Cause not known. The load is suspected (user); the layer's pipeline cache was written 0.1 ms
 before, but 40 such writes on a quiet headset gave no gap over 30 ms. Not seen again in 45 minutes of the same states
 on the table. `tools/headset-dev/stallcatch.py` records who was blocked when it happens again.
+## 2026-12-11: check sensor time before room correction
+
+A prediction can still have both valid bytes set while the underlying head sample is frozen.
+The bridge now checks the sample time at offset 0x60 against CLOCK_MONOTONIC before updating
+room correction or reporting the sample as valid. The hand bridge uses the same check.
+The 100 ms limit comes from Monado above. Missing and future timestamps are rejected.
+This does not restart the sensors HAL or change the ownership of SyncBoss.
+
+The Linux host tests in `src/q1track/q1head_test.c` and `q1room_test.c` passed with synthetic data.
+On hardware compare valid sample counts and position tracking before and after standby, worn
+and unworn separately.
+
+### Sensors HAL abort with zero cameras (2026-12-12)
+
+The HAL exited with SIGABRT about 19 seconds after boot. The tracking bridge kept
+publishing at about 500 Hz with head validity and status both zero. An active
+trackingservice or a changing sequence number alone cannot establish tracking.
+With Meta mode selected and no other SyncBoss owner, a single locked tracking
+restart reproduced QCameraDriver's "unsupported camera config (0 cams)".
+The media node, CSID, CSIPHY and VFE nodes were present. SyncBoss woke and shut
+down again after the abort. The log does not determine why enumeration failed.
+Keep automatic sensor retries off. Check camera enumeration on a cold start before
+measuring head or hand tracking and room view.
+
+The failed boot had androidboot.mode=charger. A normal system reboot recovered
+the HAL and the following two normal reboots kept it working. This correlation
+does not establish the cause. On the last boot, off-head, 100 stable reads at
+20 ms intervals all had valid orientation and none had position tracking. Median
+sample age was 22.3 ms. The pose and hand bridges published at 50 and 2 Hz.
+Check position and hand tracking while worn before attributing any improvement
+to the camera path.

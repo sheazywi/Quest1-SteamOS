@@ -128,11 +128,21 @@ func (a *App) Install() error {
 	}
 	os.Remove(scratch)
 	boot := filepath.Join(a.big, "boot-native-holo.img")
+	// Stay on the slot Meta's last build ran from (Check): its firmware is the one the image's tracking stack
+	// matches. Only that slot gets our kernel: the other one may hold QuestStack's v29 firmware, and SteamOS booted
+	// on it half works (tracking and the VR session fail). With its system erased and its own boot image left, a
+	// fallback to it stops in the bootloader instead, which is easy to recover from. The slot is marked successful
+	// at each boot by quest1-boot-success.service (device/holo-bootslot.sh); without that the bootloader counts
+	// the boots down and falls back to the other slot.
+	slot := a.slot
+	if slot != "a" && slot != "b" {
+		return errors.New("unknown slot: run the checks again")
+	}
 	cmds := [][]string{
-		{"flash", "boot_a", boot}, {"flash", "boot_b", boot},
+		{"flash", "boot_" + slot, boot},
 		{"flash", "userdata", img},
 		{"erase", "system_a"}, {"erase", "system_b"},
-		{"set_active", "a"},
+		{"set_active", slot},
 	}
 	for i, c := range cmds {
 		a.log("fastboot %s", strings.Join(c, " "))
