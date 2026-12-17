@@ -5,18 +5,17 @@ use crate::device::Action;
 use crate::options::{self, AURORAS, COLORS, Kind, OPTIONS, Own, Store, Tab};
 use kit::Look;
 
-// Measured on Steam's settings at 1024x608 (2026-12-14): a 240 px list of pages, 42 px each, then the page on
-// #1a1c21 with its cards from x 343 to 997, 64 high and 6 apart, #23262e; a heading in 36 px 12 under the card above.
-pub(super) const SIDE_END: i32 = MAIN_X + 240;
-pub(super) const X: i32 = SIDE_END + 27;
+// 2026-12-16: the in-headset sidebar takes about a fifth of the page width.
+pub(super) const SIDE_END: i32 = MAIN_X + 192;
+pub(super) const X: i32 = SIDE_END + 25;
 pub(super) const WIDE: i32 = RIGHT - X;
-pub(super) const TOP: i32 = 64;
-const HEAD: i32 = 38; // the page's 22 px title and the gap under it
+pub(super) const TOP: i32 = 44;
+const HEAD: i32 = 30;
 const ROW: i32 = 64;
 const PITCH: i32 = 70;
-const GROUP: i32 = 48;
-const LIST_LINE: i32 = 42;
-const DIVIDER: i32 = 17;
+const GROUP: i32 = 36;
+const LIST_LINE: i32 = 32;
+const DIVIDER: i32 = 12;
 const PAGE: u32 = 0x1a1c21;
 const LIST: u32 = 0x2b2d33;
 const SLIDER: i32 = 250;
@@ -177,7 +176,8 @@ impl Panel {
         if self.side_view != Some(self.view) {
             self.side_view = Some(self.view);
             if let Some(&(at, _)) = places.iter().find(|v| v.1.is_some_and(|p| p.1 == self.view)) {
-                let lowest = (at + LIST_LINE - list.3) as f32;
+                let first = at + LIST_LINE - list.3;
+                let lowest = places.iter().find(|(y, _)| *y >= first).map_or(first, |v| v.0) as f32;
                 let target = self.side.target.max(lowest).min(at as f32).clamp(0.0, self.side.max);
                 (self.side.target, self.side.pos) = (target, target);
             }
@@ -192,7 +192,7 @@ impl Panel {
                     continue;
                 }
                 let Some((name, view, icon)) = page else {
-                    p.shade(Rect(MAIN_X + 25, y + 8, 190, 1), 0xffffff, 0.1, 0);
+                    p.shade(Rect(MAIN_X + 20, y + 6, list.2 - 40, 1), 0xffffff, 0.1, 0);
                     continue;
                 };
                 let r = Rect(MAIN_X, y, list.2, LIST_LINE);
@@ -205,13 +205,13 @@ impl Panel {
                     p.shade(r, 0xffffff, 0.1, 0);
                 }
                 let ink = if here || on { 0xffffff } else { 0xb8bcbf };
-                p.icon(r.0 + 36, r.1 + 21, icon, ink, LIST);
-                p.label(Rect(r.0 + 63, r.1, r.2 - 66, r.3), 16, ink, name);
+                p.icon_sized(r.0 + 30, r.1 + LIST_LINE / 2, 16, icon, ink, LIST);
+                p.put(Rect(r.0 + 52, r.1, r.2 - 58, r.3), 12, ink, here, Align::Left, name);
             }
         });
         // the list scrolls with the laser over it: its bar says how far
         if self.side.max > 0. {
-            p.scrollbar(Rect(SIDE_END - 8, list.1 + 4, 4, list.3 - 8), self.side.pos, self.side.max);
+            p.scrollbar(Rect(SIDE_END - 4, list.1 + 4, 2, list.3 - 8), self.side.pos, self.side.max);
         }
     }
     pub(super) fn settings_page(&mut self, p: &Pen) {
@@ -220,14 +220,11 @@ impl Panel {
             self.sections(p);
         }
         if self.view.tab().is_none() && self.join.is_none() && !matches!(self.view, View::VrSettings | View::VrSection(_)) {
-            p.title(Rect(X, TOP, WIDE, 28), 22, 0xffffff, page_name(self.view));
+            p.title(Rect(X, TOP, WIDE, 24), 16, 0xffffff, page_name(self.view));
         }
         match self.view {
             View::SteamSettings(page) => {
                 self.steams_own(p, page);
-                if self.steam_sheet.is_some() {
-                    self.steam_sheet_popup(p);
-                }
             }
             View::Wifi | View::Blue => self.networks(p),
             View::Performance => self.performance(p),
@@ -241,15 +238,71 @@ impl Panel {
                 }
             }
         }
+        if self.steam_sheet.is_some() {
+            self.steam_sheet_popup(p);
+        }
     }
+
+    // The system page begins with Steam's controls, followed by the headset's own settings.
+    // Keep About vertical so a sixth value cannot run past the right side of the overlay.
+    fn system_intro(&mut self, p: &Pen, y: i32, clock: usize) {
+        const H: i32 = 46;
+        let head = |dy, name| {
+            p.title(Rect(X, y + dy - 29, WIDE, 26), 12, LIGHT, name);
+        };
+        let card = |dy, name| {
+            p.round(Rect(X, y + dy, WIDE, H), RAISED, 2);
+            p.medium(Rect(X + 10, y + dy, 416, H), 12, LIGHT, name);
+            Rect(RIGHT - 232, y + dy + 7, 220, H - 14)
+        };
+        let language = card(0, "Select preferred language");
+        if let Some(raw) = steam_settings::get(&self.rows, "_language") {
+            let name = steam_settings::option_label("_language", &self.rows, Some(raw));
+            let cmd = SteamSheet("_language", "Steam language", steam_settings::Kind::Str.code());
+            let hot = self.zone(language, cmd);
+            let (back, ink) = if hot { (FOCUS, INK) } else { (CONTROL, LIGHT) };
+            p.round(language, back, 2);
+            p.medium(Rect(language.0 + 12, language.1, 172, language.3), 13, ink, &name);
+            p.icon_sized(language.right() - 20, language.1 + 16, 14, Icon::Down, ink, back);
+        } else {
+            p.put(language, 12, SUB, false, Align::Right, "Steam unavailable");
+        }
+        head(84, "Updates");
+        let check = card(84, "Software Updates");
+        if steam_settings::get(&self.rows, "@check") == Some("1") {
+            self.button(p, check, Look::Plain, None, "Check For Updates", SteamPut("_check_updates", "1", 0));
+        } else {
+            p.put(check, 12, SUB, false, Align::Right, "Unavailable");
+        }
+        head(168, "Beta Participation");
+        let channel = card(168, "Steam Client Update Channel");
+        let text = steam_settings::get(&self.rows, "@channel").unwrap_or("Unavailable");
+        p.put(channel, 13, BODY, false, Align::Right, text);
+
+        head(252, "System Settings");
+        let cy = y + 252;
+        p.round(Rect(X, cy, WIDE, H), RAISED, 2);
+        p.medium(Rect(X + 10, cy + 6, 420, 18), 12, LIGHT, "24-hour clock");
+        p.label(Rect(X + 10, cy + 24, 420, 15), 10, SUB, "Always display timestamps in 24-hour format");
+        let next = if self.clock24 { 0. } else { 1. };
+        self.toggle(p, Rect(RIGHT - 50, cy + 13, 38, 20), Set(clock, next), self.clock24);
+        head(336, "About");
+        for (i, (key, value)) in self.about.iter().enumerate() {
+            let top = y + 336 + i as i32 * 38;
+            p.round(Rect(X, top, WIDE, 34), RAISED, 2);
+            p.medium(Rect(X + 10, top, 210, 34), 12, LIGHT, key);
+            p.put(Rect(X + 230, top, WIDE - 242, 34), 13, BODY, false, Align::Right,
+                  if value.is_empty() { "—" } else { value });
+        }
+    }
+
     fn options_page(&mut self, p: &Pen, tab: Tab) {
         let text = if self.resetting { "Press again to reset" } else { "Reset this page" };
         self.actions(p, &[(Icon::Refresh, text, Defaults)]);
-        let about = if tab == Tab::System { self.about.clone() } else { vec![] };
+        let clock = options::index(Store::Own(Own::Clock24)).filter(|_| tab == Tab::System);
         let steam = tab == Tab::Display && self.steam;
-        let top = HEAD + if about.is_empty() { 0 } else { 86 };
+        let top = HEAD + if clock.is_some() { 336 + 38 * self.about.len() as i32 } else { 0 };
         let page = match tab {
-            Tab::System => 100,
             Tab::Sound => 101,
             Tab::Input => 102,
             Tab::Stream => 104,
@@ -257,6 +310,7 @@ impl Panel {
         };
         let mut height = top + 10 + if steam { GROUP + PITCH } else { 0 };
         let places: Vec<(usize, i32)> = options::of(tab)
+            .filter(|i| Some(*i) != clock)
             .map(|i| {
                 if !OPTIONS[i].group.is_empty() {
                     height += GROUP;
@@ -272,19 +326,15 @@ impl Panel {
         let page_title = page_name(self.view);
         self.with_clip(p, Rect(X - 4, TOP - 4, WIDE + 8, area.3 + 4), |this| {
             let y0 = TOP - scroll;
-            p.title(Rect(X, y0, WIDE, 28), 22, 0xffffff, page_title);
-            for (i, (name, text)) in about.iter().enumerate() {
-                let w = (WIDE - 18) / 4;
-                let r = Rect(X + i as i32 * (w + 6), y0 + HEAD, w, 74);
-                p.round(r, CARD, 2);
-                p.label(Rect(r.0 + 12, r.1 + 10, w - 20, 18), 12, SUB, name);
-                p.title(Rect(r.0 + 12, r.1 + 34, w - 20, 24), 13, LIGHT, if text.is_empty() { "—" } else { text });
+            p.title(Rect(X, y0, WIDE, 24), 16, 0xffffff, page_title);
+            if let Some(i) = clock {
+                this.system_intro(p, y0 + HEAD, i);
             }
             for (i, at) in places {
                 let y = y0 + at;
                 if y < SURFACE && y + ROW > TOP - GROUP {
                     if !OPTIONS[i].group.is_empty() {
-                        p.medium(Rect(X, y - 36, WIDE, 36), 15, 0xdcdedf, OPTIONS[i].group);
+                        p.title(Rect(X, y - 30, WIDE, 26), 12, LIGHT, OPTIONS[i].group);
                     }
                     this.option(p, i, y);
                 }
@@ -294,7 +344,7 @@ impl Panel {
             }
             if steam {
                 let y = y0 + below - 10 - PITCH;
-                p.medium(Rect(X, y - 36, WIDE, 36), 15, 0xdcdedf, "Steam");
+                p.title(Rect(X, y - 30, WIDE, 26), 12, LIGHT, "Steam");
                 this.setting(p, y, "Steam's dashboard", "Steam's own pages. They use more memory");
                 this.button(p, Rect(RIGHT - 156, y + 10, 142, 34), Look::Plain, Some(Icon::Steam), "Open", Steam);
             }
@@ -304,7 +354,7 @@ impl Panel {
     /// A setting's card: the name and, under it, what it does.
     pub(super) fn setting(&self, p: &Pen, y: i32, name: &str, what: &str) {
         p.round(Rect(X, y, WIDE, ROW), RAISED, 2);
-        p.label(Rect(X + 12, y + 12, 340, 20), 15, 0xffffff, name);
+        p.medium(Rect(X + 12, y + 12, 340, 20), 13, 0xffffff, name);
         p.label(Rect(X + 12, y + 36, 340, 16), 11, 0xb8bcbf, what);
     }
     fn option(&mut self, p: &Pen, i: usize, y: i32) {
@@ -320,7 +370,7 @@ impl Panel {
             Kind::Switch => {
                 if matches!(o.tab, Tab::Room | Tab::Input | Tab::Theater) {
                     // SteamVR segmented Off | On switch (Screenshot_11.png)
-                    self.switch(p, Rect(right - 132, y + 10, 132, 34), Set(i, 0.), Set(i, 1.), v > 0.5);
+                    self.switch(p, Rect(right - 250, y + 16, 250, 32), Set(i, 0.), Set(i, 1.), v > 0.5);
                 } else {
                     // SteamOS pill toggle (Screenshot_10.png)
                     let next = if v > 0.5 { 0. } else { 1. };
@@ -340,7 +390,7 @@ impl Panel {
                 let (back, ink) = if on { (FOCUS, INK) } else { (CONTROL, LIGHT) };
                 p.round(r, back, 2);
                 let shift = if self.swatch(p, o.store, now, r.0 + 12, r.1 + 12) { 44 } else { 0 };
-                p.label(Rect(r.0 + 16 + shift, r.1, 196 - shift, r.3), 15, ink, list[now].0);
+                p.label(Rect(r.0 + 16 + shift, r.1, 196 - shift, r.3), 13, ink, list[now].0);
                 p.icon(r.right() - 22, r.1 + 20, Icon::Down, ink, back);
             }
         }
@@ -482,132 +532,106 @@ impl Panel {
             p.put(r, 14, DIM, false, Align::Center, "At least 8 characters");
         }
     }
-    /// Revamped 2026-12-17: Steam-style graph cards for Processor, Graphics, Frame rate and Memory (two-minute
-    /// history, filled by `record_stats` every 2 s), then one strip of sensors and hardware read from the SoC.
-    /// Each card carries the reading in large type, its clock or frame time, the graph and the average and peak.
+    /// Keep the display budget separate from SteamVR's measured GPU times.
     fn performance(&mut self, p: &Pen) {
-        self.set_scroll_max(0.0);
-        let s = self.stats.clone();
+        self.set_scroll_max(0.);
+        let s = &self.stats;
         let d = &s.detail;
-        let gap = 10;
-        let (w, h) = ((WIDE - gap) / 2, 150);
-        let (y1, y2, y3) = (100, 256, 412);
-        // the title line's right side: what the old tiles said, kept as a status line
-        let room = if s.room { "On" } else { "Off" };
-        let link = if s.link { "Streaming" } else { "Not connected" };
         let hands = if s.hands == "hands" { "Hands" } else { "Controllers" };
-        let tail = format!("Room view {room}   ·   Tracking {} · {hands}   ·   Steam Link VR {link}", s.tracking);
-        p.put(Rect(X, TOP, WIDE, 28), 12, SUB, false, Align::Right, &tail);
+        let room = if s.room { "Room view on" } else { "Room view off" };
+        let link = if s.link { "Steam Link VR" } else { "Local" };
+        p.put(Rect(X + 150, TOP, WIDE - 150, 24), 12, SUB, false, Align::Right,
+            &format!("{link}    ·    {room}    ·    {hands}"));
 
-        // Processor
-        let cpu_text = d.cpu.map_or_else(|| if s.cpu.is_empty() { "—".into() } else { s.cpu.clone() }, |v| format!("{v:.0}%"));
-        let cpu_note = match d.cpu_mhz {
-            Some((little, big)) => format!("{:.2} / {:.2} GHz", little as f32 / 1000., big as f32 / 1000.),
-            None => String::new(),
-        };
-        perf_card(
-            p, Rect(X, y1, w, h), "Processor", &cpu_text, &cpu_note, &self.perf.cpu, 100., BLUE,
-            &avg_peak(&self.perf.cpu, "%"), None,
-        );
-        // Graphics
-        let gpu_text = d.gpu.map_or_else(|| if s.gpu.is_empty() { "—".into() } else { s.gpu.clone() }, |v| format!("{v:.0}%"));
-        let gpu_note = match (d.gpu_mhz, d.gpu_max_mhz) {
-            (Some(cur), Some(max)) => format!("{cur} / {max} MHz"),
-            (Some(cur), None) => format!("{cur} MHz"),
-            _ => String::new(),
-        };
-        perf_card(
-            p, Rect(X + w + gap, y1, w, h), "Graphics", &gpu_text, &gpu_note, &self.perf.gpu, 100., BLUE,
-            &avg_peak(&self.perf.gpu, "%"), None,
-        );
-        // Frame rate, with a faint line at the panel's target
-        let fps_text = d.fps.map_or_else(|| if s.fps.is_empty() { "—".into() } else { s.fps.clone() }, |v| format!("{v:.0} fps"));
-        let fps_note = match d.hz {
-            Some(hz) => format!("{:.2} ms  ·  {hz:.0} Hz", 1000. / hz),
-            None => d.fps.map_or(String::new(), |f| format!("{:.2} ms", 1000. / f)),
-        };
-        let fps_top = ((d.hz.unwrap_or(72.) * 1.15 / 10.).ceil() * 10.).max(80.);
-        let fps_foot = if self.perf.fps.len() < 2 {
-            String::new()
+        let frame = Rect(X, 78, WIDE, 138);
+        p.hgrad(frame, 0x203338, 0x1d262e, 3);
+        let hz = d.hz.filter(|v| *v > 0.);
+        let fps = d.fps.map_or_else(|| reading(&s.fps), |f| format!("{f:.0} fps"));
+        p.medium(Rect(X + 16, 90, 190, 20), 13, LIGHT, "Frame rate");
+        p.title(Rect(X + 16, 110, 190, 38), 28, 0x94e8ad, &fps);
+        if let Some(hz) = hz {
+            p.label(Rect(X + 16, 156, 194, 20), 12, LIGHT, &format!("{hz:.0} Hz display"));
+            p.label(Rect(X + 16, 176, 194, 20), 12, SUB, &format!("{:.2} ms frame budget", 1000. / hz));
+        }
+        let g = Rect(X + 212, 96, WIDE - 228, 76);
+        let top = (hz.unwrap_or(72.) * 1.15).max(80.);
+        p.graph(g, &self.perf.fps, top, 0x75d997);
+        if let Some(hz) = hz {
+            let y = g.bottom() - (hz / top * g.3 as f32).round() as i32;
+            p.shade(Rect(g.0, y, g.2, 1), 0x94e8ad, 0.35, 0);
+        }
+        let values = &self.perf.fps;
+        if values.len() > 1 {
+            let avg = values.iter().sum::<f32>() / values.len() as f32;
+            let low = values.iter().copied().fold(f32::MAX, f32::min);
+            p.label(Rect(g.0, 182, 290, 20), 12, SUB, &format!("Average {avg:.1} fps    ·    Low {low:.1} fps"));
         } else {
-            let avg = self.perf.fps.iter().sum::<f32>() / self.perf.fps.len() as f32;
-            let low = self.perf.fps.iter().copied().fold(f32::MAX, f32::min);
-            format!("Avg {avg:.1} fps   ·   Low {low:.1} fps")
-        };
-        perf_card(
-            p, Rect(X, y2, w, h), "Frame rate", &fps_text, &fps_note, &self.perf.fps, fps_top, GREEN, &fps_foot, d.hz,
-        );
-        // Memory
-        let ram_text = d.ram_used.map_or_else(|| if s.ram.is_empty() { "—".into() } else { s.ram.clone() }, |v| format!("{v:.0}%"));
-        let ram_note = match (d.ram_free, d.ram_total) {
-            (Some(free), Some(total)) => format!("{:.1} / {:.1} GiB", free as f32 / 1024., total as f32 / 1024.),
-            _ => String::new(),
-        };
-        let ram_foot = match (d.ram_free, d.swap_used) {
-            (Some(free), Some(swap)) => format!("{free} MiB free   ·   Swap {swap} MiB"),
-            _ => String::new(),
-        };
-        perf_card(
-            p, Rect(X + w + gap, y2, w, h), "Memory used", &ram_text, &ram_note, &self.perf.ram, 100., BLUE, &ram_foot, None,
-        );
+            p.put(g, 12, SUB, false, Align::Center, "Collecting frame data…");
+        }
+        p.put(Rect(g.right() - 132, 182, 132, 20), 12, SUB, false, Align::Right, "Last 2 minutes");
 
-        // Sensors and hardware: four columns, two rows. The labels and type are the Power page's.
-        let r = Rect(X, y3, WIDE, 124);
-        p.round(r, PANEL, 2);
-        p.outline(r, BORDER, 2, 1);
-        let soc_text = match (d.soc_c, d.battery_c) {
-            (Some(a), Some(b)) => format!("{a:.0} °C  ·  bat {b:.0} °C"),
-            (Some(a), None) => format!("{a:.0} °C"),
-            _ => "—".into(),
-        };
-        let wifi_text = match (d.wifi_dbm, d.wifi_mbps) {
-            (Some(dbm), Some(mbps)) => format!("{dbm} dBm · {mbps}M"),
+        let cpu = d.cpu_mhz.map(|(a,b)| format!("{:.2} / {:.2} GHz", a as f32 / 1000., b as f32 / 1000.));
+        let gpu = d.gpu_mhz.map(|mhz| match d.gpu_max_mhz {
+            Some(max) => format!("{mhz} / {max} MHz"),
+            None => format!("{mhz} MHz"),
+        });
+        let memory = d.ram_free.zip(d.ram_total).map(|(free, total)| {
+            format!("{:.1} / {:.1} GiB", total.saturating_sub(free) as f32 / 1024., total as f32 / 1024.)
+        });
+        let cards = [
+            ("Processor", d.cpu, s.cpu.as_str(), cpu, &self.perf.cpu, 0x47bfff),
+            ("Graphics", d.gpu, s.gpu.as_str(), gpu, &self.perf.gpu, 0xa69aff),
+            ("Memory used", d.ram_used, "", memory, &self.perf.ram, 0x46d4d2),
+        ];
+        for (i, (title, percent, fallback, note, samples, colour)) in cards.into_iter().enumerate() {
+            let x = X + (WIDE + 8) * i as i32 / 3;
+            let w = X + (WIDE + 8) * (i as i32 + 1) / 3 - 8 - x;
+            let value = percent.map_or_else(|| reading(fallback), |v| format!("{v:.0}%"));
+            p.round(Rect(x, 224, w, 154), RAISED, 3);
+            p.medium(Rect(x + 14, 234, w - 28, 20), 13, LIGHT, title);
+            p.title(Rect(x + 14, 254, 76, 30), 21, colour, &value);
+            if let Some(note) = note {
+                p.put(Rect(x + 88, 258, w - 102, 24), 11, SUB, false, Align::Right, &note);
+            }
+            p.graph(Rect(x + 14, 292, w - 28, 48), samples, 100., colour);
+            let foot = if samples.len() < 2 { "Collecting…".into() } else { avg_peak(samples, "%") };
+            p.label(Rect(x + 14, 348, w - 28, 20), 11, SUB, &foot);
+        }
+
+        let wifi = match (d.wifi_dbm, d.wifi_mbps) {
+            (Some(dbm), Some(mbps)) => format!("{dbm} dBm · {mbps} Mbit/s"),
             (Some(dbm), None) => format!("{dbm} dBm"),
             _ if s.wifi == "up" => "Connected".into(),
             _ => "Off".into(),
         };
-        let gpu_time = match (d.gpu_app_ms, d.gpu_cmp_ms) {
-            (Some(a), Some(c)) => format!("{a:.1} + {c:.1} ms"),
-            (Some(a), None) => format!("{a:.1} ms"),
-            _ => "—".into(),
-        };
-        let reproj_text = match (d.reproj, d.drops) {
-            (Some(p), Some(n)) => format!("{p:.0}%  ·  {n} dropped"),
-            (Some(p), None) => format!("{p:.0}%"),
-            _ => "—".into(),
-        };
-        let cells: [(&str, String); 8] = [
-            ("Temperature", soc_text),
-            ("GPU clock", match (d.gpu_mhz, d.gpu_max_mhz) {
-                (Some(c), Some(m)) => format!("{c} / {m} MHz"),
-                (Some(c), None) => format!("{c} MHz"),
-                _ => "—".into(),
-            }),
-            ("CPU clocks", match d.cpu_mhz {
-                Some((little, big)) => format!("{:.2} / {:.2} GHz", little as f32 / 1000., big as f32 / 1000.),
-                None => "—".into(),
-            }),
-            ("Power draw", d.watts.map_or("—".into(), |v| format!("{:.1} W", v.abs()))),
-            ("Wi-Fi", wifi_text),
-            ("Frame time", d.hz.map_or("—".into(), |hz| format!("{:.2} ms", 1000. / hz))),
-            ("GPU time", gpu_time),
-            ("Reprojected", reproj_text),
+        let cells = [
+            ("GPU time · app", d.gpu_app_ms.map(|ms| format!("{ms:.2} ms"))),
+            ("GPU time · compositor", d.gpu_cmp_ms.map(|ms| format!("{ms:.2} ms"))),
+            ("Reprojected", d.reproj.map(|v| format!("{v:.1}%"))),
+            ("Dropped frames", d.drops.map(|n| n.to_string())),
+            ("Temperature", d.soc_c.map(|v| format!("{v:.0} °C"))),
+            ("Battery temperature", d.battery_c.map(|v| format!("{v:.0} °C"))),
+            ("Power draw", d.watts.map(|v| format!("{:.1} W", v.abs()))),
+            ("Tracking", (!s.tracking.is_empty()).then(|| s.tracking.clone())),
+            ("Available memory", d.ram_free.map(|v| format!("{v} MiB"))),
+            ("Swap used", d.swap_used.map(|v| format!("{v} MiB"))),
+            ("Wi-Fi", Some(wifi)),
+            ("Band", d.wifi_ghz.map(|v| format!("{v:.1} GHz"))),
         ];
-        let col = (r.2 - 32) / 4;
+        p.round(Rect(X, 386, WIDE, 146), RAISED, 3);
         for (i, (name, value)) in cells.iter().enumerate() {
-            let i = i as i32;
-            let (cx, cy) = (r.0 + 16 + (i % 4) * col, r.1 + 10 + (i / 4) * 54);
-            if i % 4 > 0 {
-                p.block(Rect(cx - 8, r.1 + 12, 1, r.3 - 24), BORDER);
-            }
-            p.label(Rect(cx, cy, col - 16, 18), 12, SUB, name);
-            p.put(Rect(cx, cy + 20, col - 16, 22), 15, LIGHT, false, Align::Left, value);
+            let col = WIDE / 4;
+            let (x, y) = (X + 14 + (i as i32 % 4) * col, 391 + (i as i32 / 4) * 46);
+            p.label(Rect(x, y, col - 18, 18), 11, SUB, name);
+            p.medium(Rect(x, y + 17, col - 18, 21), 13, LIGHT, value.as_deref().unwrap_or("—"));
         }
     }
     fn power(&mut self, p: &Pen) {
         self.set_scroll_max(0.0);
         let own = self.stats.battery.trim_end_matches('%').parse::<i32>().ok();
-        p.round(Rect(X, TOP + HEAD, WIDE, 128), RAISED, 2);
+        let top = TOP + HEAD;
+        let col = (WIDE - 16) / 3;
+        p.round(Rect(X, top, WIDE, 128), RAISED, 2);
         for (i, (name, level)) in [
             ("Headset", own),
             ("Left controller", self.ctrl_bat[0].map(i32::from)),
@@ -616,16 +640,17 @@ impl Panel {
         .into_iter()
         .enumerate()
         {
-            let x = X + 16 + i as i32 * 214;
-            p.label(Rect(x, 114, 190, 20), 14, SUB, name);
+            let x = X + 16 + i as i32 * col;
+            let w = col - 16;
+            p.label(Rect(x, top + 12, w, 20), 13, SUB, name);
             let text = level.map_or("Off".into(), |v| format!("{v}%"));
-            p.title(Rect(x, 138, 190, 34), 24, if level.is_some() { LIGHT } else { DIM }, &text);
-            p.round(Rect(x, 182, 190, 8), 0x2f3b48, 4);
+            p.title(Rect(x, top + 34, w, 34), 24, if level.is_some() { LIGHT } else { DIM }, &text);
+            p.round(Rect(x, top + 76, w, 8), 0x2f3b48, 4);
             if let Some(v) = level {
-                p.round(Rect(x, 182, (190 * v.clamp(0, 100) / 100).max(8), 8), if v <= 20 { RED } else { GREEN }, 4);
+                p.round(Rect(x, top + 76, (w * v.clamp(0, 100) / 100).max(8), 8), if v <= 20 { RED } else { GREEN }, 4);
             }
         }
-        p.label(Rect(X + 16, 198, 400, 22), 13, SUB, &self.stats.charging.clone());
+        p.label(Rect(X + 16, top + 94, 400, 22), 13, SUB, &self.stats.charging);
         for (i, (action, name, again, what)) in [
             (Action::Sleep, "Sleep", "Press again to sleep", "Until you press the power button"),
             (Action::Restart, "Restart", "Press again to restart", "Turns the headset off and on again"),
@@ -634,7 +659,7 @@ impl Panel {
         .into_iter()
         .enumerate()
         {
-            let y = 244 + i as i32 * PITCH;
+            let y = top + 142 + i as i32 * PITCH;
             self.setting(p, y, name, what);
             let sure = self.confirm == Some(action);
             let (look, text) = if sure { (Look::Danger, again) } else { (Look::Plain, name) };
@@ -654,39 +679,6 @@ fn avg_peak(values: &[f32], unit: &str) -> String {
     format!("Avg {avg:.0}{unit}   ·   Peak {peak:.0}{unit}")
 }
 
-/// One of the Performance page's cards: a label, the reading in large type, a note at its right, the two-minute
-/// graph (with a faint target line when `target` is given) and a footer of averages. Same labels, type and corners
-/// as the Power page.
-#[allow(clippy::too_many_arguments)]
-fn perf_card(
-    p: &Pen,
-    r: Rect,
-    label: &str,
-    value: &str,
-    note: &str,
-    values: &[f32],
-    top: f32,
-    colour: u32,
-    foot: &str,
-    target: Option<f32>,
-) {
-    p.round(r, PANEL, 2);
-    p.outline(r, BORDER, 2, 1);
-    p.label(Rect(r.0 + 16, r.1 + 8, r.2 - 32, 18), 13, SUB, label);
-    p.title(Rect(r.0 + 16, r.1 + 24, 150, 34), 24, LIGHT, value);
-    if !note.is_empty() {
-        p.put(Rect(r.0 + 160, r.1 + 28, r.2 - 176, 28), 12, SUB, false, Align::Right, note);
-    }
-    let g = Rect(r.0 + 16, r.1 + 64, r.2 - 32, 54);
-    p.graph(g, values, top, colour);
-    if let Some(t) = target.filter(|t| *t > 0. && *t <= top) {
-        let y = g.1 + g.3 - ((t / top) as f64 * g.3 as f64).round() as i32;
-        p.shade(Rect(g.0, y, g.2, 1), colour, 0.45, 0);
-    }
-    if values.len() < 2 {
-        p.put(g, 11, DIM, false, Align::Center, "Collecting…");
-    }
-    if !foot.is_empty() {
-        p.put(Rect(r.0 + 16, r.1 + 124, r.2 - 32, 16), 11, MUTED, false, Align::Left, foot);
-    }
+fn reading(s: &str) -> String {
+    if s.is_empty() { "—".into() } else { s.into() }
 }

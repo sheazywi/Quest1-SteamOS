@@ -77,6 +77,32 @@ pub fn page(kind: &str) -> Result<()> {
           !!settingsStore.m_FriendSettings?.bDoNotDisturbMode];"#
         }
         // Steam's settings as its own pages show them, plus what its web stores hold for the pages the panel draws.
+        "system-info" => {
+            r#"const rows = [];
+            const client = window.SteamClient;
+            const settings = window.settingsStore?.settings;
+            if (typeof client?.Updates?.CheckForUpdates === 'function') rows.push(['@check', '1']);
+            if (settings?.bIsInClientBeta === false) rows.push(['@channel', 'No beta chosen']);
+            else if (settings?.bIsInClientBeta === true) {
+                const beta = settings.vecAvailableClientBetas?.find(b => b.nBetaID === settings.nSelectedBetaID);
+                rows.push(['@channel', String(beta?.strName || settings.strCurrentBetaName || 'Steam Beta').slice(0,80)]);
+            }
+            try {
+                const lang = await client.Settings.GetCurrentLanguage();
+                const languages = await client.Settings.GetAvailableLanguages();
+                const choices = languages.filter(l => l.strShortName).map(l => {
+                    const data = l.strShortName;
+                    const label = l.strEnglishName || data[0].toUpperCase()+data.slice(1);
+                    return {data, label};
+                });
+                const current = languages.find(l => l.language === lang || l.strShortName === lang);
+                if (current) {
+                    rows.push(['_language', current.strShortName]);
+                    rows.push(['@languages', JSON.stringify(choices)]);
+                }
+            } catch {}
+            return rows;"#
+        }
         "settings" => {
             r#"const c = settingsStore.m_ClientSettings ?? {}, f = settingsStore.m_FriendSettings ?? {};
         const p = settingsStore.communityPreferences ?? {};
@@ -220,6 +246,14 @@ pub fn set(key: &str, value: &str, kind: &str) -> Result<()> {
         const truth = raw === '1' || raw === 'true';
         const num = Number(raw);
         const val = k => k === 'b' ? truth : (k === 'i' ? Math.trunc(num) : (k === 'f' ? num : raw));
+        if (key === '_language') {{
+          const choices = await SteamClient.Settings.GetAvailableLanguages();
+          if (!choices.some(l => l.strShortName === raw)) throw new Error('unknown language');
+          return (await SteamClient.Settings.SetCurrentLanguage(raw)) !== false;
+        }}
+        if (key === '_check_updates') {{
+          return (await SteamClient.Updates.CheckForUpdates()) !== false;
+        }}
         if (key === '_toasts') {{
           if (!S) throw new Error('unavailable');
           const a = S.GetClientSetting('disable_all_toasts'), g = S.GetClientSetting('disable_toasts_in_game');

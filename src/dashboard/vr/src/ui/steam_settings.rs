@@ -166,6 +166,7 @@ pub(crate) fn options_of(key: &str, values: &[Row]) -> Vec<(String, String)> {
         return list.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
     }
     match key {
+        "_language" => listed(values, "@languages"),
         "download_region" => listed(values, "@regions"),
         "restrict_auto_updates_start" | "restrict_auto_updates_end" => listed(values, "@hours"),
         "voice_selected_mic" => listed(values, "@mics"),
@@ -608,22 +609,7 @@ fn rows(page: u8) -> &'static [Item] {
             Switch("Enable GPU accelerated rendering in web views (requires restart)", "", "enable_gpu_accelerated_webviews"),
             Switch("Enable hardware video decoding, if supported (requires restart)", "", "enable_hardware_video_decoding"),
         ],
-        // 2026-12-15: the web copy's own rows of the pages whose controls here are the headset's (settings.rs adds
-        // them under those): System (100), Audio (101), Controller (102). Hostname is left out: it is personal.
-        100 => &[
-            Menu("Select preferred language", "", "", S),
-            Head("Updates"),
-            Menu("Software Updates", "", "", S),
-            Head("Beta Participation"),
-            Head("About"),
-            Info("OS Name", "SteamOS"),
-            Head("Steam"),
-            Info("Steam Version", "\u{2014}"),
-            Info("Steam Client Build Date", "\u{2014}"),
-            Info("Steam Web Build Date", "\u{2014}"),
-            Info("Steam API Version", "SteamClient021"),
-            Full("Third-Party Licenses and Source Code"),
-        ],
+        // The headset-specific System page is laid out in settings.rs.
         101 => &[
             Head("Output"),
             Slider("Output", "", "", 0., 1., 0.05, 1.),
@@ -662,7 +648,8 @@ fn rows(page: u8) -> &'static [Item] {
 /// A heading takes 48 px; a card 64, or 44 when it is one line with a small control, and 6 under it.
 fn tall(row: Item) -> i32 {
     match row {
-        Head(_) | Cols(_) => 48,
+        Head(_) => 34,
+        Cols(_) => 48,
         Note(t) if t.len() > 110 => 48,
         Note(_) => 28,
         Full(_) => 56,
@@ -733,7 +720,7 @@ impl Panel {
         let list = shown(page, &self.rows);
         let lead = 0; // the web copy's pages have no card saying where they are changed
         let height = lead + list.iter().map(|&r| tall(r)).sum::<i32>() + 8;
-        let area = Rect(X, TOP + 38, WIDE, SURFACE - TOP - 38);
+        let area = Rect(X, TOP + 30, WIDE, SURFACE - TOP - 30);
         let scroll = self.set_scroll_max((height - area.3).max(0) as f32);
         self.with_clip(p, Rect(X - 4, area.1, WIDE + 8, area.3), |this| {
             let mut y = area.1 - scroll;
@@ -800,9 +787,12 @@ impl Panel {
     pub(crate) fn steam_row(&mut self, p: &Pen, page: u8, row: Item, y: i32) {
         let right = RIGHT - 12;
         match row {
-            Head(name) => return p.medium(Rect(X, y + 12, WIDE, 36), 15, 0xdcdedf, name),
+            Head(name) => {
+                p.title(Rect(X, y + 4, WIDE, 30), 12, 0xdcdedf, name);
+                return;
+            }
             Cols(name) => {
-                p.medium(Rect(X, y + 12, WIDE, 36), 15, 0xdcdedf, name);
+                p.title(Rect(X, y + 4, WIDE, 30), 12, 0xdcdedf, name);
                 for (cx, word) in [(right - 146, "SHOW TOAST"), (right - 24, "PLAY SOUND")] {
                     p.spaced(Rect(cx - 60, y + 22, 120, 16), 9, 0xdcdedf, 0.4, Align::Center, word);
                 }
@@ -874,7 +864,7 @@ impl Panel {
         if emailed && p.width(13, false, &heading) > name_w {
             p.wrap(Rect(X + 12, y + 8, name_w, 40), 13, 0xffffff, 18, 2, &heading);
         } else {
-            let size = if p.width(15, false, &heading) > name_w { 13 } else { 15 };
+            let size = if p.width(13, false, &heading) > name_w { 12 } else { 13 };
             p.label(Rect(X + 12 + lead, name_y, name_w, 20), size, 0xffffff, &heading);
         }
         if !what.is_empty() && !matches!(row, Wide(..)) {

@@ -134,7 +134,7 @@ fn sample() -> Panel {
         wifi: wave(38., 9., 0.0),
     };
     ui.values = options::OPTIONS.iter().map(|o| (!o.default.is_nan()).then_some(o.default).or(Some(0.5))).collect();
-    ui.about = vec![("SteamOS", "20251118.3".into()), ("Kernel", "4.4.205".into()),
+    ui.about = vec![("OS Name", "SteamOS".into()), ("SteamOS", "20251118.3".into()), ("Dashboard", "Orbit".into()), ("Kernel", "4.4.205".into()),
         ("Storage", "87 GB free".into()), ("On for", "5 h 02 min".into())];
     ui
 }
@@ -195,7 +195,14 @@ fn pages(ui: &Panel) -> Vec<(&'static str, View, Setup)> {
         ("set-sound", View::Options(options::Tab::Sound), none),
         ("set-theater", View::Options(options::Tab::Theater), none),
         ("set-stream", View::Options(options::Tab::Stream), none),
-        ("set-system", View::Options(options::Tab::System), none),
+        ("set-system", View::Options(options::Tab::System), |ui| {
+            ui.rows = [
+                ("_language", "english"),
+                ("@languages", r#"[{"data":"english","label":"English"}]"#),
+                ("@channel", "No beta chosen"),
+                ("@check", "1"),
+            ].into_iter().map(|(k, v)| Row { key: k.into(), detail: v.into(), ..Default::default() }).collect();
+        }),
         ("set-system-end", View::Options(options::Tab::System), |ui| { ui.scroll_target = 9999.; ui.scroll = 9999.; }),
         ("set-menu", View::Controls, |ui| ui.sheet = Some(2)),
         ("set-steam", View::SteamSettings(9), |ui| {

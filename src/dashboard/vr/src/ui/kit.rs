@@ -190,20 +190,7 @@ impl Panel {
     }
     /// SteamVR's switch: two equal halves, the one that holds lit.
     pub(super) fn switch(&mut self, p: &Pen, r: Rect, off: Command, on: Command, now: bool) {
-        p.round(r, BG, 6);
-        let half = (r.2 - 6) / 2;
-        for (i, text, cmd) in [(0, "Off", off), (1, "On", on)] {
-            let c = Rect(r.0 + 3 + i * half, r.1 + 3, half, r.3 - 6);
-            let pointed = self.zone(c, cmd);
-            let (back, ink) = match (pointed, now == (i == 1)) {
-                (true, _) => (FOCUS, INK),
-                (_, true) if now => (BLUE, LIGHT),
-                (_, true) => (0x46566a, LIGHT),
-                _ => (BG, SUB),
-            };
-            p.round(c, back, 4);
-            p.put(c, 14, ink, true, Align::Center, text);
-        }
+        self.vr_pair(p, r, ["Off", "On"], Some([off, on]), now, 0x343945);
     }
     /// A key of the on-screen keyboards.
     pub(super) fn key(&mut self, p: &Pen, r: Rect, ch: char) {
@@ -235,7 +222,8 @@ impl Panel {
         p.shade(Rect(MAIN_X, 0, MAIN_W, SURFACE), 0x05080c, 0.65, 2);
         let columns = if list.len() > 12 { 3 } else { 2 };
         let lines = (list.len() as i32 + columns - 1) / columns;
-        let h = 76 + lines * 46;
+        let pitch = ((SURFACE - 88) / lines.max(1)).min(46);
+        let h = 76 + lines * pitch;
         let r = Rect(234, (SURFACE - h) / 2, 708, h);
         p.round(r, 0x181e26, 2);
         p.outline(r, BORDER, 2, 1);
@@ -244,7 +232,7 @@ impl Panel {
         let w = (r.2 - 32 - (columns - 1) * 8) / columns;
         for (n, (name, cmd)) in list.iter().enumerate() {
             let at = n as i32;
-            let c = Rect(r.0 + 16 + at / lines * (w + 8), r.1 + 60 + at % lines * 46, w, 40);
+            let c = Rect(r.0 + 16 + at / lines * (w + 8), r.1 + 60 + at % lines * pitch, w, pitch - 6);
             let (on, here) = (self.zone(c, *cmd), now == Some(n));
             let (back, ink) = match (on, here) {
                 (true, _) => (FOCUS, INK),

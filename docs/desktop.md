@@ -1503,3 +1503,44 @@ Checked: `cargo test --lib` (66 pass, 2 ignored), previews regenerated (`perform
 arm64 cross-build. Not yet on the headset (the user asked to keep it off until approved): the new `perf_stats`
 counters in particular have only been build-checked, not read in a running SteamVR.
 
+## Orbit on Quest 1, Settings and PC streaming (2026-12-16)
+
+This revision supersedes the graph and settings layouts above. The headset captures (screenshots 10 and 11)
+show different layouts for Steam and SteamVR. At the panel's scale the Steam sidebar now occupies 192 px
+with 32 px entries. System opens with language, software updates, beta participation, the 24-hour clock and
+About. The headset controls follow without duplicating the clock. About uses one line per value because six
+values in the old four-column strip exceeded the overlay. The client language menu and the update check
+use `q1-ui system-info` and `q1-ui set` in the existing Steam process. The channel is read-only. Orbit's
+own strings remain English. The dashboard never requests an update check on its own.
+
+VR Settings fills the page without a search bar. It uses joined Off and On controls, a separate Advanced
+Settings selector, and the IPD HUD control. The bridge asks OpenVR for its recommended render target
+when the settings cache is loaded. The per-eye size and resolution mode have no write targets. SteamOS
+keeps control of resolution and motion smoothing. The Steam Link tab now resolves the same IVRSettings
+section for reads and writes as its entry under Developer. Changes invalidate or refresh the other view's cache.
+
+VR & My PC separates the connection actions, live signal and refresh readings, screen geometry, presets
+and launch tiles. The preset diagrams use Cairo paths. Custom dimensions clear the matching-preset
+highlight. Performance gives the frame-rate trace the full width, separates frame budget from measured
+application and compositor GPU times, and reports used memory as total minus available. The PC games
+grid, picker and standalone bar no longer request the Wi-Fi link or refresh the graph history. These changes
+leave both dock layouts in place.
+
+Verification on 2026-12-16
+
+- 69 panel unit tests and 9 helper tests passed. Four targeted tests for PC actions, graph
+  history, VR settings and the language picker also passed on arm64. The separate renderer test produced
+  80 previews on Linux and again on the Quest CPU, with synthetic data and the OLED panels off. The Quest renderer resolved
+  59/59 Steam icons and 4/4 font faces. Mean warm CPU drawing times over 20 paints were 4.16 ms for
+  VR General with Advanced visible, 4.97 ms for System, 6.07 ms for Performance and 8.47 ms for
+  VR & My PC disconnected. The desktop and VR connection states took 7.84 and 7.13 ms respectively.
+  These timings exclude Vulkan upload and display presentation.
+- A read-only OpenVR probe returned 1496 × 1664 per eye and read the IPD HUD, resolution override and
+  advanced controls. The first compositor sample established a baseline and the second returned counters
+  two seconds later. Steam reported 30 languages, an update channel and the update-check method.
+  No updates, language changes or VR setting writes were requested.
+- Built both Rust targets and the C++ bridge for arm64. Linked on the headset and installed the helper
+  and panel atomically with backups. Only quest1-home was restarted, under the shared lock. With the
+  panels off, proportional memory was 31,673 KiB before and 21,691 KiB shortly after restart. The cache
+  ages differ, so this does not establish a memory saving. The new process used 14 ticks at 100 Hz in
+  10 s asleep. Live PC streaming, lens appearance and display frame timing still need a worn session.

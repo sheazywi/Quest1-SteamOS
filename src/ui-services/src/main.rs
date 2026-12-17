@@ -201,7 +201,7 @@ fn main() -> Result<()> {
         Some("fonts") => fonts::run(),
         Some("trim") => trim(),
         Some("catalog") => stream::catalog(),
-        Some("friends" | "downloads" | "profile" | "settings") => stream::page(&std::env::args().nth(1).unwrap()),
+        Some("friends" | "downloads" | "profile" | "settings" | "system-info") => stream::page(&std::env::args().nth(1).unwrap()),
         Some("set") => {
             let key = std::env::args().nth(2).ok_or("missing setting")?;
             let value = std::env::args().nth(3).ok_or("missing value")?;
@@ -240,6 +240,6 @@ fn main() -> Result<()> {
         Some("stop-stream") => stream::stop(),
         Some("vr-stream") => stream::vr_start(),
         Some("stop-vr-stream") => stream::vr_stop(),
-        _ => Err("expected patch, menu, fonts, catalog, friends, profile, settings, set, game, store, downloads, download, install-check, install, uninstall, notifications, stream, quality, desktop, stop-stream, vr-stream, stop-vr-stream or trim".into()),
+        _ => Err("expected patch, menu, fonts, catalog, friends, profile, settings, system-info, set, game, store, downloads, download, install-check, install, uninstall, notifications, stream, quality, desktop, stop-stream, vr-stream, stop-vr-stream or trim".into()),
     }
 }

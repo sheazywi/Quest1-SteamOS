@@ -291,6 +291,7 @@ impl View {
                 | Self::Profile
                 | Self::Notifications
                 | Self::SteamSettings(_)
+                | Self::Options(crate::options::Tab::System)
                 | Self::Game(_)
                 | Self::StoreItem(_)
                 | Self::Wifi
@@ -423,8 +424,9 @@ impl View {
                 rows[0].key = if valid_avatar_hash(&hash) { cached(&dir, &name) } else { String::new() };
                 Some(rows)
             }
-            Self::SteamSettings(_) => {
-                let data = output("/usr/local/bin/q1-ui", &["settings"])?;
+            Self::SteamSettings(_) | Self::Options(crate::options::Tab::System) => {
+                let query = if matches!(self, Self::SteamSettings(_)) { "settings" } else { "system-info" };
+                let data = output("/usr/local/bin/q1-ui", &[query])?;
                 let list: Vec<(String, String)> = serde_json::from_slice(&data).ok()?;
                 Some(list.into_iter().map(|(key, detail)| Row { key, detail, ..Default::default() }).collect())
             }

@@ -1201,19 +1201,20 @@ fn run() -> Result<()> {
                 dirty |= dock(&mut ui);
                 dock_time = Instant::now();
             }
-            let watched = ui.glance
-                || matches!(ui.view, View::Options(_) | View::Performance | View::Power | View::Link | View::Pc);
+            // The PC game grid and the game picker have no live graphs.
+            let graphs = !ui.bar_only && (ui.view == View::Performance || (ui.view == View::Link && !ui.picking));
+            let watched = ui.glance || graphs || (!ui.bar_only && matches!(ui.view, View::Options(_) | View::Power));
             if stats.elapsed() >= Duration::from_secs(if watched { 2 } else { 10 }) {
                 let mut s = device::sample(&mut previous, &mut counter);
                 // the Wi-Fi link costs a command: read it only while a page shows it
-                if matches!(ui.view, View::Performance | View::Link | View::Pc) {
+                if graphs {
                     let (dbm, mbps, ghz) = device::wifi_link();
                     s.detail.wifi_dbm = dbm;
                     s.detail.wifi_mbps = mbps;
                     s.detail.wifi_ghz = ghz;
                 }
                 // SteamVR's own frame counters (as q1-perfhud reads them): only the Performance page shows them
-                if ui.view == View::Performance {
+                if graphs && ui.view == View::Performance {
                     let mut v = [0f32; 5];
                     if unsafe { perf_stats(v.as_mut_ptr()) } {
                         s.detail.gpu_app_ms = Some(v[1].max(0.));
@@ -1231,8 +1232,9 @@ fn run() -> Result<()> {
                     (&s.wifi, &s.battery, s.link) != (&ui.stats.wifi, &ui.stats.battery, ui.stats.link)
                 };
                 ui.stats = s;
-                if matches!(ui.view, View::Performance | View::Link | View::Pc) {
+                if graphs {
                     ui.record_stats();
+                    dirty = true; // a repeated value still advances the trace
                 }
                 stats = Instant::now()
             }

@@ -1011,6 +1011,12 @@ static void place_panel()
                   streamWasActive ? panelDown + 0.04f : panelDown);
 }
 
+extern "C" void panel_eye_size(uint32_t *width, uint32_t *height)
+{
+    if (auto sys = VRSystem())
+        sys->GetRecommendedRenderTargetSize(width, height);
+}
+
 extern "C" void panel_config(float width, float dist, float height, float curve, bool place)
 {
     panelWidth = width, panelDist = dist, panelDown = -height, panelCurve = curve;

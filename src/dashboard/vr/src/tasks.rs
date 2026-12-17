@@ -250,7 +250,13 @@ impl Task {
             Task::Setting { key, value, kind } => {
                 let ok = q1_ui("8", &["set", &key, &value, kind]).is_ok();
                 Outcome {
-                    said: if ok { "" } else { "That setting could not be changed" },
+                    said: match (key.as_str(), ok) {
+                        ("_check_updates", true) => "Update check requested",
+                        ("_check_updates", false) => "Steam could not check for updates",
+                        ("_language", true) => "Steam language selected",
+                        (_, true) => "",
+                        (_, false) => "That setting could not be changed",
+                    },
                     refresh: true,
                     ..Default::default()
                 }

@@ -505,6 +505,17 @@ impl Pen {
             rad,
         );
     }
+    /// A thumbnail of a theater preset, with its width and arc shown at the same scale.
+    pub fn screen_shape(&self, cx: i32, cy: i32, metres: f32, curve: f32, colour: u32) {
+        let (x, y) = (cx as f64, cy as f64);
+        let w = metres as f64 * 6.;
+        let bend = curve as f64 * 14.;
+        self.color(colour);
+        self.path_ops(&[
+            M(x - w, y - 9.), B(x - w / 3., y - 9. + bend, x + w / 3., y - 9. + bend, x + w, y - 9.),
+            L(x + w, y + 7.), B(x + w / 3., y + 7. + bend, x - w / 3., y + 7. + bend, x - w, y + 7.), Z,
+        ], false);
+    }
     fn path_ops(&self, ops: &[Op], even_odd: bool) {
         unsafe {
             cairo_new_path(self.c);

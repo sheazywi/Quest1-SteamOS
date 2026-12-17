@@ -359,6 +359,8 @@ pub struct Panel {
     pub peek: bool,
     pub vr_cache: Vec<((&'static str, &'static str), Option<f32>)>,
     pub vr_cached: bool,
+    pub vr_rate: u32,
+    pub vr_eye: Option<(u32, u32)>,
     /// Home's rows: the recent games, the tab's own row, the library picks.
     pub shelves: [Shelf; 4],
     pub home_friends: Vec<Row>,
@@ -443,8 +445,7 @@ impl Panel {
     }
     /// Adds the latest reading to the Performance page's and VR & My PC's graphs (once per reading while open).
     pub fn record_stats(&mut self) {
-        let (detail, up) = (self.stats.detail.clone(), self.stats.wifi == "up");
-        self.perf.push(&detail, up);
+        self.perf.push(&self.stats.detail, self.stats.wifi == "up");
     }
     pub fn cinema_on(&self) -> bool {
         !self.cinema_off
@@ -1173,6 +1174,75 @@ mod tests {
         assert_eq!(activate(&mut ui, Run(Action::StreamVr(5))), Some(Action::StreamVr(5)));
         assert_eq!(activate(&mut ui, Run(Action::Stream(5))), None);
     }
+    #[test]
+    fn vr_general_reads_resolution_and_only_offers_supported_writes() {
+        let mut ui = Panel { view: View::VrSettings, ..Default::default() };
+        ui.vr_sample(false);
+        paint(&mut ui);
+        assert_eq!(at(&ui, 110., 20.), Some(VrPage(0)));
+        assert_eq!(at(&ui, 220., 506.), Some(VrAdvanced(true)));
+        assert_eq!(at(&ui, 830., 132.), None);
+        assert_eq!(at(&ui, 650., 176.), None);
+        assert_eq!(at(&ui, 654., 232.), Some(VrPut(0, 3, 0.)));
+        assert_eq!(at(&ui, 809., 232.), Some(VrPut(0, 3, 1.)));
+        assert!(!has(&ui, VrPut(0, 7, 1.)));
+        ui.vr_sample(true);
+        paint(&mut ui);
+        assert!(has(&ui, VrPut(0, 7, 1.)));
+        ui.vr_page = 2;
+        paint(&mut ui);
+        assert!(!ui.targets.iter().any(|t| matches!(t.1, VrPut(..))));
+    }
+
+    #[test]
+    fn system_uses_the_steam_language_picker_and_a_local_clock() {
+        use crate::options::{self, Own, Store, Tab};
+        let mut ui = Panel { view: View::Options(Tab::System), ..Default::default() };
+        let clock = options::index(Store::Own(Own::Clock24)).unwrap();
+        let lang = SteamSheet("_language", "Steam language", steam_settings::Kind::Str.code());
+        paint(&mut ui);
+        assert!(has(&ui, Set(clock, 1.)) && !has(&ui, lang));
+        let options: Vec<_> = (0..32).map(|i| serde_json::json!({"label": format!("Lang {i}"), "data": i})).collect();
+        ui.steam_set_row("_language", "1");
+        ui.steam_set_row("@languages", &serde_json::to_string(&options).unwrap());
+        ui.steam_set_row("@check", "1");
+        paint(&mut ui);
+        assert_eq!(at(&ui, 800., 95.), Some(lang));
+        assert!(has(&ui, SteamPut("_check_updates", "1", 0)));
+        activate(&mut ui, lang);
+        paint(&mut ui);
+        assert!(has(&ui, SteamPick(31)));
+        assert!(!has(&ui, Set(clock, 1.)));
+        for (r, cmd) in &ui.targets {
+            if matches!(cmd, SteamPick(_)) {
+                assert!(r.1 >= TOPBAR_H && r.bottom() <= SURFACE);
+            }
+        }
+    }
+
+    #[test]
+    fn pc_stream_actions_and_preset_hits_follow_the_session() {
+        let mut ui = Panel { view: View::Link, ..Default::default() };
+        paint(&mut ui);
+        assert_eq!(at(&ui, 680., 132.), Some(Run(Action::Desktop)));
+        assert_eq!(at(&ui, 880., 132.), Some(Run(Action::VrStream)));
+        assert_eq!(at(&ui, 932., 52.), Some(Go(View::Performance)));
+        for i in 0..3 {
+            let x = 635. + i as f32 * 141.;
+            assert_eq!(at(&ui, x, 310.), Some(SelectScreen(i)));
+            assert_eq!(at(&ui, x, 360.), Some(ScreenConnect(i)));
+        }
+        ui.stream_active = true;
+        paint(&mut ui);
+        assert!(has(&ui, TheaterFocus) && has(&ui, Run(Action::StopStream)));
+        assert!(!has(&ui, ScreenConnect(0)));
+        ui.vr_stream_active = true;
+        paint(&mut ui);
+        assert!(has(&ui, PcDashboard) && has(&ui, Run(Action::StopVrStream)));
+        assert!(!has(&ui, Run(Action::Desktop)));
+        assert_eq!(at(&ui, 635., 360.), Some(SelectScreen(0)));
+    }
+
     #[test]
     fn performance_history_is_two_minutes_and_skips_missing_readings() {
         let mut ui = Panel::default();
