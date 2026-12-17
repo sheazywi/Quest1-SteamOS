@@ -1,3 +1,4 @@
+//! Tracking state judged from the tracking engine's log (map tracking / relocalization events).
 use super::LOG;
 use std::{
     collections::VecDeque,
@@ -5,6 +6,8 @@ use std::{
     io::{self, Read, Seek, SeekFrom},
     os::unix::fs::MetadataExt,
 };
+
+/// A follower on the tracking engine's log file, reopened if the file is replaced.
 #[derive(Default)]
 pub struct Tail(Option<File>);
 impl Tail {
@@ -35,6 +38,12 @@ impl Tail {
         Ok(())
     }
 }
+
+/// How long "bad map tracking" reports count against the map.
+const BAD_EVENT_WINDOW_MS: u64 = 10_000;
+/// Beyond this the frame state falls back from "unknown" to "anchor".
+const UNFOUND_LIMIT_MS: u64 = 120_000;
+
 #[derive(Default)]
 pub struct Engine {
     reloc: bool,
@@ -56,10 +65,11 @@ impl Engine {
     fn event(&mut self, now: u64, s: &str) {
         let any = |keys: &[&str]| keys.iter().any(|k| s.contains(k));
         if any(&["Bad map tracking", "All submaps have bad map tracking"]) {
-            let n = s
+            // The engine throttles repeat reports; the count hints at how many were folded in.
+            let throttled = s
                 .split_once("Throttled count=")
-                .and_then(|(_, s)| {
-                    s.split(|c: char| !c.is_ascii_digit())
+                .and_then(|(_, rest)| {
+                    rest.split(|c: char| !c.is_ascii_digit())
                         .next()?
                         .parse::<u64>()
                         .ok()
@@ -67,7 +77,7 @@ impl Engine {
                 .unwrap_or(0);
             self.bad.push_back((
                 now,
-                n.min(3) + 1 + if s.contains("All submaps") { 3 } else { 0 },
+                throttled.min(3) + 1 + if s.contains("All submaps") { 3 } else { 0 },
             ));
             self.last_bad = Some(now);
         } else if any(&[
@@ -97,7 +107,7 @@ impl Engine {
         saved: &str,
         cur: &str,
     ) -> (&'static str, &'static str) {
-        self.bad.retain(|(t, _)| now - t < 10000);
+        self.bad.retain(|(t, _)| now - t < BAD_EVENT_WINDOW_MS);
         if !saved.is_empty() && saved == cur {
             self.found = saved.into();
             if self.last != saved {
@@ -109,7 +119,7 @@ impl Engine {
         }
         let frame = if saved.is_empty() || self.found == saved {
             "static"
-        } else if self.unfound > 120000 {
+        } else if self.unfound > UNFOUND_LIMIT_MS {
             "anchor"
         } else {
             "unknown"
@@ -134,7 +144,8 @@ impl Engine {
         (frame, map)
     }
     pub fn quiet(&self, now: u64) -> bool {
-        self.good.is_some_and(|t| now - t > 20000) && self.last_bad.is_none_or(|t| now - t > 20000)
+        self.good.is_some_and(|t| now - t > 20_000)
+            && self.last_bad.is_none_or(|t| now - t > 20_000)
     }
 }
 #[test]

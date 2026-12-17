@@ -1,15 +1,30 @@
+//! Steam library data for the dashboard: installed games, the full catalog and collections
+//! (from `q1-ui catalog`, with a local `localconfig.vdf` / `appinfo.vdf` fallback),
+//! screenshots, artwork covers and the user's avatar.
 use std::{
     collections::HashMap,
     fs,
     io::{Read, Seek, SeekFrom},
     path::Path,
 };
+
+/// Longest game title kept from the binary appinfo cache.
+const MAX_TITLE_CHARS: usize = 128;
+/// Cap on `appinfo.vdf` bytes read per refresh.
+const MAX_APPINFO_BYTES: u64 = 2 << 20;
+/// Cap on the user's `localconfig.vdf` fallback file.
+const MAX_LOCALCONFIG_BYTES: u64 = 4 << 20;
+
+/// One game in the library: its ids, play history and capabilities.
 #[derive(Default, Clone, PartialEq)]
 pub struct Game {
     pub id: u32,
     pub title: String,
+    /// Unix time of last play.
     pub last: u64,
+    /// Total play time in minutes.
     pub minutes: u64,
+    /// Play time in the last two weeks, in minutes.
     pub recent: u64,
     pub installed: bool,
     pub pc: bool,
@@ -19,6 +34,8 @@ pub struct Game {
     pub favorite: bool,
     pub soundtrack: bool,
 }
+
+/// Parses `localconfig.vdf` for play history: apps with `LastPlayed`/`Playtime`/`Playtime2wks`.
 fn history(text: &str) -> HashMap<u32, Game> {
     let mut out = HashMap::new();
     let mut depth = 0usize;
@@ -73,11 +90,14 @@ fn history(text: &str) -> HashMap<u32, Game> {
     out.retain(|_, g| g.last > 0 || g.minutes > 0);
     out
 }
+/// Reads a little-endian u32 from the front of `b`, advancing it.
 fn take32(b: &mut &[u8]) -> Option<u32> {
     let (a, r) = b.split_at_checked(4)?;
     *b = r;
     Some(u32::from_le_bytes(a.try_into().ok()?))
 }
+
+/// Walks a binary KeyValues record for the app's `common`/`name` string.
 fn name(mut data: &[u8], keys: &[&[u8]]) -> Option<String> {
     let mut depth = 0usize;
     let mut common = false;
@@ -105,7 +125,7 @@ fn name(mut data: &[u8], keys: &[&[u8]]) -> Option<String> {
                         std::str::from_utf8(&data[..n])
                             .ok()?
                             .chars()
-                            .take(128)
+                            .take(MAX_TITLE_CHARS)
                             .collect(),
                     );
                 }
@@ -118,6 +138,7 @@ fn name(mut data: &[u8], keys: &[&[u8]]) -> Option<String> {
     }
     None
 }
+/// Fills in missing game titles from `appcache/appinfo.vdf` (binary KeyValues).
 fn names(mut f: impl Read + Seek, games: &mut HashMap<u32, Game>) -> Option<()> {
     let mut h = [0; 16];
     f.read_exact(&mut h).ok()?;
@@ -127,7 +148,10 @@ fn names(mut f: impl Read + Seek, games: &mut HashMap<u32, Game>) -> Option<()> 
     let end = u64::from_le_bytes(h[8..].try_into().ok()?);
     f.seek(SeekFrom::Start(end)).ok()?;
     let mut buf = vec![];
-    (&mut f).take(2 << 20).read_to_end(&mut buf).ok()?;
+    (&mut f)
+        .take(MAX_APPINFO_BYTES)
+        .read_to_end(&mut buf)
+        .ok()?;
     let mut b = &buf[..];
     let n = take32(&mut b)? as usize;
     if n > 65536 {
@@ -162,12 +186,15 @@ fn names(mut f: impl Read + Seek, games: &mut HashMap<u32, Game>) -> Option<()> 
     }
     Some(())
 }
+/// The Steam data directory (`~/.local/share/Steam`).
 pub fn root() -> std::path::PathBuf {
     std::env::var_os("HOME")
         .map(std::path::PathBuf::from)
         .unwrap_or_default()
         .join(".local/share/Steam")
 }
+
+/// Runs `q1-ui catalog` and parses the full library, collections, favorites and soundtracks.
 fn remote() -> Option<(HashMap<u32, Game>, Sets)> {
     let data = std::process::Command::new("timeout")
         .env_remove("LD_PRELOAD")
@@ -182,7 +209,10 @@ fn remote() -> Option<(HashMap<u32, Game>, Sets)> {
     let mut all: serde_json::Value = serde_json::from_slice(&data.stdout).ok()?;
     let rows: Vec<Row> = serde_json::from_value(all["games"].take()).ok()?;
     let sets = serde_json::from_value(all["collections"].take()).unwrap_or_default();
-    let mut ids = |key: &str| serde_json::from_value::<std::collections::HashSet<u32>>(all[key].take()).unwrap_or_default();
+    let mut ids = |key: &str| {
+        serde_json::from_value::<std::collections::HashSet<u32>>(all[key].take())
+            .unwrap_or_default()
+    };
     let favorites = ids("favorites");
     let soundtracks = ids("soundtracks");
     Some((
@@ -211,6 +241,9 @@ fn remote() -> Option<(HashMap<u32, Game>, Sets)> {
 }
 /// The user's collections of games: name, games.
 pub type Sets = Vec<(String, Vec<u32>)>;
+/// Loads the library: the catalog from `q1-ui` when available, otherwise from the local Steam
+/// files; installed games from `installed` are merged in. Returns the sorted games and the
+/// user's collections.
 pub fn load(installed: &[(u32, String)]) -> (Vec<Game>, Sets) {
     let root = root();
     let live = remote();
@@ -222,13 +255,19 @@ pub fn load(installed: &[(u32, String)]) -> (Vec<Game>, Sets) {
         .flatten()
         .map(|d| d.path().join("config/localconfig.vdf"))
         .filter(|p| p.is_file());
+    // The local fallback only trusts a single Steam account.
     if fallback
         && let Some(path) = files.next()
         && files.next().is_none()
         && let Ok(file) = fs::File::open(path)
     {
         let mut text = String::new();
-        if file.take(4 << 20).read_to_string(&mut text).is_ok() && text.len() < 4 << 20 {
+        if file
+            .take(MAX_LOCALCONFIG_BYTES)
+            .read_to_string(&mut text)
+            .is_ok()
+            && (text.len() as u64) < MAX_LOCALCONFIG_BYTES
+        {
             games = history(&text)
         }
     }
@@ -255,6 +294,7 @@ pub fn alphabetical(catalog: &[Game]) -> Vec<usize> {
     order.sort_by_cached_key(|&i| catalog[i].title.to_lowercase());
     order
 }
+/// All local screenshots as `(app id, file name, path)`, sorted.
 pub fn screenshots() -> Vec<(u32, String, std::path::PathBuf)> {
     let mut out = vec![];
     for user in fs::read_dir(root().join("userdata"))
@@ -286,6 +326,8 @@ pub fn screenshots() -> Vec<(u32, String, std::path::PathBuf)> {
     out
 }
 
+/// Finds the best artwork cover for `id` in the cached art directory `root`, preferring the
+/// aspect-ratio-appropriate key (`hero` for wide banners, `600x900` for portrait).
 pub fn cover(root: &Path, id: u32, w: i32, h: i32) -> Option<std::path::PathBuf> {
     let path = root.join(id.to_string());
     let mut dirs = vec![path.clone()];
@@ -324,6 +366,8 @@ pub fn cover(root: &Path, id: u32, w: i32, h: i32) -> Option<std::path::PathBuf>
     }
     None
 }
+/// Finds the avatar of the most recently used Steam account in `root`, falling back to the
+/// newest cached avatar image.
 pub fn avatar_in(root: &Path) -> Option<std::path::PathBuf> {
     const STEAM_ID64_BASE: u64 = 76561197960265728;
     let cache = root.join("config/avatarcache");
@@ -373,6 +417,7 @@ pub fn avatar_in(root: &Path) -> Option<std::path::PathBuf> {
     fallback.into_iter().next().map(|(_, p)| p)
 }
 
+/// The avatar for the installed Steam directory.
 pub fn avatar() -> Option<std::path::PathBuf> {
     avatar_in(&root())
 }
@@ -408,7 +453,10 @@ fn avatar_lookup() {
     fs::write(&other, b"x").unwrap();
     // Fallback picks any cached avatar when the user's own file is absent.
     assert_eq!(avatar_in(&dir).as_deref(), Some(other.as_path()));
-    let mine = dir.join(format!("config/avatarcache/{}.png", 76561197960265728u64 + 42));
+    let mine = dir.join(format!(
+        "config/avatarcache/{}.png",
+        76561197960265728u64 + 42
+    ));
     fs::write(&mine, b"y").unwrap();
     // Userdata-matched SteamID64 wins over unrelated cached avatars.
     assert_eq!(avatar_in(&dir).as_deref(), Some(mine.as_path()));

@@ -1,5 +1,19 @@
+//! Steam news posts for the dashboard's news feed, read from the installed client's local
+//! `librarycache` JSON files.
 use serde_json::Value;
 use std::{fs, io::Read};
+
+/// News summary and title lengths kept per post.
+const MAX_SUMMARY_CHARS: usize = 500;
+const MAX_TITLE_CHARS: usize = 128;
+/// Limits while scanning the library cache: files examined, file size, posts collected.
+const MAX_CACHE_FILES: usize = 128;
+const MAX_CACHE_FILE_BYTES: u64 = 524_288;
+const MAX_COLLECTED_POSTS: usize = 256;
+/// Posts kept after de-duplication and sorting.
+const MAX_POSTS: usize = 64;
+
+/// One news or event post from the Steam library cache.
 #[derive(PartialEq, Clone)]
 pub struct Post {
     pub id: u32,
@@ -8,6 +22,7 @@ pub struct Post {
     pub summary: String,
     pub time: u64,
 }
+
 impl Post {
     /// Older local caches have titles and summaries but no event type.
     pub fn heading(&self) -> (&'static str, u32) {
@@ -21,6 +36,9 @@ impl Post {
         }
     }
 }
+
+/// Parses the Steam `librarycache` JSON shape (`[["feed", {"data": [{"details": ...}]}]]`)
+/// and appends valid posts to `out`.
 fn parse(bytes: &[u8], out: &mut Vec<Post>) {
     let Ok(value) = serde_json::from_slice::<Value>(bytes) else {
         return;
@@ -50,16 +68,21 @@ fn parse(bytes: &[u8], out: &mut Vec<Post>) {
                         .as_str()
                         .unwrap_or_default()
                         .chars()
-                        .take(500)
+                        .take(MAX_SUMMARY_CHARS)
                         .collect(),
-                    title: s.chars().take(128).collect(),
+                    title: s.chars().take(MAX_TITLE_CHARS).collect(),
                     time: number("rtPostTime"),
                 });
             }
         }
     }
 }
+
+/// Loads the newest news posts from the single Steam user's library cache, newest first and
+/// de-duplicated by global id.
 pub fn load() -> Vec<Post> {
+    // Only one user's cache is trusted: with several accounts there is no way to tell which
+    // one is signed in.
     let mut dirs = fs::read_dir(crate::library::root().join("userdata"))
         .into_iter()
         .flatten()
@@ -76,17 +99,22 @@ pub fn load() -> Vec<Post> {
         .into_iter()
         .flatten()
         .flatten()
-        .take(128)
+        .take(MAX_CACHE_FILES)
     {
         if f.path().extension().is_some_and(|s| s == "json")
-            && f.metadata().is_ok_and(|m| m.is_file() && m.len() < 524288)
+            && f.metadata()
+                .is_ok_and(|m| m.is_file() && m.len() < MAX_CACHE_FILE_BYTES)
             && let Ok(file) = fs::File::open(f.path())
         {
             let mut buf = Vec::new();
-            if file.take(524288).read_to_end(&mut buf).is_ok() {
+            if file
+                .take(MAX_CACHE_FILE_BYTES)
+                .read_to_end(&mut buf)
+                .is_ok()
+            {
                 parse(&buf, &mut out)
             }
-            if out.len() >= 256 {
+            if out.len() >= MAX_COLLECTED_POSTS {
                 break;
             }
         }
@@ -94,9 +122,10 @@ pub fn load() -> Vec<Post> {
     out.sort_by_key(|p| std::cmp::Reverse(p.time));
     let mut seen = std::collections::HashSet::new();
     out.retain(|p| seen.insert(p.gid));
-    out.truncate(64);
+    out.truncate(MAX_POSTS);
     out
 }
+
 #[test]
 fn news() {
     let mut list = vec![];

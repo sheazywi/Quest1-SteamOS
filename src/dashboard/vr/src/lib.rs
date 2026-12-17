@@ -1,16 +1,22 @@
+//! q1-panel: the headset's VR dashboard. `ui/` lays out the pages with Cairo, `gpu.rs` uploads
+//! the finished page to a Vulkan image and hands it to the compositor bridge, `device.rs`
+//! samples status and performs actions on the headset, and this module runs the main loop,
+//! turning input into commands and jobs.
 mod art;
 #[path = "../../src/device.rs"]
 mod device;
 mod gpu;
 mod library;
 mod memory;
+mod mirror;
 mod news;
 mod options;
+mod pages_cache;
 #[cfg(test)]
 mod preview;
 mod tasks;
-mod vrsettings;
 mod ui;
+mod vrsettings;
 use device::Action;
 use std::{
     sync::mpsc,
@@ -19,11 +25,18 @@ use std::{
 };
 use tasks::{Ask, Outcome, Secret, Task};
 use ui::{Command, Panel, Row, View};
+/// Visible page width in pixels.
 const W: u32 = 1024;
+/// Left texture margin in pixels: the rail slides into it when opened (the page itself stays
+/// fixed in place).
 const GUTTER: u32 = 160;
+/// Full texture width: visible page plus the left gutter.
 const TEX_W: u32 = W + GUTTER;
+/// Panel height in pixels.
 const H: u32 = 608;
+/// Vulkan result type used across the renderer and frame allocation.
 type Result<T> = std::result::Result<T, ash::vk::Result>;
+/// The bridge C API implemented in the quest1 SteamVR driver / compositor side.
 unsafe extern "C" {
     fn next_event(x: *mut f32, y: *mut f32) -> i32;
     fn show(w: u32, h: u32, layout: *const ui::Layout) -> bool;
@@ -86,7 +99,12 @@ pub(crate) fn clock_at(t: i64) -> String {
 fn clock_of(now: i64, h24: bool) -> String {
     let mut tm = Tm::default();
     // the zone is a setting of ours: tzset sees a changed /etc/localtime, localtime_r does not
-    if unsafe { tzset(); localtime_r(&now, &mut tm) }.is_null() {
+    if unsafe {
+        tzset();
+        localtime_r(&now, &mut tm)
+    }
+    .is_null()
+    {
         return String::new();
     }
     if h24 {
@@ -108,6 +126,7 @@ fn pins_path() -> std::path::PathBuf {
     let home = std::env::var("HOME").unwrap_or_else(|_| "/home/steamos".into());
     std::path::PathBuf::from(home).join(".config/q1-panel/pinned.tsv")
 }
+/// Reads the pinned PC apps, at most 6.
 fn pins_load() -> Vec<(u32, String)> {
     let mut list = Vec::new();
     if let Ok(text) = std::fs::read_to_string(pins_path()) {
@@ -142,6 +161,7 @@ fn dev_vr_set(on: bool) -> bool {
     }
     flag.exists()
 }
+/// Writes the pinned PC apps back to disk (best effort).
 fn pins_save(list: &[(u32, String)]) {
     let path = pins_path();
     if let Some(dir) = path.parent() {
@@ -153,6 +173,7 @@ fn pins_save(list: &[(u32, String)]) {
         .collect();
     let _ = std::fs::write(path, body);
 }
+/// Refreshes the dock's controller batteries and clock; true when either changed.
 fn dock(ui: &mut Panel) -> bool {
     let mut left = -1.;
     let mut right = -1.;
@@ -167,9 +188,13 @@ fn dock(ui: &mut Panel) -> bool {
 }
 /// The volume keys, done at once on their own.
 fn quiet_press(command: Command) -> bool {
-    let Command::Run(a) = command else { return false };
+    let Command::Run(a) = command else {
+        return false;
+    };
     if quiet(a) {
-        let _ = thread::Builder::new().stack_size(256 * 1024).spawn(move || device::perform(a));
+        let _ = thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn(move || device::perform(a));
     }
     quiet(a)
 }
@@ -191,13 +216,18 @@ fn refusal(code: u8) -> &'static str {
         _ => "Your PC does not answer. Is Steam running on it?",
     }
 }
+/// Applies a UI command to the panel state. Returns an `Action` for the device when the
+/// command runs immediately on the headset; most commands only change panel state.
 fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
     let confirm = ui.confirm.take();
     let resetting = std::mem::take(&mut ui.resetting);
     ui.status = "";
     // The quick bar only covers the dock: anything that opens a page or the menu
     // first brings the full dashboard back.
-    if matches!(command, Command::Go(_) | Command::Menu | Command::Glance | Command::Steam) {
+    if matches!(
+        command,
+        Command::Go(_) | Command::Menu | Command::Glance | Command::Steam
+    ) {
         ui.bar_only = false;
     }
     match command {
@@ -289,14 +319,16 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
         }
         Command::SelectScreen(idx) => {
             ui.active_screen = idx % 3;
-            (_, ui.theater_width, ui.theater_dist, ui.theater_curve) = ui::SCREENS[ui.active_screen];
+            (_, ui.theater_width, ui.theater_dist, ui.theater_curve) =
+                ui::SCREENS[ui.active_screen];
             ui.status = "Screen changed";
         }
         // "Connect" on a display: choose that screen and stream the PC desktop onto it. Outside a Steam Link VR
         // session (there the PC renders the scene itself, so there is no screen of ours to fill).
         Command::ScreenConnect(idx) => {
             ui.active_screen = idx % 3;
-            (_, ui.theater_width, ui.theater_dist, ui.theater_curve) = ui::SCREENS[ui.active_screen];
+            (_, ui.theater_width, ui.theater_dist, ui.theater_curve) =
+                ui::SCREENS[ui.active_screen];
             if ui.vr_stream_active {
                 ui.status = "Kept for the next time: Steam Link VR draws its own screen";
             } else if ui.stream_active {
@@ -323,11 +355,19 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
         }
         Command::Cinema(on) => {
             ui.cinema_off = !on;
-            ui.status = if on { "The screen is in the cinema" } else { "The screen is in your room" };
+            ui.status = if on {
+                "The screen is in the cinema"
+            } else {
+                "The screen is in your room"
+            };
         }
         Command::Pad(on) => {
             ui.mouse = !on;
-            ui.status = if on { "Your controllers are the gamepad" } else { "Your controllers point at the screen" };
+            ui.status = if on {
+                "Your controllers are the gamepad"
+            } else {
+                "Your controllers point at the screen"
+            };
         }
         Command::TheaterFocus => {
             ui.menu = false;
@@ -384,12 +424,16 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
                 }
                 ui.view = v;
                 ui.reset_scroll();
-                ui.hover = None;
+                // The pointer still rests on the same rail row after navigation.
+                // Clearing it shrinks the overlay until the next motion event.
+                ui.hover = ui.rail_hover();
             }
         }
         Command::Back => {
             // out of a password, a question or a menu first
-            let held = ui.store_unavailable || ui.menu || ui.join.is_some()
+            let held = ui.store_unavailable
+                || ui.menu
+                || ui.join.is_some()
                 || ui.ask.is_some()
                 || ui.glance
                 || ui.library_sets
@@ -460,7 +504,12 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
         Command::SteamSheet(key, title, code) => {
             let options = ui::steam_settings::options_of(key, &ui.rows);
             if !options.is_empty() {
-                ui.steam_sheet = Some(ui::SteamSheet { key, title, kind: ui::steam_settings::Kind::of(code), options });
+                ui.steam_sheet = Some(ui::SteamSheet {
+                    key,
+                    title,
+                    kind: ui::steam_settings::Kind::of(code),
+                    options,
+                });
                 ui.steam_drag = None;
             }
             ui.hover = None;
@@ -470,9 +519,19 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
             ui.hover = None;
         }
         Command::SteamField(key, title, code, numeric) => {
-            let mut raw = ui.rows.iter().find(|r| r.key == key).map(|r| r.detail.clone()).unwrap_or_default();
-            if key == "download_throttle_rate" && ui::steam_settings::get(&ui.rows, "download_rate_bits_per_s") != Some("1") {
-                raw = raw.parse::<i64>().map(|v| (v / 8).to_string()).unwrap_or(raw);
+            let mut raw = ui
+                .rows
+                .iter()
+                .find(|r| r.key == key)
+                .map(|r| r.detail.clone())
+                .unwrap_or_default();
+            if key == "download_throttle_rate"
+                && ui::steam_settings::get(&ui.rows, "download_rate_bits_per_s") != Some("1")
+            {
+                raw = raw
+                    .parse::<i64>()
+                    .map(|v| (v / 8).to_string())
+                    .unwrap_or(raw);
             }
             ui.steam_text = Some(ui::SteamText {
                 key,
@@ -548,7 +607,8 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
             // A Steam Link VR session owns the VR scene on the PC: starting a flat Remote Play stream beside it
             // breaks it (a second streaming_client over vrlink), so those tiles only explain themselves here.
             if ui.vr_stream_active && matches!(a, Action::Stream(_) | Action::Desktop) {
-                ui.status = "You are in SteamVR: tap STEAM for your PC's screen, or disconnect first";
+                ui.status =
+                    "You are in SteamVR: tap STEAM for your PC's screen, or disconnect first";
                 return None;
             }
             match a {
@@ -614,7 +674,11 @@ fn begin(ui: &mut Panel, command: Command) -> Option<Task> {
         ui.status = "";
         let (key, kind, value) = picked?;
         ui.steam_set_row(key, &value);
-        return Some(Task::Setting { key: key.into(), value, kind: kind.name() });
+        return Some(Task::Setting {
+            key: key.into(),
+            value,
+            kind: kind.name(),
+        });
     }
     if command == SteamSave {
         let t = ui.steam_text.take()?;
@@ -634,11 +698,21 @@ fn begin(ui: &mut Panel, command: Command) -> Option<Task> {
             t.value.clone()
         };
         ui.steam_set_row(t.key, &value);
-        return Some(Task::Setting { key: t.key.into(), value, kind: t.kind.name() });
+        return Some(Task::Setting {
+            key: t.key.into(),
+            value,
+            kind: t.kind.name(),
+        });
     }
     activate(ui, command);
     let ask = |ui: &mut Panel, title: String, text: &str, yes, task| {
-        ui.ask = Some(Ask { title, text: text.into(), yes, danger: true, task });
+        ui.ask = Some(Ask {
+            title,
+            text: text.into(),
+            yes,
+            danger: true,
+            task,
+        });
         ui.hover = None;
         None
     };
@@ -647,13 +721,20 @@ fn begin(ui: &mut Panel, command: Command) -> Option<Task> {
             let row = ui.rows.get(i).filter(|r| !r.key.is_empty())?.clone();
             let known = !row.saved.is_empty();
             if ui.view == View::Blue {
-                return Some(Task::Blue { mac: row.key, known, on: !row.active });
+                return Some(Task::Blue {
+                    mac: row.key,
+                    known,
+                    on: !row.active,
+                });
             }
             if ui.view != View::Wifi {
                 return None;
             }
             if known || row.detail.starts_with("Open") {
-                return (!row.active).then_some(Task::Wifi { ssid: row.key, saved: row.saved });
+                return (!row.active).then_some(Task::Wifi {
+                    ssid: row.key,
+                    saved: row.saved,
+                });
             }
             if row.detail.contains("802.1X") {
                 ui.status = "This network asks for a user name: set it up on your PC first";
@@ -661,7 +742,12 @@ fn begin(ui: &mut Panel, command: Command) -> Option<Task> {
             }
             // WPA3 alone needs its own way of using the password
             let sae = row.detail.contains("WPA3") && !row.detail.contains("WPA2");
-            ui.join = Some(ui::Join { ssid: row.key, secret: Secret::default(), sae, shown: false });
+            ui.join = Some(ui::Join {
+                ssid: row.key,
+                secret: Secret::default(),
+                sae,
+                shown: false,
+            });
             ui.hover = None;
             None
         }
@@ -669,38 +755,92 @@ fn begin(ui: &mut Panel, command: Command) -> Option<Task> {
             let row = ui.rows.get(i).filter(|r| !r.saved.is_empty())?.clone();
             let title = format!("Forget {}?", row.title);
             let (text, task) = match ui.view {
-                View::Blue => ("The headset will have to pair with it again.", Task::ForgetBlue(row.key)),
-                _ if row.active => ("You are connected to it: the headset leaves this network.", Task::ForgetWifi(row.saved)),
-                _ => ("Its password will be asked again.", Task::ForgetWifi(row.saved)),
+                View::Blue => (
+                    "The headset will have to pair with it again.",
+                    Task::ForgetBlue(row.key),
+                ),
+                _ if row.active => (
+                    "You are connected to it: the headset leaves this network.",
+                    Task::ForgetWifi(row.saved),
+                ),
+                _ => (
+                    "Its password will be asked again.",
+                    Task::ForgetWifi(row.saved),
+                ),
             };
             ask(ui, title, text, "Forget", task)
         }
         JoinNow => {
             let join = ui.join.as_ref().filter(|j| tasks::fits(&j.secret.0))?;
-            let task = Task::Join { ssid: join.ssid.clone(), secret: join.secret.clone(), sae: join.sae };
+            let task = Task::Join {
+                ssid: join.ssid.clone(),
+                secret: join.secret.clone(),
+                sae: join.sae,
+            };
             ui.close_popups();
             Some(task)
         }
-        Install(id) => Some(Task::Check(id, ui.catalog.iter().find(|g| g.id == id)?.title.clone())),
+        Install(id) => Some(Task::Check(
+            id,
+            ui.catalog.iter().find(|g| g.id == id)?.title.clone(),
+        )),
         Uninstall(id) => {
-            let title = format!("Uninstall {}?", ui.catalog.iter().find(|g| g.id == id)?.title);
-            ask(ui, title, "Its files leave the headset. Your saves in the cloud stay.", "Uninstall", Task::Uninstall(id))
+            let title = format!(
+                "Uninstall {}?",
+                ui.catalog.iter().find(|g| g.id == id)?.title
+            );
+            ask(
+                ui,
+                title,
+                "Its files leave the headset. Your saves in the cloud stay.",
+                "Uninstall",
+                Task::Uninstall(id),
+            )
         }
         Transfer("remove", id) => {
-            let title = ui.rows.iter().find(|r| r.app == id).map(|r| r.title.clone()).unwrap_or_default();
+            let title = ui
+                .rows
+                .iter()
+                .find(|r| r.app == id)
+                .map(|r| r.title.clone())
+                .unwrap_or_default();
             let text = "What was downloaded so far is kept by Steam until the game is uninstalled.";
-            ask(ui, format!("Remove {title} from the downloads?"), text, "Remove", Task::Transfer("remove", id))
+            ask(
+                ui,
+                format!("Remove {title} from the downloads?"),
+                text,
+                "Remove",
+                Task::Transfer("remove", id),
+            )
         }
         Transfer(what, id) => Some(Task::Transfer(what, id)),
         ReadAll => Some(Task::ReadAll),
+        Revoke(i) => {
+            let key = ui.rows.get(i)?.key.clone();
+            ask(
+                ui,
+                "Revoke this PC?".into(),
+                "This blocks new SSH connections. Existing sessions stay connected.",
+                "Revoke",
+                Task::Revoke(key),
+            )
+        }
         SteamPut(key, value, code) => {
             ui.steam_set_row(key, value);
-            Some(Task::Setting { key: key.into(), value: value.into(), kind: ui::steam_settings::Kind::of(code).name() })
+            Some(Task::Setting {
+                key: key.into(),
+                value: value.into(),
+                kind: ui::steam_settings::Kind::of(code).name(),
+            })
         }
         SteamAct("_clear_download_cache") => {
             let title = "Clear Download Cache?".to_string();
             let text = "This will clear your local download cache and restart Steam. You will need to login to Steam again. Do you wish to continue?";
-            let task = Task::Setting { key: "_clear_download_cache".into(), value: "1".into(), kind: "b" };
+            let task = Task::Setting {
+                key: "_clear_download_cache".into(),
+                value: "1".into(),
+                kind: "b",
+            };
             ask(ui, title, text, "Clear Cache", task)
         }
         Yes => ui.ask.take().map(|a| a.task),
@@ -712,10 +852,17 @@ enum Job {
     Write(options::Store, f32),
     Read(options::Tab),
 }
+/// Result of a job from the settings thread: a failed write, or a page's values and
+/// (for the System tab) its version lines.
 enum Answer {
     Failed,
-    Values(options::Tab, Vec<(usize, Option<f32>)>, Vec<(&'static str, String)>),
+    Values(
+        options::Tab,
+        Vec<(usize, Option<f32>)>,
+        Vec<(&'static str, String)>,
+    ),
 }
+/// Starts the settings worker thread; returns the job sender and answer receiver.
 fn settings_thread() -> Option<(mpsc::Sender<Job>, mpsc::Receiver<Answer>)> {
     let (jobs, todo) = mpsc::channel::<Job>();
     let (say, answers) = mpsc::channel();
@@ -738,7 +885,11 @@ fn settings_thread() -> Option<(mpsc::Sender<Job>, mpsc::Receiver<Answer>)> {
                     Job::Write(store, v) if options::write_slow(store, v) => continue,
                     Job::Write(..) => Answer::Failed,
                     Job::Read(tab) => {
-                        let about = if tab == options::Tab::System { options::about() } else { vec![] };
+                        let about = if tab == options::Tab::System {
+                            options::about()
+                        } else {
+                            vec![]
+                        };
                         Answer::Values(tab, options::read_slow(tab), about)
                     }
                 };
@@ -748,7 +899,10 @@ fn settings_thread() -> Option<(mpsc::Sender<Job>, mpsc::Receiver<Answer>)> {
             }
         }
     };
-    thread::Builder::new().stack_size(512 * 1024).spawn(work).ok()?;
+    thread::Builder::new()
+        .stack_size(512 * 1024)
+        .spawn(work)
+        .ok()?;
     Some((jobs, answers))
 }
 /// Applies what was changed on the settings pages. What moves the panel itself waits until the slider is let go: the
@@ -795,6 +949,8 @@ fn apply(ui: &mut Panel, jobs: Option<&mpsc::Sender<Job>>) {
         ui.save_own();
     }
 }
+/// Panel main loop: creates the Vulkan renderer, then each frame handles bridge events and
+/// commands, draws the UI and submits the page.
 fn run() -> Result<()> {
     let resident = std::env::var_os("Q1_HOME_SERVICE").is_some();
     let mut ui = Panel::default();
@@ -829,7 +985,15 @@ fn run() -> Result<()> {
                 let avatar = library::avatar();
                 let friends = View::Friends.fetch(false);
                 let order = library::alphabetical(&catalog.0);
-                (catalog, order, posts, avatar, friends, library::screenshots(), device::updates())
+                (
+                    catalog,
+                    order,
+                    posts,
+                    avatar,
+                    friends,
+                    library::screenshots(),
+                    device::updates(),
+                )
             })
             .ok()
     };
@@ -854,6 +1018,14 @@ fn run() -> Result<()> {
     let mut notices_time = None;
     let mut dirty = false;
     let mut store_time = None;
+    let mut cache = pages_cache::Pages::default();
+    let mut warm = None;
+    let mut preload = vec![
+        View::Options(options::Tab::System),
+        View::SteamSettings(2),
+        View::Store,
+    ];
+    let mut pointed = (None, last, false);
     let mut said = ("", last);
     let mut input = last;
     let mut confirm_time = last;
@@ -865,6 +1037,7 @@ fn run() -> Result<()> {
     let mut shown = false;
     let mut glance_read = false;
     let mut settled = last - Duration::from_secs(2);
+    let mut mirror = mirror::Mirror::open();
     loop {
         let frame = Instant::now();
         let shown_now = unsafe { visible() };
@@ -908,6 +1081,54 @@ fn run() -> Result<()> {
             confirm_time = Instant::now();
             dirty = true;
         }
+        // One speculative job at a time. A passing laser should never fan out into
+        // requests for every game on a shelf, or delay an unrelated page action.
+        let focus = ui.hover.filter(|_| active).and_then(|rect| {
+            ui.targets.iter().find_map(|&(r, cmd)| match cmd {
+                Command::Go(v @ (View::Game(_) | View::StoreItem(_))) if r == rect => Some(v),
+                _ => None,
+            })
+        });
+        if focus != pointed.0 {
+            pointed = (focus, frame, false);
+        }
+        if !vr_now
+            && !streaming_now
+            && warm.is_none()
+            && page_task.is_none()
+            && let Some(view) = preload.pop().or_else(|| {
+                if !pointed.2 && pointed.1.elapsed() >= Duration::from_millis(400) {
+                    pointed.2 = true;
+                    focus
+                } else {
+                    None
+                }
+            })
+            && (view != View::Store || ui.home_recommended.is_empty())
+            && !cache.contains(view)
+        {
+            warm = thread::Builder::new()
+                .stack_size(1024 * 1024)
+                .spawn(move || view.fetch(false))
+                .ok()
+                .map(|task| (view, task));
+        }
+        if warm.as_ref().is_some_and(|(_, task)| task.is_finished()) {
+            let (view, task) = warm.take().unwrap();
+            if let Ok(Some(rows)) = task.join() {
+                if view == View::Store {
+                    ui.home_recommended = rows.clone();
+                    store_time = Some(Instant::now());
+                    ui.covers.retry_missing();
+                } else {
+                    cache.put(view, &rows);
+                }
+                if ui.view == view && ui.rows.is_empty() && !idle {
+                    ui.rows = rows;
+                    dirty = true;
+                }
+            }
+        }
         if active {
             if idle {
                 idle = false;
@@ -934,7 +1155,10 @@ fn run() -> Result<()> {
             }
         }
         if worker.as_ref().is_some_and(|w| w.is_finished()) {
-            let failed = || Outcome { said: "That did not work", ..Default::default() };
+            let failed = || Outcome {
+                said: "That did not work",
+                ..Default::default()
+            };
             let done = worker.take().unwrap().join().unwrap_or_else(|_| failed());
             ui.status = done.said;
             if done.ask.is_some() {
@@ -1027,7 +1251,10 @@ fn run() -> Result<()> {
             // Open the full panel on trigger down. A hover over the bar only lights the target.
             if event == 5
                 && let Some((_, cmd)) = hit
-                && matches!(cmd, Command::Go(_) | Command::Menu | Command::Glance | Command::Steam)
+                && matches!(
+                    cmd,
+                    Command::Go(_) | Command::Menu | Command::Glance | Command::Steam
+                )
             {
                 unsafe { quick_show() };
             }
@@ -1042,7 +1269,14 @@ fn run() -> Result<()> {
                     continue;
                 }
                 if let Command::SteamSlide(key, code, min, max, step) = cmd {
-                    ui.steam_drag = Some(ui::SteamDrag { key, code, track: rect, min, max, step });
+                    ui.steam_drag = Some(ui::SteamDrag {
+                        key,
+                        code,
+                        track: rect,
+                        min,
+                        max,
+                        step,
+                    });
                     ui.steam_slide_to(x);
                     dirty = true;
                     continue;
@@ -1101,7 +1335,10 @@ fn run() -> Result<()> {
                         "" => ui.status,
                         text => text,
                     };
-                    worker = thread::Builder::new().stack_size(512 * 1024).spawn(move || task.run()).ok();
+                    worker = thread::Builder::new()
+                        .stack_size(512 * 1024)
+                        .spawn(move || task.run())
+                        .ok();
                     if worker.is_none() {
                         ui.status = "That did not work"
                     }
@@ -1152,12 +1389,17 @@ fn run() -> Result<()> {
             ui.drag = None;
             ui.steam_drag = None;
         }
-        if worker.is_none() && let Some(task) = ui.steam_commit.take() {
+        if worker.is_none()
+            && let Some(task) = ui.steam_commit.take()
+        {
             ui.status = match task.saying() {
                 "" => ui.status,
                 text => text,
             };
-            worker = thread::Builder::new().stack_size(512 * 1024).spawn(move || task.run()).ok();
+            worker = thread::Builder::new()
+                .stack_size(512 * 1024)
+                .spawn(move || task.run())
+                .ok();
             if worker.is_none() {
                 ui.status = "That did not work"
             }
@@ -1202,8 +1444,11 @@ fn run() -> Result<()> {
                 dock_time = Instant::now();
             }
             // The PC game grid and the game picker have no live graphs.
-            let graphs = !ui.bar_only && (ui.view == View::Performance || (ui.view == View::Link && !ui.picking));
-            let watched = ui.glance || graphs || (!ui.bar_only && matches!(ui.view, View::Options(_) | View::Power));
+            let graphs = !ui.bar_only
+                && (ui.view == View::Performance || (ui.view == View::Link && !ui.picking));
+            let watched = ui.glance
+                || graphs
+                || (!ui.bar_only && matches!(ui.view, View::Options(_) | View::Power));
             if stats.elapsed() >= Duration::from_secs(if watched { 2 } else { 10 }) {
                 let mut s = device::sample(&mut previous, &mut counter);
                 // the Wi-Fi link costs a command: read it only while a page shows it
@@ -1229,7 +1474,8 @@ fn run() -> Result<()> {
                 dirty |= if watched {
                     s != ui.stats
                 } else {
-                    (&s.wifi, &s.battery, s.link) != (&ui.stats.wifi, &ui.stats.battery, ui.stats.link)
+                    (&s.wifi, &s.battery, s.link)
+                        != (&ui.stats.wifi, &ui.stats.battery, ui.stats.link)
                 };
                 ui.stats = s;
                 if graphs {
@@ -1243,11 +1489,8 @@ fn run() -> Result<()> {
                 ui.rows = match ui.view {
                     View::Friends => ui.home_friends.clone(),
                     View::Store => ui.home_recommended.clone(),
-                    _ => vec![],
+                    _ => cache.get(ui.view).unwrap_or_default(),
                 };
-                if ui.view == View::Shots {
-                    ui.shots = library::screenshots();
-                }
                 if ui.view == View::Notifications {
                     ui.rows = ui.notices.clone();
                 }
@@ -1259,8 +1502,12 @@ fn run() -> Result<()> {
                 page_time = Instant::now() - Duration::from_secs(60);
                 dirty = true;
             }
+            ui.store_loading = ui.view == View::Store
+                && ui.rows.is_empty()
+                && warm.as_ref().is_some_and(|(v, _)| *v == View::Store);
             if ui.view.remote_rows()
                 && page_task.is_none()
+                && warm.as_ref().is_none_or(|(view, _)| *view != ui.view)
                 && page_time.elapsed() >= Duration::from_secs(if ui.view == View::Downloads { 3 } else { 30 })
                 // a game's pages are read when opened and on Refresh: nothing on them changes by the half minute
                 && (!matches!(ui.view, View::Game(_) | View::StoreItem(_))
@@ -1281,7 +1528,8 @@ fn run() -> Result<()> {
                     dirty = true
                 }
                 page_time = Instant::now()
-            } else if ui.view == View::Home
+            } else if warm.is_none()
+                && ui.view == View::Home
                 && ui.home_tab == 2
                 && ui.home_recommended.is_empty()
                 && page_task.is_none()
@@ -1303,9 +1551,9 @@ fn run() -> Result<()> {
         }
         if page_task.as_ref().is_some_and(|w| w.is_finished())
             && let Ok((view, rows)) = page_task.take().unwrap().join()
-            && !idle
         {
             if let Some(list) = &rows {
+                cache.put(view, list);
                 if view == View::Friends {
                     ui.home_friends = list.clone();
                 } else if view == View::Notifications {
@@ -1316,7 +1564,7 @@ fn run() -> Result<()> {
                 }
                 ui.covers.retry_missing();
             }
-            if ui.view == view {
+            if ui.view == view && !idle {
                 if matches!(ui.status, "Loading…" | "Refreshing…") {
                     ui.status = "";
                 }
@@ -1349,9 +1597,15 @@ fn run() -> Result<()> {
             games = Instant::now()
         }
         // the bell: Steam's notifications are asked for when the panel is open, every five minutes
-        if active && notices_task.is_none() && notices_time.is_none_or(|t: Instant| t.elapsed() >= Duration::from_secs(300)) {
+        if active
+            && notices_task.is_none()
+            && notices_time.is_none_or(|t: Instant| t.elapsed() >= Duration::from_secs(300))
+        {
             let read = || View::Notifications.fetch(false);
-            notices_task = thread::Builder::new().stack_size(1024 * 1024).spawn(read).ok();
+            notices_task = thread::Builder::new()
+                .stack_size(1024 * 1024)
+                .spawn(read)
+                .ok();
             notices_time = Some(Instant::now());
         }
         if notices_task.as_ref().is_some_and(|t| t.is_finished())
@@ -1381,13 +1635,22 @@ fn run() -> Result<()> {
         if scrolling {
             dirty = true;
         }
-        if active && dirty {
+        let painted = active && dirty;
+        if painted {
             renderer.draw(|p| ui.paint(p))?;
             unsafe { panel_layout(ui.peek, ui.vr_stream_active) };
             if unsafe { bar_active() } && ui.paint_bar(&mut bar) {
                 unsafe { bar_submit(bar.as_ptr(), ui::BAR_W, ui::BAR_H) };
             }
             dirty = false;
+        }
+        if let Some(viewer) = &mut mirror {
+            viewer.tick(
+                frame,
+                &renderer.page,
+                active && ui.join.is_none() && ui.steam_text.is_none(),
+                painted,
+            );
         }
         // Pointed at, scrolling, or holding the grab bar: one tick per vsync of the panels (frame_tick: 1 ms after
         // their own vsync as Monado publishes it, ~71.82 Hz, not a timer of our own that beats against it), what the
@@ -1468,9 +1731,15 @@ fn remote_pc_and_theater() {
         pc: true,
         ..Default::default()
     });
-    assert_eq!(activate(&mut ui, Command::Run(Action::Desktop)), Some(Action::Desktop));
+    assert_eq!(
+        activate(&mut ui, Command::Run(Action::Desktop)),
+        Some(Action::Desktop)
+    );
     assert_eq!(ui.active_stream_name, "PC Desktop");
-    assert_eq!(activate(&mut ui, Command::Run(Action::Stream(77))), Some(Action::Stream(77)));
+    assert_eq!(
+        activate(&mut ui, Command::Run(Action::Stream(77))),
+        Some(Action::Stream(77))
+    );
     assert_eq!(ui.active_stream_name, "PC Action");
     assert_eq!(ui.remote_recent.len(), 1);
 
@@ -1485,9 +1754,17 @@ fn remote_pc_and_theater() {
     let mut pixels = vec![0; memory::BYTES];
     assert!(ui.paint(&mut pixels));
     assert!(ui.targets.iter().any(|(_, c)| *c == Command::TheaterFocus));
-    assert!(ui.targets.iter().any(|(_, c)| *c == Command::TheaterRecenter));
+    assert!(
+        ui.targets
+            .iter()
+            .any(|(_, c)| *c == Command::TheaterRecenter)
+    );
     assert!(ui.targets.iter().any(|(_, c)| *c == Command::Cinema(false)));
-    assert!(ui.targets.iter().any(|(_, c)| *c == Command::Run(Action::StopStream)));
+    assert!(
+        ui.targets
+            .iter()
+            .any(|(_, c)| *c == Command::Run(Action::StopStream))
+    );
 
     assert!(ui.cinema_on());
     activate(&mut ui, Command::Cinema(false));
@@ -1495,7 +1772,10 @@ fn remote_pc_and_theater() {
     activate(&mut ui, Command::Cinema(true));
     assert!(ui.cinema_on());
 
-    assert_eq!(activate(&mut ui, Command::Run(Action::StopStream)), Some(Action::StopStream));
+    assert_eq!(
+        activate(&mut ui, Command::Run(Action::StopStream)),
+        Some(Action::StopStream)
+    );
     assert!(ui.active_stream_name.is_empty());
 }
 
@@ -1515,7 +1795,11 @@ fn controls() {
 fn steam_setting_rows_write_and_update_at_once() {
     let mut ui = Panel::default();
     ui.view = View::SteamSettings(12);
-    ui.rows = vec![Row { key: "cloud_enabled".into(), detail: "1".into(), ..Default::default() }];
+    ui.rows = vec![Row {
+        key: "cloud_enabled".into(),
+        detail: "1".into(),
+        ..Default::default()
+    }];
     let task = begin(&mut ui, Command::SteamPut("cloud_enabled", "0", 0));
     assert!(matches!(
         task,
@@ -1528,15 +1812,29 @@ fn steam_setting_rows_write_and_update_at_once() {
         detail: "[{\"id\":14,\"label\":\"Vienna\"}]".into(),
         ..Default::default()
     });
-    ui.rows.push(Row { key: "download_region".into(), detail: "14".into(), ..Default::default() });
-    activate(&mut ui, Command::SteamSheet("download_region", "Download region", 1));
+    ui.rows.push(Row {
+        key: "download_region".into(),
+        detail: "14".into(),
+        ..Default::default()
+    });
+    activate(
+        &mut ui,
+        Command::SteamSheet("download_region", "Download region", 1),
+    );
     assert_eq!(ui.steam_sheet.as_ref().unwrap().options.len(), 1);
     let task = begin(&mut ui, Command::SteamPick(0));
     assert!(matches!(task, Some(Task::Setting { .. })));
     assert!(ui.steam_sheet.is_none());
     // a text field opens on the current value and saves what is typed
-    ui.rows.push(Row { key: "download_throttle_rate".into(), detail: "1000".into(), ..Default::default() });
-    activate(&mut ui, Command::SteamField("download_throttle_rate", "Limit", 1, true));
+    ui.rows.push(Row {
+        key: "download_throttle_rate".into(),
+        detail: "1000".into(),
+        ..Default::default()
+    });
+    activate(
+        &mut ui,
+        Command::SteamField("download_throttle_rate", "Limit", 1, true),
+    );
     let task = begin(&mut ui, Command::SteamSave);
     assert!(matches!(task, Some(Task::Setting { ref value, kind: "i", .. }) if value == "1000"));
     // clearing the download cache asks first

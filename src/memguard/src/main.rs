@@ -13,20 +13,26 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Available memory below which the headset is considered low after `LOW_S` seconds.
 const LOW_MB: i64 = 80;
 const LOW_S: f64 = 2.0;
+/// Available memory below which heavy storage faulting counts as thrashing.
 const THRASH_MB: i64 = 200;
 const THRASH_FAULTS: f64 = 700.0;
 const THRASH_S: f64 = 3.0;
+/// Smallest process worth ending.
 const VICTIM_MIN_MB: i64 = 100;
 /// Chromium marks its renderers 300 and up (browser 0, GPU and utility processes 200).
 const RENDERER_MIN_ADJ: i32 = 300;
+/// Minimum gap between pressure lines in the kernel log.
 const PRESSURE_LOG_S: f64 = 10.0;
 const POLL_MS: u64 = 500;
 /// Samples in the storage fault average.
 const WINDOW: usize = (THRASH_S as u64 * 1000 / POLL_MS) as usize;
+/// Quiet time after ending a process (or finding no victim), in seconds.
 const COOLDOWN_S: f64 = 10.0;
 
+/// Writes lines to the kernel log (`/dev/kmsg`), falling back to stderr.
 struct Logger {
     kmsg: Option<File>,
 }
@@ -63,6 +69,7 @@ fn field(text: &str, key: &str) -> i64 {
     rest[..end].parse::<i64>().unwrap_or(-1)
 }
 
+/// Reads up to `cap` bytes of a `/proc` file into a reused buffer.
 fn read_into<'a>(path: &Path, buf: &'a mut Vec<u8>, cap: usize) -> Option<&'a str> {
     buf.clear();
     let f = File::open(path).ok()?;
@@ -117,7 +124,11 @@ fn parse_name(status: &str) -> String {
 
 /// Find the app process with the highest VmRSS (>= `VICTIM_MIN_MB`).
 /// When `children` is true, only consider app processes whose parent is also an app process.
-fn biggest_app(proc_root: &Path, children: bool, status_buf: &mut Vec<u8>) -> Option<(i32, i64, String)> {
+fn biggest_app(
+    proc_root: &Path,
+    children: bool,
+    status_buf: &mut Vec<u8>,
+) -> Option<(i32, i64, String)> {
     let entries = fs::read_dir(proc_root).ok()?;
     let mut best: Option<(i32, i64, String)> = None;
     let mut best_kb = VICTIM_MIN_MB << 10;
@@ -193,6 +204,8 @@ fn biggest_renderer(proc_root: &Path, status_buf: &mut Vec<u8>) -> Option<(i32, 
     best
 }
 
+/// Memory pressure state: how long available memory has stayed low, how long it has been
+/// thrashing, and the slide of storage-fault samples used to compute the fault rate.
 #[derive(Default)]
 struct PressureState {
     low_since: Option<f64>,
@@ -200,6 +213,7 @@ struct PressureState {
     quiet_until: f64,
     /// (time, storage faults) of the last `WINDOW` samples, as a ring.
     window: Vec<(f64, i64)>,
+    /// Total samples ever pushed (index into the ring is `n % WINDOW`).
     n: usize,
 }
 
@@ -354,7 +368,9 @@ mod tests {
     #[test]
     fn app_exe_classification() {
         assert!(is_app_exe(Path::new("/app/extra/chrome")));
-        assert!(is_app_exe(Path::new("/home/steamos/.local/share/Steam/steamapps/common/Game/game")));
+        assert!(is_app_exe(Path::new(
+            "/home/steamos/.local/share/Steam/steamapps/common/Game/game"
+        )));
         assert!(!is_app_exe(Path::new("/usr/bin/steam")));
         assert!(!is_app_exe(Path::new("/opt/monado/bin/monado-service")));
     }
@@ -383,7 +399,10 @@ mod tests {
             }
         }
         // needs the full window (3 s) under THRASH_MB, so not before 3 s in
-        assert!(acted_at.is_some_and(|t| t >= 23.0 && t <= 24.0), "{acted_at:?}");
+        assert!(
+            acted_at.is_some_and(|t| t >= 23.0 && t <= 24.0),
+            "{acted_at:?}"
+        );
         // Plenty of memory: never, whatever the faults.
         let mut st = PressureState::new(0.0);
         let mut f = 0;
@@ -416,15 +435,19 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("q1-memguard-rend-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         for (pid, name, kb, adj) in [
-            (10, "steamwebhelper", 400_000, "0"),     // the browser process: never
-            (11, "steamwebhelper", 300_000, "300"),   // a renderer
-            (12, "steamwebhelper", 200_000, "300"),   // a smaller renderer
-            (13, "steam", 900_000, "300"),            // Steam itself: never
-            (14, "steamwebhelper", 50_000, "300"),    // too small
+            (10, "steamwebhelper", 400_000, "0"), // the browser process: never
+            (11, "steamwebhelper", 300_000, "300"), // a renderer
+            (12, "steamwebhelper", 200_000, "300"), // a smaller renderer
+            (13, "steam", 900_000, "300"),        // Steam itself: never
+            (14, "steamwebhelper", 50_000, "300"), // too small
         ] {
             let d = dir.join(pid.to_string());
             fs::create_dir_all(&d).unwrap();
-            fs::write(d.join("status"), format!("Name:\t{name}\nPPid:\t1\nVmRSS:\t{kb} kB\n")).unwrap();
+            fs::write(
+                d.join("status"),
+                format!("Name:\t{name}\nPPid:\t1\nVmRSS:\t{kb} kB\n"),
+            )
+            .unwrap();
             fs::write(d.join("oom_score_adj"), format!("{adj}\n")).unwrap();
         }
         let mut buf = Vec::with_capacity(4096);
@@ -447,15 +470,27 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         // System process (huge RSS, must never be picked).
         fs::create_dir_all(dir.join("100")).unwrap();
-        fs::write(dir.join("100/status"), "Name:\tmonado-service\nPPid:\t1\nVmRSS:\t900000 kB\n").unwrap();
+        fs::write(
+            dir.join("100/status"),
+            "Name:\tmonado-service\nPPid:\t1\nVmRSS:\t900000 kB\n",
+        )
+        .unwrap();
         symlink("/opt/monado/bin/monado-service", dir.join("100/exe")).unwrap();
         // Browser parent (300 MB).
         fs::create_dir_all(dir.join("200")).unwrap();
-        fs::write(dir.join("200/status"), "Name:\tchrome\nPPid:\t1\nVmRSS:\t307200 kB\n").unwrap();
+        fs::write(
+            dir.join("200/status"),
+            "Name:\tchrome\nPPid:\t1\nVmRSS:\t307200 kB\n",
+        )
+        .unwrap();
         symlink("/app/bin/chrome", dir.join("200/exe")).unwrap();
         // Browser tab child (150 MB, should be picked before parent when children=true).
         fs::create_dir_all(dir.join("201")).unwrap();
-        fs::write(dir.join("201/status"), "Name:\tchrome-tab\nPPid:\t200\nVmRSS:\t153600 kB\n").unwrap();
+        fs::write(
+            dir.join("201/status"),
+            "Name:\tchrome-tab\nPPid:\t200\nVmRSS:\t153600 kB\n",
+        )
+        .unwrap();
         symlink("/app/bin/chrome", dir.join("201/exe")).unwrap();
 
         let mut buf = Vec::with_capacity(4096);

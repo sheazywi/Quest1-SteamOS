@@ -17,12 +17,20 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+/// Seconds of audio kept in memory.
 const KEEP_S: f64 = 90.0;
+/// Monitor format: 48 kHz stereo s16le.
 const RATE: u32 = 48_000;
 const CH: u16 = 2;
 const BPS: u16 = 2;
-const CHUNK_BYTES: usize = (RATE as usize * CH as usize * BPS as usize) / 50; // 20 ms
+/// One 20 ms read from pw-record.
+const CHUNK_BYTES: usize = (RATE as usize * CH as usize * BPS as usize) / 50;
 const ALSA_STATUS: &str = "/proc/asound/card0/pcm0p/sub0/status";
+
+/// How often ALSA status is sampled.
+const STATUS_POLL: Duration = Duration::from_millis(20);
+/// Ticks with no sink-input playing (1 s apart) before the recorder is stopped.
+const IDLE_TICKS_BEFORE_STOP: u32 = 3;
 
 static DUMP_REQ: AtomicBool = AtomicBool::new(false);
 
@@ -127,10 +135,13 @@ fn user_cmd(program: &str, args: &[&str]) -> Command {
 }
 
 fn playing() -> bool {
-    user_cmd("/usr/bin/timeout", &["3", "pactl", "list", "short", "sink-inputs"])
-        .output()
-        .ok()
-        .is_some_and(|o| o.status.success() && !String::from_utf8_lossy(&o.stdout).trim().is_empty())
+    user_cmd(
+        "/usr/bin/timeout",
+        &["3", "pactl", "list", "short", "sink-inputs"],
+    )
+    .output()
+    .ok()
+    .is_some_and(|o| o.status.success() && !String::from_utf8_lossy(&o.stdout).trim().is_empty())
 }
 
 fn wall_secs() -> f64 {
@@ -155,6 +166,7 @@ fn save_cmd_output(path: &std::path::Path, mut cmd: Command) {
     }
 }
 
+/// Writes the buffered audio and ALSA status plus recent logs to `/root/audioring-HHMMSS/`.
 fn dump(ring: &Arc<Mutex<Ring>>) {
     let dir = std::path::PathBuf::from(format!("/root/audioring-{}", timestamp_hhmmss()));
     if fs::create_dir_all(&dir).is_err() {
@@ -293,7 +305,7 @@ pub fn run() -> io::Result<()> {
             idle = 0;
         } else {
             idle += 1;
-            if idle >= 3 {
+            if idle >= IDLE_TICKS_BEFORE_STOP {
                 if let Some(mut c) = rec.take() {
                     let _ = c.kill();
                     let _ = c.wait();
@@ -336,7 +348,11 @@ mod tests {
         let mut dq = VecDeque::new();
         dq.push_back((base, 1u8));
         dq.push_back((base + Duration::from_secs(10), 2u8));
-        trim(&mut dq, base + Duration::from_secs(15), Duration::from_secs(10));
+        trim(
+            &mut dq,
+            base + Duration::from_secs(15),
+            Duration::from_secs(10),
+        );
         assert_eq!(dq.len(), 1);
         assert_eq!(dq.front().unwrap().1, 2);
     }

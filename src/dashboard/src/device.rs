@@ -1,3 +1,7 @@
+//! Shared headset interface for both dashboards (`dashboard/src/main.rs` and
+//! `dashboard/vr/src/lib.rs`): samples status from `/proc`, `/sys` and runtime files, reads the
+//! installed Steam library, and performs actions over Steam, wpctl, systemctl and the
+//! quest1-ui helper.
 use serde_json::{Value, json};
 use std::{
     env, fs,
@@ -8,6 +12,7 @@ use std::{
     time::Duration,
 };
 
+/// One snapshot of the headset's status strings and booleans, as shown on the flat dashboard.
 #[derive(Default, Clone, PartialEq)]
 pub struct Stats {
     pub battery: String,
@@ -57,6 +62,7 @@ pub struct Detail {
     pub reproj: Option<f32>,
     pub drops: Option<u32>,
 }
+/// Reads a text file, trimmed; empty when missing.
 fn read(path: &str) -> String {
     fs::read_to_string(path)
         .unwrap_or_default()
@@ -69,6 +75,7 @@ pub fn panel_rate() -> u32 {
     static RATE: std::sync::OnceLock<u32> = std::sync::OnceLock::new(); // fixed for the boot
     *RATE.get_or_init(read_panel_rate)
 }
+/// Uncached panel rate check: 90 Hz only for the Samsung panel with its expected bit clock.
 fn read_panel_rate() -> u32 {
     let mode = fs::read(
         "/proc/device-tree/soc/qcom,mdss_mdp@c900000/qcom,mdss_dsi_sdc_lightman_video/qcom,mdss-dsi-panel-framerate",
@@ -83,38 +90,68 @@ fn read_panel_rate() -> u32 {
 }
 /// Reads `iw dev wlan0 link`: signal, send rate, band. Run only while a page that shows it is open.
 pub fn wifi_link() -> (Option<i32>, Option<u32>, Option<f32>) {
-    let Ok(out) = Command::new("/usr/bin/iw").args(["dev", "wlan0", "link"]).output() else {
+    let Ok(out) = Command::new("/usr/bin/iw")
+        .args(["dev", "wlan0", "link"])
+        .output()
+    else {
         return (None, None, None);
     };
     let text = String::from_utf8_lossy(&out.stdout);
-    let find = |key: &str| text.lines().find_map(|l| l.trim().strip_prefix(key).map(str::trim));
+    let find = |key: &str| {
+        text.lines()
+            .find_map(|l| l.trim().strip_prefix(key).map(str::trim))
+    };
     (
         find("signal:").and_then(|v| v.split_whitespace().next()?.parse().ok()),
-        find("tx bitrate:").and_then(|v| v.split_whitespace().next()?.parse::<f32>().ok()).map(|v| v.round() as u32),
-        find("freq:").and_then(|v| v.split_whitespace().next()?.parse::<f32>().ok()).map(|v| v / 1000.),
+        find("tx bitrate:")
+            .and_then(|v| v.split_whitespace().next()?.parse::<f32>().ok())
+            .map(|v| v.round() as u32),
+        find("freq:")
+            .and_then(|v| v.split_whitespace().next()?.parse::<f32>().ok())
+            .map(|v| v / 1000.),
     )
 }
+/// Builds the Performance page's detailed readings from the CPU load, free memory and the
+/// already-read `/proc/meminfo`, frame-rate and measured-Hz strings.
 fn detail(load: Option<u64>, free: Option<u64>, mem: &str, fps: &str, hz: Option<f64>) -> Detail {
-    let kib = |key: &str| mem.lines().find_map(|l| number(l.strip_prefix(key)?.strip_prefix(':')?));
+    let kib = |key: &str| {
+        mem.lines()
+            .find_map(|l| number(l.strip_prefix(key)?.strip_prefix(':')?))
+    };
     let (total, swap_total, swap_free) = (kib("MemTotal"), kib("SwapTotal"), kib("SwapFree"));
     let hottest = (0..40)
         .filter_map(|i| {
             let dir = format!("/sys/class/thermal/thermal_zone{i}");
-            read(&format!("{dir}/type")).starts_with("tsens_tz").then(|| number(&read(&format!("{dir}/temp"))))?
+            read(&format!("{dir}/type"))
+                .starts_with("tsens_tz")
+                .then(|| number(&read(&format!("{dir}/temp"))))?
         })
         .max()
         // the sensors report tenths of a degree
         .map(|t| t as f32 / 10.);
-    let khz = |cpu: u32| number(&read(&format!("/sys/devices/system/cpu/cpu{cpu}/cpufreq/scaling_cur_freq"))).map(|v| (v / 1000) as u32);
+    let khz = |cpu: u32| {
+        number(&read(&format!(
+            "/sys/devices/system/cpu/cpu{cpu}/cpufreq/scaling_cur_freq"
+        )))
+        .map(|v| (v / 1000) as u32)
+    };
     let hz_of = |s: &str| number(s).map(|v| v as u32 / 1_000_000);
-    let battery = |key: &str| read(&format!("/sys/class/power_supply/battery/{key}")).parse::<i64>().ok();
+    let battery = |key: &str| {
+        read(&format!("/sys/class/power_supply/battery/{key}"))
+            .parse::<i64>()
+            .ok()
+    };
     Detail {
         cpu: load.map(|v| v as f32),
         gpu: number(&read("/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage")).map(|v| v as f32),
-        ram_used: total.zip(free).map(|(t, f)| 100. - f as f32 * 1024. * 100. / t as f32),
+        ram_used: total
+            .zip(free)
+            .map(|(t, f)| 100. - f as f32 * 1024. * 100. / t as f32),
         ram_free: free.map(|v| v as u32),
         ram_total: total.map(|v| (v / 1024) as u32),
-        swap_used: swap_total.zip(swap_free).map(|(t, f)| (t.saturating_sub(f) / 1024) as u32),
+        swap_used: swap_total
+            .zip(swap_free)
+            .map(|(t, f)| (t.saturating_sub(f) / 1024) as u32),
         fps: fps.split_whitespace().next().and_then(|v| v.parse().ok()),
         hz: hz.map(|v| v as f32),
         soc_c: hottest,
@@ -123,17 +160,22 @@ fn detail(load: Option<u64>, free: Option<u64>, mem: &str, fps: &str, hz: Option
         gpu_max_mhz: hz_of(&read("/sys/class/kgsl/kgsl-3d0/max_gpuclk")),
         cpu_mhz: khz(0).zip(khz(4)),
         // microamps x microvolts; positive while charging
-        watts: battery("current_now").zip(battery("voltage_now")).map(|(i, v)| (i as f64 * v as f64 / 1e12) as f32),
+        watts: battery("current_now")
+            .zip(battery("voltage_now"))
+            .map(|(i, v)| (i as f64 * v as f64 / 1e12) as f32),
         ..Default::default()
     }
 }
+/// First whitespace-separated integer on a line.
 fn number(text: &str) -> Option<u64> {
     text.split_whitespace().next()?.parse().ok()
 }
+/// Formats an optional number with `unit`, or an em dash when unavailable.
 fn display(n: Option<u64>, unit: &str) -> String {
     n.map(|v| format!("{v}{unit}"))
         .unwrap_or_else(|| "—".into())
 }
+/// `(total, idle)` jiffies from the aggregate line of `/proc/stat`.
 fn cpu() -> Option<(u64, u64)> {
     let text = read("/proc/stat");
     let vals: Vec<u64> = text
@@ -146,6 +188,8 @@ fn cpu() -> Option<(u64, u64)> {
         .collect();
     Some((vals.iter().sum(), vals.get(3)? + vals.get(4)?))
 }
+/// The compositor's latest fps from the tail of its log, "Idle" while the panels are off and
+/// "—" when the log is stale or missing.
 fn frame_rate() -> String {
     if Path::new("/tmp/quest1-panels-off").exists() {
         return "Idle".into();
@@ -184,6 +228,8 @@ fn frame_rate() -> String {
     }
     "—".into()
 }
+/// Takes one status sample. `previous` is the last `/proc/stat` reading (for CPU load) and
+/// `last_submit` the last vrlink pose-submit counter (to detect a live stream).
 pub fn sample(previous: &mut Option<(u64, u64)>, last_submit: &mut u32) -> Stats {
     let current = cpu();
     let load = current.zip(*previous).and_then(|((total, idle), (t, i))| {
@@ -206,7 +252,10 @@ pub fn sample(previous: &mut Option<(u64, u64)>, last_submit: &mut u32) -> Stats
         .find_map(|line| number(line.strip_prefix("MemAvailable:")?))
         .map(|n| n / 1024);
     let fps = frame_rate();
-    let hz = read("/sys/class/graphics/fb0/measured_fps").parse::<f64>().ok().filter(|hz| (40.0..=120.0).contains(hz) && !Path::new("/tmp/quest1-panels-off").exists());
+    let hz = read("/sys/class/graphics/fb0/measured_fps")
+        .parse::<f64>()
+        .ok()
+        .filter(|hz| (40.0..=120.0).contains(hz) && !Path::new("/tmp/quest1-panels-off").exists());
     Stats {
         detail: detail(load, free, &mem, &fps, hz),
         battery: display(
@@ -240,6 +289,8 @@ pub fn sample(previous: &mut Option<(u64, u64)>, last_submit: &mut u32) -> Stats
             .unwrap_or_else(|| "Panel idle".into()),
     }
 }
+/// Parses an appmanifest `.acf`: `(appid, name)` if the app is fully installed (StateFlags
+/// bit 4 set).
 fn manifest(text: &str) -> Option<(u32, String)> {
     let value = |key: &str| {
         text.lines().find_map(|l| {
@@ -257,6 +308,7 @@ fn manifest(text: &str) -> Option<(u32, String)> {
     (id > 0 && !title.is_empty() && value("StateFlags")?.parse::<u32>().ok()? & 4 != 0)
         .then_some((id, title))
 }
+/// Reads a small manifest file (under 1 MiB), or `None` if missing/larger.
 fn metadata_text(path: &Path) -> Option<String> {
     let mut text = String::new();
     let file = fs::File::open(path).ok()?;
@@ -299,8 +351,12 @@ fn manifest_texts() -> Vec<String> {
     }
     out
 }
+/// Installed games `(appid, title)`, sorted by title.
 pub fn games() -> Vec<(u32, String)> {
-    let mut list: Vec<_> = manifest_texts().iter().filter_map(|s| manifest(s)).collect();
+    let mut list: Vec<_> = manifest_texts()
+        .iter()
+        .filter_map(|s| manifest(s))
+        .collect();
     list.sort_by_key(|(_, name)| name.to_lowercase());
     list.dedup();
     list
@@ -312,6 +368,7 @@ pub fn updates() -> Vec<(u32, u64, u64)> {
     list.sort_by_key(|u| std::cmp::Reverse(u.2));
     list
 }
+/// `(appid, size on disk, last updated)` from an appmanifest, if it has a LastUpdated time.
 fn update(text: &str) -> Option<(u32, u64, u64)> {
     let (id, _) = manifest(text)?;
     let number = |key: &str| {
@@ -325,7 +382,11 @@ fn update(text: &str) -> Option<(u32, u64, u64)> {
             words.next()?.parse::<u64>().ok()
         })
     };
-    Some((id, number("SizeOnDisk").unwrap_or(0), number("LastUpdated")?))
+    Some((
+        id,
+        number("SizeOnDisk").unwrap_or(0),
+        number("LastUpdated")?,
+    ))
 }
 #[test]
 fn updates_read_the_manifest() {
@@ -357,6 +418,7 @@ pub enum Action {
     Library,
     Link,
 }
+/// Switches controller/hands mode through the q1qam HTTP control socket on port 8765.
 fn hands(enabled: bool) -> Option<bool> {
     let token = read("/run/q1qam/token");
     if token.len() != 32 || !token.bytes().all(|c| c.is_ascii_hexdigit()) {
@@ -372,6 +434,7 @@ fn hands(enabled: bool) -> Option<bool> {
     c.take(4096).read_to_string(&mut data).ok()?;
     Some(serde_json::from_str::<Value>(data.split_once("\r\n\r\n")?.1).ok()?["ok"] == true)
 }
+/// Runs an action and reports only success/failure.
 pub fn perform(action: Action) -> bool {
     attempt(action).is_ok()
 }

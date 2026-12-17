@@ -1,3 +1,4 @@
+//! GPU clock and CPU frequency policy behind the SteamOSManager1 D-Bus properties.
 use serde_json::Value;
 use std::{
     fs, io,
@@ -6,6 +7,9 @@ use std::{
 
 pub const LEVELS: [&str; 4] = ["auto", "low", "high", "manual"];
 const GPU: &str = "class/kgsl/kgsl-3d0/devfreq";
+/// MHz values used when the kernel does not list available GPU frequencies.
+const DEFAULT_FREQS_MHZ: [u32; 7] = [257, 342, 414, 515, 596, 670, 710];
+const DEFAULT_GPU_MIN_MHZ: u64 = 257;
 
 #[derive(Clone)]
 pub struct Policy {
@@ -32,13 +36,13 @@ impl Policy {
             .filter(|f| *f > 0)
             .collect();
         if freqs.is_empty() {
-            freqs = vec![257, 342, 414, 515, 596, 670, 710]
+            freqs = DEFAULT_FREQS_MHZ.to_vec()
         }
         freqs.sort_unstable();
         let max = *freqs.last().unwrap();
         let min = config["gpu_auto_min_mhz"]
             .as_u64()
-            .unwrap_or(257)
+            .unwrap_or(DEFAULT_GPU_MIN_MHZ)
             .clamp(freqs[0] as u64, max as u64) as u32;
         let name = config["default_profile"].as_str().unwrap_or("Performance");
         let profile = if config["profiles"].is_object() {
@@ -61,6 +65,7 @@ impl Policy {
             dirty: false,
         }
     }
+    /// Snaps a requested MHz value to the nearest supported frequency in `[min, max]`.
     pub fn snap(&self, requested: u32) -> u32 {
         let mhz = requested.clamp(self.min, self.max);
         self.freqs
@@ -70,6 +75,7 @@ impl Policy {
             .min_by_key(|f| f.abs_diff(mhz))
             .unwrap_or(self.max)
     }
+    /// The (min, max) GPU frequencies in MHz that the current level asks for.
     fn range(&self) -> (u32, u32) {
         let cap = self.profile["gpu_max_mhz"]
             .as_u64()
@@ -86,15 +92,17 @@ impl Policy {
     fn apply(&self) -> io::Result<()> {
         let (lo, hi) = self.range();
         let gpu = self.root.join(GPU);
-        let min = gpu.join("min_freq");
-        let max = gpu.join("max_freq");
-        let cur = read(&min).trim().parse::<u64>().unwrap_or(0);
-        let mut bounds = [(max, hi), (min, lo)];
-        if cur > hi as u64 * 1_000_000 {
+        let min_path = gpu.join("min_freq");
+        let max_path = gpu.join("max_freq");
+        let current_min = read(&min_path).trim().parse::<u64>().unwrap_or(0);
+        // The kernel rejects a new min above the current max (and vice versa), so write
+        // max first, unless the current min is above the new max.
+        let mut bounds = [(max_path, hi), (min_path, lo)];
+        if current_min > hi as u64 * 1_000_000 {
             bounds.reverse()
         }
-        for (file, freq) in bounds {
-            fs::write(file, (freq as u64 * 1_000_000).to_string())?;
+        for (file, freq_mhz) in bounds {
+            fs::write(file, (freq_mhz as u64 * 1_000_000).to_string())?;
         }
         for cpu in ["cpu0", "cpu4"] {
             let dir = self
@@ -112,6 +120,7 @@ impl Policy {
         }
         Ok(())
     }
+    /// Applies a change on a copy first; on failure restores the old setting.
     pub fn change(&mut self, update: impl FnOnce(&mut Self)) -> io::Result<()> {
         let mut next = self.clone();
         update(&mut next);

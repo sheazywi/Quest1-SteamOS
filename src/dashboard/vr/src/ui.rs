@@ -6,10 +6,10 @@ use super::{
 use std::ffi::c_void;
 type C = *mut c_void;
 mod chrome;
+mod detail;
 mod fetch;
 mod fonts;
 mod games;
-mod detail;
 mod home;
 mod icons;
 mod kit;
@@ -20,12 +20,18 @@ mod settings;
 pub(crate) mod steam_settings;
 mod vr_settings;
 use Command::*;
-use pen::*;
 pub use pen::GRAPH_POINTS;
+use pen::*;
 pub use remote::SCREENS;
 #[link(name = "cairo")]
 unsafe extern "C" {
-    fn cairo_image_surface_create_for_data(p: *mut u8, format: i32, w: i32, h: i32, stride: i32) -> C;
+    fn cairo_image_surface_create_for_data(
+        p: *mut u8,
+        format: i32,
+        w: i32,
+        h: i32,
+        stride: i32,
+    ) -> C;
     fn cairo_create(s: C) -> C;
     fn cairo_destroy(c: C);
     fn cairo_surface_destroy(s: C);
@@ -54,10 +60,15 @@ pub const BAR_H: u32 = DOCK_H as u32 + 12; // standalone bar includes its own ha
 // One layout for the renderer, OpenVR texture bounds and pointer input. See bridge.cpp.
 #[repr(C)]
 pub struct Layout {
+    /// The main page's rectangle inside the panel.
     page: Rect,
+    /// The side rail, left of the page.
     rail: Rect,
+    /// The bottom dock.
     dock: Rect,
+    /// The compact dock shown during a Steam Link VR session.
     link_dock: Rect,
+    /// Extra width on the left for the page's label gutter.
     gutter: u32,
 }
 pub const LAYOUT: Layout = Layout {
@@ -91,6 +102,7 @@ pub enum View {
     Wifi,
     Blue,
     Performance,
+    Connect,
     Power,
     Link,
     /// One of Steam's settings pages the panel has nothing for, by its place in the list.
@@ -107,8 +119,9 @@ pub enum View {
 pub struct Rect(i32, i32, i32, i32); // x, y, width, height
 impl Rect {
     fn contains(self, x: f32, y: f32) -> bool {
-        let Self(a, b, w, h) = self;
-        (a as f32..(a + w) as f32).contains(&x) && (b as f32..(b + h) as f32).contains(&y)
+        let Self(left, top, width, height) = self;
+        (left as f32..(left + width) as f32).contains(&x)
+            && (top as f32..(top + height) as f32).contains(&y)
     }
     pub(super) fn intersect(self, other: Rect) -> Option<Rect> {
         let x0 = self.0.max(other.0);
@@ -193,6 +206,7 @@ pub enum Command {
     Uninstall(u32),
     Transfer(&'static str, u32),
     ReadAll,
+    Revoke(usize),
     /// the answers to a question over the page
     Yes,
     No,
@@ -281,22 +295,29 @@ pub struct Perf {
     pub wifi: Vec<f32>,
 }
 impl Perf {
-    fn add(v: &mut Vec<f32>, x: Option<f32>) {
-        if let Some(x) = x {
-            v.push(x);
-            if v.len() > GRAPH_POINTS {
-                v.remove(0);
+    /// Appends one reading, dropping the oldest once the graph is full.
+    fn add(history: &mut Vec<f32>, reading: Option<f32>) {
+        if let Some(value) = reading {
+            history.push(value);
+            if history.len() > GRAPH_POINTS {
+                history.remove(0);
             }
         }
     }
-    pub fn push(&mut self, d: &crate::device::Detail, wifi_up: bool) {
-        Self::add(&mut self.cpu, d.cpu);
-        Self::add(&mut self.gpu, d.gpu);
-        Self::add(&mut self.fps, d.fps);
-        Self::add(&mut self.ram, d.ram_used);
-        Self::add(&mut self.soc, d.soc_c);
-        Self::add(&mut self.watts, d.watts.map(f32::abs));
-        Self::add(&mut self.wifi, d.wifi_dbm.filter(|_| wifi_up).map(|dbm| (dbm + 90) as f32));
+    pub fn push(&mut self, detail: &crate::device::Detail, wifi_up: bool) {
+        Self::add(&mut self.cpu, detail.cpu);
+        Self::add(&mut self.gpu, detail.gpu);
+        Self::add(&mut self.fps, detail.fps);
+        Self::add(&mut self.ram, detail.ram_used);
+        Self::add(&mut self.soc, detail.soc_c);
+        Self::add(&mut self.watts, detail.watts.map(f32::abs));
+        Self::add(
+            &mut self.wifi,
+            detail
+                .wifi_dbm
+                .filter(|_| wifi_up)
+                .map(|dbm| (dbm + 90) as f32),
+        );
     }
 }
 /// A row of Home that turns sideways on its own, while the page under it scrolls up and down.
@@ -367,6 +388,7 @@ pub struct Panel {
     /// Installed games' size and last update (app id, bytes, unix time), newest first.
     pub updated: Vec<(u32, u64, u64)>,
     pub home_recommended: Vec<Row>,
+    pub store_loading: bool,
     pub selected_friend: usize,
     pub friends_filter: usize,
     pub bar_only: bool,
@@ -438,39 +460,71 @@ impl Panel {
     /// Closes what is over the page.
     pub fn close_popups(&mut self) {
         self.store_unavailable = false;
-        (self.menu, self.glance, self.library_sets) = (false, false, false);
-        (self.sheet, self.ask, self.join) = (None, None, None);
-        (self.steam_sheet, self.steam_text, self.steam_drag) = (None, None, None);
-        (self.shift, self.symbols) = (false, false);
+        self.menu = false;
+        self.glance = false;
+        self.library_sets = false;
+        self.sheet = None;
+        self.ask = None;
+        self.join = None;
+        self.steam_sheet = None;
+        self.steam_text = None;
+        self.steam_drag = None;
+        self.shift = false;
+        self.symbols = false;
     }
     /// Adds the latest reading to the Performance page's and VR & My PC's graphs (once per reading while open).
     pub fn record_stats(&mut self) {
         self.perf.push(&self.stats.detail, self.stats.wifi == "up");
     }
+    /// True when the theater screen is drawn in a virtual cinema rather than in the room.
     pub fn cinema_on(&self) -> bool {
         !self.cinema_off
     }
+    /// The theater screen's width, falling back to the standard screen when unset.
     pub fn theater_w(&self) -> f32 {
-        if self.theater_width >= 1.5 { self.theater_width } else { 3.0 }
+        const MIN_WIDTH: f32 = 1.5;
+        const DEFAULT_WIDTH: f32 = 3.0;
+        if self.theater_width >= MIN_WIDTH {
+            self.theater_width
+        } else {
+            DEFAULT_WIDTH
+        }
     }
+    /// The screen's distance from the eyes, falling back to the standard distance when unset.
     pub fn theater_d(&self) -> f32 {
-        if self.theater_dist >= 1.4 { self.theater_dist } else { 2.6 }
+        const MIN_DISTANCE: f32 = 1.4;
+        const DEFAULT_DISTANCE: f32 = 2.6;
+        if self.theater_dist >= MIN_DISTANCE {
+            self.theater_dist
+        } else {
+            DEFAULT_DISTANCE
+        }
     }
+    /// The screen's curvature, falling back to the standard curvature when the width is unset.
     pub fn theater_c(&self) -> f32 {
-        if self.theater_width >= 1.5 { self.theater_curve } else { 0.28 }
+        const MIN_WIDTH: f32 = 1.5;
+        const DEFAULT_CURVE: f32 = 0.28;
+        if self.theater_width >= MIN_WIDTH {
+            self.theater_curve
+        } else {
+            DEFAULT_CURVE
+        }
     }
+    /// Returns the page's scroll to the top and forgets its extent.
     pub fn reset_scroll(&mut self) {
         self.scroll = 0.0;
         self.scroll_target = 0.0;
         self.scroll_max = 0.0;
     }
-    /// Home's row `i`, drawn from `top` to `bottom` and `max` px wider than the page: how far it is turned.
-    pub(super) fn shelf(&mut self, i: usize, band: (i32, i32), max: i32) -> i32 {
+    /// Home's row `index`, drawn across `band` and `max_overhang` px wider than the page: how far it is turned.
+    pub(super) fn shelf(&mut self, index: usize, band: (i32, i32), max_overhang: i32) -> i32 {
         // Only what shows counts: a row gone under the docked strip is not one to turn.
-        let seen = self.clip_rect.map_or(band, |c| (band.0.max(c.1), band.1.min(c.bottom())));
-        let shelf = &mut self.shelves[i];
-        shelf.band = seen;
-        shelf.max = max.max(0) as f32;
+        let visible_band = self
+            .clip_rect
+            .map_or(band, |clip| (band.0.max(clip.1), band.1.min(clip.bottom())));
+        let shelf = &mut self.shelves[index];
+        shelf.band = visible_band;
+        shelf.max = max_overhang.max(0) as f32;
         shelf.target = shelf.target.clamp(0.0, shelf.max);
         shelf.pos = shelf.pos.clamp(0.0, shelf.max);
         shelf.pos.round() as i32
@@ -482,29 +536,36 @@ impl Panel {
         self.scroll.round() as i32
     }
     pub fn scroll_by(&mut self, x: f32, y: f32) {
-        const PX_PER_UNIT: f32 = 260.0;
+        const PIXELS_PER_UNIT: f32 = 260.0;
         // Home goes up and down as one page; sideways turns the row under the laser, else the first one in sight.
         if self.view == View::Home && x.abs() > y.abs() {
-            let shown = |s: &Shelf| s.max > 0.0 && s.band.1 - s.band.0 >= 40; // a sliver under the strip is not a row in sight
-            let under = self.hover.map(|r| r.1 + r.3 / 2);
-            let i = under
-                .and_then(|y| self.shelves.iter().position(|s| shown(s) && s.band.0 <= y && y < s.band.1))
-                .or_else(|| self.shelves.iter().position(shown));
-            if let Some(shelf) = i.map(|i| &mut self.shelves[i]) {
-                shelf.target = (shelf.target + x * PX_PER_UNIT).clamp(0.0, shelf.max);
+            // A sliver under the strip is not a row in sight.
+            let in_sight = |shelf: &Shelf| shelf.max > 0.0 && shelf.band.1 - shelf.band.0 >= 40;
+            let hover_y = self.hover.map(|r| r.1 + r.3 / 2);
+            let pointed = hover_y
+                .and_then(|y| {
+                    self.shelves
+                        .iter()
+                        .position(|shelf| in_sight(shelf) && shelf.band.0 <= y && y < shelf.band.1)
+                })
+                .or_else(|| self.shelves.iter().position(in_sight));
+            if let Some(index) = pointed {
+                let shelf = &mut self.shelves[index];
+                shelf.target = (shelf.target + x * PIXELS_PER_UNIT).clamp(0.0, shelf.max);
             }
             return;
         }
         let delta = if y != 0.0 { -y } else { x };
-        let listed = |r: Rect| r.0 >= MAIN_X && r.0 < settings::SIDE_END && r.1 >= TOPBAR_H;
-        if self.settings() && self.hover.is_some_and(listed) {
-            self.side.target = (self.side.target + delta * PX_PER_UNIT).clamp(0.0, self.side.max);
+        let in_side_list = |r: Rect| r.0 >= MAIN_X && r.0 < settings::SIDE_END && r.1 >= TOPBAR_H;
+        if self.settings() && self.hover.is_some_and(in_side_list) {
+            self.side.target =
+                (self.side.target + delta * PIXELS_PER_UNIT).clamp(0.0, self.side.max);
             return;
         }
         if delta == 0.0 {
             return;
         }
-        let next = (self.scroll_target + delta * PX_PER_UNIT).max(0.0);
+        let next = (self.scroll_target + delta * PIXELS_PER_UNIT).max(0.0);
         self.scroll_target = if self.scroll_max > 0.0 {
             next.min(self.scroll_max)
         } else {
@@ -513,13 +574,13 @@ impl Panel {
     }
     /// One frame of the page and the rows easing to where they were sent; true while any of them moves.
     pub fn tick_scroll(&mut self) -> bool {
-        fn ease(pos: &mut f32, target: f32) -> bool {
-            let diff = target - *pos;
-            if diff.abs() < 0.5 {
-                *pos = target;
-                return diff != 0.0;
+        fn ease(position: &mut f32, target: f32) -> bool {
+            let remaining = target - *position;
+            if remaining.abs() < 0.5 {
+                *position = target;
+                return remaining != 0.0;
             }
-            *pos += diff * 0.35;
+            *position += remaining * 0.35;
             true
         }
         let mut moving = ease(&mut self.scroll, self.scroll_target);
@@ -529,70 +590,81 @@ impl Panel {
         }
         moving
     }
-    pub(super) fn push_target(&mut self, r: Rect, cmd: Command) {
+    pub(super) fn push_target(&mut self, rect: Rect, cmd: Command) {
         if let Some(clip) = self.clip_rect {
-            if let Some(vis) = r.intersect(clip) {
-                self.targets.push((vis, cmd));
+            if let Some(visible) = rect.intersect(clip) {
+                self.targets.push((visible, cmd));
             }
         } else {
-            self.targets.push((r, cmd));
+            self.targets.push((rect, cmd));
         }
     }
-    pub(super) fn is_hovered(&self, r: Rect) -> bool {
+    pub(super) fn is_hovered(&self, rect: Rect) -> bool {
         match (self.hover, self.clip_rect) {
-            (Some(h), Some(clip)) => r.intersect(clip) == Some(h),
-            (Some(h), None) => h == r,
+            (Some(hovered), Some(clip)) => rect.intersect(clip) == Some(hovered),
+            (Some(hovered), None) => hovered == rect,
             _ => false,
         }
     }
-    fn with_clip(&mut self, p: &Pen, clip: Rect, f: impl FnOnce(&mut Self)) {
-        let prev = self.clip_rect;
-        self.clip_rect = Some(match prev {
+    fn with_clip(&mut self, p: &Pen, clip: Rect, draw: impl FnOnce(&mut Self)) {
+        let previous = self.clip_rect;
+        self.clip_rect = Some(match previous {
             Some(outer) => outer.intersect(clip).unwrap_or(Rect(0, 0, 0, 0)),
             None => clip,
         });
-        p.clip(clip, || f(self));
-        self.clip_rect = prev;
+        p.clip(clip, || draw(self));
+        self.clip_rect = previous;
     }
     fn find(&self, x: f32, y: f32) -> Option<(Rect, Command)> {
         self.targets
             .iter()
             .copied()
-            .find(|(r, _)| r.contains(x, H as f32 - 1. - y))
+            .find(|(rect, _)| rect.contains(x, H as f32 - 1. - y))
     }
+    /// The target at the panel point `(x, y)`, if any.
     pub fn hit(&self, x: f32, y: f32) -> Option<(Rect, Command)> {
         self.find(x, y)
     }
     // The bar surface is the dock's area of the panel: bring its coordinates back to the panel's.
     pub fn hit_bar(&self, x: f32, y: f32) -> Option<(Rect, Command)> {
-        let (x, y) = (x + DOCK_X as f32, y + (H as i32 - DOCK_Y - BAR_H as i32) as f32);
+        let panel_x = x + DOCK_X as f32;
+        let panel_y = y + (H as i32 - DOCK_Y - BAR_H as i32) as f32;
         self.bar_targets
             .iter()
             .copied()
-            .find(|(r, _)| r.contains(x, H as f32 - 1. - y))
+            .find(|(rect, _)| rect.contains(panel_x, H as f32 - 1. - panel_y))
     }
-    fn surface(pixels: &mut [u8], w: u32, h: u32, draw: impl FnOnce(&Pen)) -> bool {
-        if pixels.len() != (w * h * 4) as usize {
+    fn surface(pixels: &mut [u8], width: u32, height: u32, draw: impl FnOnce(&Pen)) -> bool {
+        const CAIRO_FORMAT_ARGB32: i32 = 0;
+        const BYTES_PER_PIXEL: u32 = 4;
+        if pixels.len() != (width * height * BYTES_PER_PIXEL) as usize {
             return false;
         }
         unsafe {
-            let s = cairo_image_surface_create_for_data(pixels.as_mut_ptr(), 0, w as i32, h as i32, w as i32 * 4);
-            let c = cairo_create(s);
-            let p = Pen::new(c);
-            p.clear();
-            draw(&p);
-            cairo_surface_flush(s);
-            let ok = cairo_status(c) == 0;
-            cairo_destroy(c);
-            cairo_surface_destroy(s);
+            let cairo_surface = cairo_image_surface_create_for_data(
+                pixels.as_mut_ptr(),
+                CAIRO_FORMAT_ARGB32,
+                width as i32,
+                height as i32,
+                (width * BYTES_PER_PIXEL) as i32,
+            );
+            let cairo_context = cairo_create(cairo_surface);
+            let pen = Pen::new(cairo_context);
+            pen.clear();
+            draw(&pen);
+            cairo_surface_flush(cairo_surface);
+            let ok = cairo_status(cairo_context) == 0;
+            cairo_destroy(cairo_context);
+            cairo_surface_destroy(cairo_surface);
             ok
         }
     }
+    /// Paints the whole panel into a BGRA buffer of `TEX_W x H` pixels; false on a Cairo error or a wrong size.
     pub fn paint(&mut self, pixels: &mut [u8]) -> bool {
         self.covers.begin();
-        let ok = Self::surface(pixels, crate::TEX_W, H, |p| {
-            p.translate(crate::GUTTER as i32, 0);
-            self.draw(p);
+        let ok = Self::surface(pixels, crate::TEX_W, H, |pen| {
+            pen.translate(crate::GUTTER as i32, 0);
+            self.draw(pen);
         });
         self.covers.end();
         ok
@@ -633,6 +705,7 @@ impl Panel {
             | View::Wifi
             | View::Blue
             | View::Performance
+            | View::Connect
             | View::Power
             | View::VrSettings
             | View::VrSection(_)
@@ -658,6 +731,7 @@ impl Panel {
     }
     // The dock alone in its own BAR_W x BAR_H surface, for the bar overlay that can outlive the dashboard. Both
     // surfaces can be painted in one frame, each with its own list of targets: hit_bar reads this one's.
+    /// Paints only the dock into a `BAR_W x BAR_H` buffer, leaving the panel's own targets untouched.
     pub fn paint_bar(&mut self, pixels: &mut [u8]) -> bool {
         std::mem::swap(&mut self.targets, &mut self.bar_targets);
         self.targets.clear();
@@ -688,7 +762,9 @@ mod tests {
         ui.targets.iter().any(|t| t.1 == cmd)
     }
     fn pixel(px: &[u8], x: usize, y: usize) -> [u8; 4] {
-        px[(y * crate::TEX_W as usize + crate::GUTTER as usize + x) * 4..][..4].try_into().unwrap()
+        px[(y * crate::TEX_W as usize + crate::GUTTER as usize + x) * 4..][..4]
+            .try_into()
+            .unwrap()
     }
     /// Where a solid test colour lands: the first pixel of it, so a layout move does not fail the test.
     fn place_of(px: &[u8], rgb: [u8; 3]) -> Option<(usize, usize)> {
@@ -708,8 +784,29 @@ mod tests {
         assert!(!ui.paint_bar(&mut []));
     }
     #[test]
+    fn rail_stays_expanded_until_the_pointer_leaves() {
+        let mut ui = Panel::default();
+        ui.hover = Some(Rect(RAIL_X, RAIL_Y + RAIL_W * 3, RAIL_W, RAIL_W));
+        paint(&mut ui);
+        assert!(ui.peek);
+        let (rect, cmd) = ui
+            .hit(RAIL_X as f32 + 1., (RAIL_Y + RAIL_W * 3 + 1) as f32)
+            .unwrap();
+        ui.hover = Some(rect);
+        activate(&mut ui, cmd);
+        paint(&mut ui);
+        assert!(ui.peek);
+        assert_eq!(ui.hover, Some(rect));
+        ui.hover = None;
+        paint(&mut ui);
+        assert!(!ui.peek);
+    }
+    #[test]
     fn home_leads_everywhere() {
-        let mut ui = Panel { steam: true, ..Default::default() };
+        let mut ui = Panel {
+            steam: true,
+            ..Default::default()
+        };
         paint(&mut ui);
         for cmd in [
             Go(View::Home),
@@ -740,9 +837,23 @@ mod tests {
         ui.glance = false;
         // nothing offers Steam's dashboard where it cannot open
         ui.steam = false;
-        for view in [View::Home, View::Store, View::Friends, View::Downloads, View::Controls] {
+        for view in [
+            View::Home,
+            View::Store,
+            View::Friends,
+            View::Downloads,
+            View::Controls,
+        ] {
             ui.view = view;
-            ui.rows = vec![Row { title: "A".into(), detail: "Online".into(), active: true, ..Default::default() }; 3];
+            ui.rows = vec![
+                Row {
+                    title: "A".into(),
+                    detail: "Online".into(),
+                    active: true,
+                    ..Default::default()
+                };
+                3
+            ];
             paint(&mut ui);
             assert!(!has(&ui, Steam), "{view:?}");
         }
@@ -754,7 +865,12 @@ mod tests {
     #[test]
     fn play_buttons() {
         let mut ui = Panel::default();
-        ui.catalog.push(Game { id: 42, pc: true, title: "Example".into(), ..Default::default() });
+        ui.catalog.push(Game {
+            id: 42,
+            pc: true,
+            title: "Example".into(),
+            ..Default::default()
+        });
         // Home has no play buttons since 2026-12-15 (SteamVR's dashboard has none under its row): the game's page has them.
         for (view, x, y) in [(View::Game(42), 190., 294.)] {
             ui.view = view;
@@ -771,13 +887,31 @@ mod tests {
     }
     #[test]
     fn a_games_other_ways_are_behind_the_caret() {
-        let mut ui = Panel { view: View::Game(42), steam: true, ..Default::default() };
-        ui.catalog.push(Game { id: 42, pc: true, vr: true, installed: true, title: "Example".into(), ..Default::default() });
+        let mut ui = Panel {
+            view: View::Game(42),
+            steam: true,
+            ..Default::default()
+        };
+        ui.catalog.push(Game {
+            id: 42,
+            pc: true,
+            vr: true,
+            installed: true,
+            title: "Example".into(),
+            ..Default::default()
+        });
         paint(&mut ui);
-        assert!(has(&ui, Run(Action::StreamVr(42))) && has(&ui, Ways(true)) && !has(&ui, Uninstall(42)));
+        assert!(
+            has(&ui, Run(Action::StreamVr(42))) && has(&ui, Ways(true)) && !has(&ui, Uninstall(42))
+        );
         ui.ways_open = true;
         paint(&mut ui);
-        for cmd in [Run(Action::StreamVr(42)), Run(Action::Stream(42)), Run(Action::Start(42)), Uninstall(42)] {
+        for cmd in [
+            Run(Action::StreamVr(42)),
+            Run(Action::Stream(42)),
+            Run(Action::Start(42)),
+            Uninstall(42),
+        ] {
             assert!(has(&ui, cmd), "{cmd:?}");
         }
         ui.ways_open = false;
@@ -792,10 +926,29 @@ mod tests {
     }
     #[test]
     fn a_page_scrolled_under_the_top_bar_takes_none_of_its_clicks() {
-        let row = |key: &str| Row { key: key.into(), title: "Sample".into(), time: 3, ..Default::default() };
-        let mut ui = Panel { steam: true, ..Default::default() };
-        ui.catalog.push(Game { id: 42, pc: true, installed: true, title: "Example".into(), ..Default::default() });
-        let pages = [(View::Game(42), 0), (View::Game(42), 3), (View::StoreItem(42), 0), (View::Profile, 0)];
+        let row = |key: &str| Row {
+            key: key.into(),
+            title: "Sample".into(),
+            time: 3,
+            ..Default::default()
+        };
+        let mut ui = Panel {
+            steam: true,
+            ..Default::default()
+        };
+        ui.catalog.push(Game {
+            id: 42,
+            pc: true,
+            installed: true,
+            title: "Example".into(),
+            ..Default::default()
+        });
+        let pages = [
+            (View::Game(42), 0),
+            (View::Game(42), 3),
+            (View::StoreItem(42), 0),
+            (View::Profile, 0),
+        ];
         for (view, tab) in pages {
             (ui.view, ui.game_tab) = (view, tab);
             ui.rows = vec![row("name"), row("option"), row("tag")];
@@ -804,7 +957,8 @@ mod tests {
                 paint(&mut ui);
                 for (r, cmd) in &ui.targets {
                     // the bar's own: back, the store's browser buttons, search, close and the page's buttons
-                    let bars = matches!(cmd, Back | Close | RefreshPage | Steam | Go(View::Search)) && r.1 < TOPBAR_H;
+                    let bars = matches!(cmd, Back | Close | RefreshPage | Steam | Go(View::Search))
+                        && r.1 < TOPBAR_H;
                     assert!(bars || r.1 >= TOPBAR_H, "{view:?} {at}: {cmd:?} at {r:?}");
                 }
             }
@@ -814,7 +968,12 @@ mod tests {
     fn the_line_is_about_the_game_pointed_at() {
         let mut ui = Panel::default();
         for id in [7, 8] {
-            ui.catalog.push(Game { id, pc: true, title: format!("Game {id}"), ..Default::default() });
+            ui.catalog.push(Game {
+                id,
+                pc: true,
+                title: format!("Game {id}"),
+                ..Default::default()
+            });
         }
         paint(&mut ui);
         // Point at the second game's card, where the panel put it.
@@ -824,7 +983,9 @@ mod tests {
             .find(|t| t.1 == Go(View::Game(8)))
             .map(|t| (t.0.0 + t.0.2 / 2, t.0.1 + t.0.3 / 2))
             .expect("the second card");
-        ui.hover = ui.hit(card.0 as f32, H as f32 - 1. - card.1 as f32).map(|v| v.0);
+        ui.hover = ui
+            .hit(card.0 as f32, H as f32 - 1. - card.1 as f32)
+            .map(|v| v.0);
         paint(&mut ui);
         assert_eq!(ui.chosen, 8);
         // it stays when the laser leaves the row
@@ -834,7 +995,11 @@ mod tests {
     }
     #[test]
     fn bar_surface() {
-        let mut ui = Panel { clock: "9:25 AM".into(), ctrl_bat: [Some(50), None], ..Default::default() };
+        let mut ui = Panel {
+            clock: "9:25 AM".into(),
+            ctrl_bat: [Some(50), None],
+            ..Default::default()
+        };
         // Both surfaces are painted in one frame: the main panel keeps its targets.
         paint(&mut ui);
         let main = ui.targets.len();
@@ -848,18 +1013,28 @@ mod tests {
     }
     #[test]
     fn bar_only_shows_just_the_dock() {
-        let mut ui = Panel { bar_only: true, ..Default::default() };
+        let mut ui = Panel {
+            bar_only: true,
+            ..Default::default()
+        };
         let px = paint(&mut ui);
         assert!(has(&ui, Go(View::Home)));
         assert!(!has(&ui, Go(View::Library)));
-        assert!(px[..DOCK_Y as usize * W as usize * 4].iter().all(|&b| b == 0));
+        assert!(
+            px[..DOCK_Y as usize * W as usize * 4]
+                .iter()
+                .all(|&b| b == 0)
+        );
         activate(&mut ui, Go(View::Library));
         assert!(!ui.bar_only);
     }
     #[test]
     fn the_windows_are_solid_rounded_and_cut_apart() {
         for view in [View::Home, View::Library, View::Controls, View::Downloads] {
-            let mut ui = Panel { view, ..Default::default() };
+            let mut ui = Panel {
+                view,
+                ..Default::default()
+            };
             let px = paint(&mut ui);
             let alpha = |x: i32, y: i32| pixel(&px, x as usize, y as usize)[3];
             // the room: under the side menu, between it and the page, between the page and the dock
@@ -868,14 +1043,22 @@ mod tests {
             assert_eq!(alpha(600, (SURFACE + DOCK_Y) / 2), 0, "{view:?}");
             // every window has its corners cut, and is solid
             // a 2 px radius as in the captures: the corner pixel is mostly cut, not all of it
-            for (x, y) in [(MAIN_X, 0), (W as i32 - 1, 0), (W as i32 - 1, SURFACE - 1), (MAIN_X, SURFACE - 1)] {
+            for (x, y) in [
+                (MAIN_X, 0),
+                (W as i32 - 1, 0),
+                (W as i32 - 1, SURFACE - 1),
+                (MAIN_X, SURFACE - 1),
+            ] {
                 assert!(alpha(x, y) < 128, "{view:?} {x},{y}: {}", alpha(x, y));
             }
             assert_eq!(alpha(DOCK_X, DOCK_Y), 0, "{view:?}");
             assert_eq!(alpha(W as i32 - 3, 300), 255, "{view:?}");
             assert!(alpha(DOCK_X + 8, DOCK_Y + 25) > 200, "{view:?}");
             // the side menu is translucent: seen, but the room shows through
-            assert!((100..255).contains(&alpha(RAIL_X + 3, RAIL_Y + 200)), "{view:?}");
+            assert!(
+                (100..255).contains(&alpha(RAIL_X + 3, RAIL_Y + 200)),
+                "{view:?}"
+            );
         }
     }
     #[test]
@@ -894,13 +1077,21 @@ mod tests {
     #[test]
     fn navigation() {
         let mut ui = Panel::default();
-        ui.catalog.push(Game { id: 5, title: "Demo".into(), ..Default::default() });
+        ui.catalog.push(Game {
+            id: 5,
+            title: "Demo".into(),
+            ..Default::default()
+        });
         paint(&mut ui);
         let cmd = at(&ui, 244., 180.).unwrap();
         assert_eq!(cmd, Go(View::Game(5)));
         activate(&mut ui, cmd);
         paint(&mut ui);
-        assert!(!ui.targets.iter().any(|t| matches!(t.1, Run(Action::Start(_) | Action::Stream(_)))));
+        assert!(
+            !ui.targets
+                .iter()
+                .any(|t| matches!(t.1, Run(Action::Start(_) | Action::Stream(_))))
+        );
         activate(&mut ui, Back);
         assert_eq!(ui.view, View::Home);
         activate(&mut ui, Go(View::Search));
@@ -910,7 +1101,12 @@ mod tests {
     }
     #[test]
     fn home_tabs_paint() {
-        let row = |t: &str, d: &str| Row { title: t.into(), detail: d.into(), active: true, ..Default::default() };
+        let row = |t: &str, d: &str| Row {
+            title: t.into(),
+            detail: d.into(),
+            active: true,
+            ..Default::default()
+        };
         let mut ui = Panel {
             home_friends: vec![row("Alex", "Half-Life: Alyx")],
             home_recommended: vec![row("Portal 2", "-80%  ·  $1.99")],
@@ -924,7 +1120,12 @@ mod tests {
                 .targets
                 .iter()
                 .find(|t| t.1 == HomeTab(tab))
-                .map(|t| (t.0.0 as f32 + t.0.2 as f32 / 2., t.0.1 as f32 + t.0.3 as f32 / 2.))
+                .map(|t| {
+                    (
+                        t.0.0 as f32 + t.0.2 as f32 / 2.,
+                        t.0.1 as f32 + t.0.3 as f32 / 2.,
+                    )
+                })
                 .expect("the tab's pill");
             let cmd = at(&ui, pill.0, pill.1).expect("something at the pill");
             assert_eq!(cmd, HomeTab(tab));
@@ -932,13 +1133,35 @@ mod tests {
     }
     #[test]
     fn home_goes_up_and_down_and_its_rows_sideways() {
-        let row = |t: &str, d: &str| Row { title: t.into(), detail: d.into(), active: true, ..Default::default() };
-        let mut ui = Panel { home_tab: 1, ..Default::default() };
-        ui.home_friends = (0..5).map(|i| row(&format!("F{i}"), &format!("Game {i}"))).collect();
+        let row = |t: &str, d: &str| Row {
+            title: t.into(),
+            detail: d.into(),
+            active: true,
+            ..Default::default()
+        };
+        let mut ui = Panel {
+            home_tab: 1,
+            ..Default::default()
+        };
+        ui.home_friends = (0..5)
+            .map(|i| row(&format!("F{i}"), &format!("Game {i}")))
+            .collect();
         for id in 1..20 {
-            ui.catalog.push(Game { id, pc: true, title: format!("Game {id}"), ..Default::default() });
+            ui.catalog.push(Game {
+                id,
+                pc: true,
+                title: format!("Game {id}"),
+                ..Default::default()
+            });
         }
-        let strip = |ui: &Panel| ui.targets.iter().find(|t| t.1 == HomeTab(1)).expect("the strip").0.1;
+        let strip = |ui: &Panel| {
+            ui.targets
+                .iter()
+                .find(|t| t.1 == HomeTab(1))
+                .expect("the strip")
+                .0
+                .1
+        };
         paint(&mut ui);
         assert_eq!(strip(&ui), 335);
         // Sideways turns the row, the page stays.
@@ -953,13 +1176,29 @@ mod tests {
         assert!(ui.shelves[1].max > 0.0, "the friends playing");
         // Nothing of the page reaches under the dock or over the bar.
         let page = |t: &&(Rect, Command)| matches!(t.1, Go(View::Friends)) && t.0.0 >= LEFT;
-        assert!(ui.targets.iter().filter(page).any(|t| t.0.1 > TOPBAR_H + 58));
-        assert!(!ui.targets.iter().any(|t| t.1 == Go(View::Game(1))), "the recent games are gone above");
+        assert!(
+            ui.targets
+                .iter()
+                .filter(page)
+                .any(|t| t.0.1 > TOPBAR_H + 58)
+        );
+        assert!(
+            !ui.targets.iter().any(|t| t.1 == Go(View::Game(1))),
+            "the recent games are gone above"
+        );
     }
     #[test]
     fn search_tabs_narrow_it_and_the_disc_clears_it() {
-        let mut ui = Panel { view: View::Search, query: "game".into(), ..Default::default() };
-        ui.catalog.push(Game { id: 7, title: "Game 7".into(), ..Default::default() });
+        let mut ui = Panel {
+            view: View::Search,
+            query: "game".into(),
+            ..Default::default()
+        };
+        ui.catalog.push(Game {
+            id: 7,
+            title: "Game 7".into(),
+            ..Default::default()
+        });
         paint(&mut ui);
         assert!(has(&ui, Go(View::Game(7))) && has(&ui, ClearQuery));
         activate(&mut ui, SearchTab(2));
@@ -971,9 +1210,17 @@ mod tests {
     }
     #[test]
     fn steams_settings_pages_are_all_reachable_and_the_list_scrolls_alone() {
-        let mut ui = Panel { view: View::Controls, steam: true, ..Default::default() };
+        let mut ui = Panel {
+            view: View::Controls,
+            steam: true,
+            ..Default::default()
+        };
         paint(&mut ui);
-        let entry = *ui.targets.iter().find(|t| t.1 == Go(View::SteamSettings(2))).expect("Storage");
+        let entry = *ui
+            .targets
+            .iter()
+            .find(|t| t.1 == Go(View::SteamSettings(2)))
+            .expect("Storage");
         assert!(!has(&ui, Go(View::Performance)), "further down the list");
         ui.hover = Some(entry.0);
         ui.scroll_by(0.0, -100.0);
@@ -983,34 +1230,73 @@ mod tests {
         assert!(has(&ui, Go(View::Performance)));
         activate(&mut ui, Go(View::SteamSettings(21)));
         paint(&mut ui);
-        assert!(has(&ui, Go(View::SteamSettings(21))), "its own entry in sight");
+        assert!(
+            has(&ui, Go(View::SteamSettings(21))),
+            "its own entry in sight"
+        );
     }
     #[test]
     fn library_filters_and_steps_through_its_tabs() {
-        let mut ui = Panel { view: View::Library, library_tab: 1, ..Default::default() };
+        let mut ui = Panel {
+            view: View::Library,
+            library_tab: 1,
+            ..Default::default()
+        };
         paint(&mut ui);
         assert!(has(&ui, LibraryVr(1)));
-        let at = |x: i32| ui.targets.iter().find(|t| t.0.0 == x && t.0.2 == 32).map(|t| t.1);
-        assert_eq!((at(LEFT), at(965)), (Some(LibraryTab(0)), Some(LibraryTab(2))));
+        let at = |x: i32| {
+            ui.targets
+                .iter()
+                .find(|t| t.0.0 == x && t.0.2 == 32)
+                .map(|t| t.1)
+        };
+        assert_eq!(
+            (at(LEFT), at(965)),
+            (Some(LibraryTab(0)), Some(LibraryTab(2)))
+        );
     }
     #[test]
     fn downloads_can_be_paused_started_and_cleared() {
-        let row = |key: &str, app| Row { key: key.into(), app, active: key == "active", title: format!("G{app}"), ..Default::default() };
-        let mut ui = Panel { view: View::Downloads, ..Default::default() };
+        let row = |key: &str, app| Row {
+            key: key.into(),
+            app,
+            active: key == "active",
+            title: format!("G{app}"),
+            ..Default::default()
+        };
+        let mut ui = Panel {
+            view: View::Downloads,
+            ..Default::default()
+        };
         ui.rows = vec![row("active", 1), row("queued", 2), row("done", 3)];
         paint(&mut ui);
-        assert!(has(&ui, Transfer("pause", 0)) && has(&ui, Transfer("now", 2)) && has(&ui, Transfer("clear", 0)));
+        assert!(
+            has(&ui, Transfer("pause", 0))
+                && has(&ui, Transfer("now", 2))
+                && has(&ui, Transfer("clear", 0))
+        );
     }
     #[test]
     fn a_row_scrolled_away_does_not_turn() {
-        let mut ui = Panel { home_tab: 2, ..Default::default() };
+        let mut ui = Panel {
+            home_tab: 2,
+            ..Default::default()
+        };
         ui.home_recommended = vec![Row::default(); 12];
-        ui.catalog = (1..20).map(|id| Game { id, ..Default::default() }).collect();
+        ui.catalog = (1..20)
+            .map(|id| Game {
+                id,
+                ..Default::default()
+            })
+            .collect();
         (ui.scroll, ui.scroll_target) = (9999., 9999.);
         paint(&mut ui);
         ui.hover = None;
         ui.scroll_by(1.0, 0.0);
-        assert!(ui.shelves[1].target > 0.0 || ui.shelves[2].target > 0.0, "a row in sight turns");
+        assert!(
+            ui.shelves[1].target > 0.0 || ui.shelves[2].target > 0.0,
+            "a row in sight turns"
+        );
         assert_eq!(ui.shelves[0].target, 0.0, "the recent games, gone above");
     }
     #[test]
@@ -1019,7 +1305,12 @@ mod tests {
         for (tab, back, on) in [(0, 0, 1), (1, 0, 2), (2, 1, 2)] {
             ui.home_tab = tab;
             paint(&mut ui);
-            let at = |x: i32| ui.targets.iter().find(|t| t.0.0 == x && t.0.2 == 32).map(|t| t.1);
+            let at = |x: i32| {
+                ui.targets
+                    .iter()
+                    .find(|t| t.0.0 == x && t.0.2 == 32)
+                    .map(|t| t.1)
+            };
             assert_eq!(at(LEFT), Some(HomeTab(back)));
             assert_eq!(at(965), Some(HomeTab(on)));
         }
@@ -1028,7 +1319,10 @@ mod tests {
     fn a_screenshot_goes_back_to_media() {
         let mut ui = Panel::default();
         activate(&mut ui, Go(View::Shots));
-        ui.shots = vec![(1, "a".into(), "/nonexistent/a".into()), (1, "b".into(), "/nonexistent/b".into())];
+        ui.shots = vec![
+            (1, "a".into(), "/nonexistent/a".into()),
+            (1, "b".into(), "/nonexistent/b".into()),
+        ];
         activate(&mut ui, Go(View::Shot(0)));
         paint(&mut ui);
         assert!(has(&ui, ShowShot(1)));
@@ -1039,8 +1333,15 @@ mod tests {
     }
     #[test]
     fn avatars_are_painted() {
-        let (green, red) = (crate::art::test_png("me", 0x00ff00), crate::art::test_png("friend", 0xff0000));
-        let mut ui = Panel { avatar: Some(green.clone()), view: View::Friends, ..Default::default() };
+        let (green, red) = (
+            crate::art::test_png("me", 0x00ff00),
+            crate::art::test_png("friend", 0xff0000),
+        );
+        let mut ui = Panel {
+            avatar: Some(green.clone()),
+            view: View::Friends,
+            ..Default::default()
+        };
         ui.rows = vec![Row {
             title: "Friend".into(),
             detail: "Online".into(),
@@ -1060,7 +1361,10 @@ mod tests {
     fn a_pages_buttons_are_in_the_top_bar_and_not_under_the_search_field() {
         let mut ui = Panel::default();
         ui.view = View::Options(crate::options::Tab::System);
-        ui.values = crate::options::OPTIONS.iter().map(|o| Some(if o.default.is_nan() { 0. } else { o.default })).collect();
+        ui.values = crate::options::OPTIONS
+            .iter()
+            .map(|o| Some(if o.default.is_nan() { 0. } else { o.default }))
+            .collect();
         let px = paint(&mut ui);
         let of = |cmd| ui.targets.iter().find(|t| t.1 == cmd).unwrap().0;
         let (button, search) = (of(Command::Defaults), of(Command::Go(View::Search)));
@@ -1073,28 +1377,59 @@ mod tests {
     fn nothing_is_clickable_outside_the_panel() {
         let mut ui = Panel::default();
         for id in 1..60 {
-            ui.catalog.push(Game { id, pc: true, title: format!("Game {id}"), ..Default::default() });
+            ui.catalog.push(Game {
+                id,
+                pc: true,
+                title: format!("Game {id}"),
+                ..Default::default()
+            });
         }
         use crate::options::Tab;
-        let all = [Tab::Display, Tab::Room, Tab::Input, Tab::Sound, Tab::Theater, Tab::Stream, Tab::System];
-        ui.values = crate::options::OPTIONS.iter().map(|o| Some(if o.default.is_nan() { 0. } else { o.default })).collect();
-        let pages = [View::Home, View::Library, View::Pc, View::Search, View::Link, View::Power, View::Controls];
+        let all = [
+            Tab::Display,
+            Tab::Room,
+            Tab::Input,
+            Tab::Sound,
+            Tab::Theater,
+            Tab::Stream,
+            Tab::System,
+        ];
+        ui.values = crate::options::OPTIONS
+            .iter()
+            .map(|o| Some(if o.default.is_nan() { 0. } else { o.default }))
+            .collect();
+        let pages = [
+            View::Home,
+            View::Library,
+            View::Pc,
+            View::Search,
+            View::Link,
+            View::Power,
+            View::Controls,
+        ];
         for view in pages.into_iter().chain(all.map(View::Options)) {
             ui.view = view;
             ui.reset_scroll();
             paint(&mut ui);
             for (r, cmd) in &ui.targets {
-                let inside = r.0 >= 0 && r.1 >= 0 && r.right() <= W as i32 && r.bottom() <= H as i32;
+                let inside =
+                    r.0 >= 0 && r.1 >= 0 && r.right() <= W as i32 && r.bottom() <= H as i32;
                 // the rail is a window of its own, left of the page, and may run lower than it
                 let rail = r.right() <= MAIN_X;
-                assert!(inside && (rail || r.bottom() <= SURFACE || r.1 >= DOCK_Y), "{view:?} {cmd:?} {r:?}");
+                assert!(
+                    inside && (rail || r.bottom() <= SURFACE || r.1 >= DOCK_Y),
+                    "{view:?} {cmd:?} {r:?}"
+                );
             }
         }
     }
     #[test]
     fn questions_and_popups_are_modal() {
         use crate::tasks::{Ask, Task};
-        let mut ui = Panel { view: View::Wifi, ..Default::default() };
+        let mut ui = Panel {
+            view: View::Wifi,
+            ..Default::default()
+        };
         let row = |name: &str, detail: &str, saved: &str| Row {
             title: name.into(),
             detail: detail.into(),
@@ -1102,12 +1437,22 @@ mod tests {
             saved: saved.into(),
             ..Default::default()
         };
-        ui.rows = vec![row("Known", "WPA2", "id"), row("New", "WPA2", ""), row("Open", "Open", "")];
+        ui.rows = vec![
+            row("Known", "WPA2", "id"),
+            row("New", "WPA2", ""),
+            row("Open", "Open", ""),
+        ];
         paint(&mut ui);
         assert!(has(&ui, Forget(0)) && !has(&ui, Forget(1)));
         // a known or an open network connects at once, a new one asks its password first
-        assert!(matches!(crate::begin(&mut ui, RowAction(0)), Some(Task::Wifi { .. })));
-        assert!(matches!(crate::begin(&mut ui, RowAction(2)), Some(Task::Wifi { .. })));
+        assert!(matches!(
+            crate::begin(&mut ui, RowAction(0)),
+            Some(Task::Wifi { .. })
+        ));
+        assert!(matches!(
+            crate::begin(&mut ui, RowAction(2)),
+            Some(Task::Wifi { .. })
+        ));
         assert_eq!(crate::begin(&mut ui, RowAction(1)), None);
         for c in "Pass".chars().chain([DELETE]).chain("s word<".chars()) {
             activate(&mut ui, Key(c));
@@ -1123,10 +1468,19 @@ mod tests {
         assert_eq!(crate::begin(&mut ui, Forget(0)), None);
         paint(&mut ui);
         assert!(has(&ui, Yes) && has(&ui, No) && !has(&ui, RowAction(0)));
-        assert_eq!(crate::begin(&mut ui, Yes), Some(Task::ForgetWifi("id".into())));
+        assert_eq!(
+            crate::begin(&mut ui, Yes),
+            Some(Task::ForgetWifi("id".into()))
+        );
         assert!(ui.ask.is_none());
         let task = Task::Uninstall(5);
-        ui.ask = Some(Ask { title: "A".into(), text: "B".into(), yes: "Uninstall", danger: true, task });
+        ui.ask = Some(Ask {
+            title: "A".into(),
+            text: "B".into(),
+            yes: "Uninstall",
+            danger: true,
+            task,
+        });
         activate(&mut ui, No);
         assert!(ui.ask.is_none());
         activate(&mut ui, Glance);
@@ -1137,9 +1491,16 @@ mod tests {
     }
     #[test]
     fn a_collection_filters_the_library() {
-        let mut ui = Panel { view: View::Library, ..Default::default() };
+        let mut ui = Panel {
+            view: View::Library,
+            ..Default::default()
+        };
         for id in [7, 8] {
-            ui.catalog.push(Game { id, title: format!("Game {id}"), ..Default::default() });
+            ui.catalog.push(Game {
+                id,
+                title: format!("Game {id}"),
+                ..Default::default()
+            });
         }
         ui.collections = vec![("Fav".into(), vec![8])];
         paint(&mut ui);
@@ -1157,12 +1518,25 @@ mod tests {
     }
     #[test]
     fn a_pc_game_is_played_both_ways() {
-        let game = |vr, vr_only| crate::library::Game { id: 5, pc: true, vr, vr_only, ..Default::default() };
-        let actions = |g: &crate::library::Game| games::ways(g).into_iter().map(|w| w.3).collect::<Vec<_>>();
+        let game = |vr, vr_only| crate::library::Game {
+            id: 5,
+            pc: true,
+            vr,
+            vr_only,
+            ..Default::default()
+        };
+        let actions =
+            |g: &crate::library::Game| games::ways(g).into_iter().map(|w| w.3).collect::<Vec<_>>();
         assert_eq!(actions(&game(false, false)), [Action::Stream(5)]);
-        assert_eq!(actions(&game(true, false)), [Action::StreamVr(5), Action::Stream(5)]);
+        assert_eq!(
+            actions(&game(true, false)),
+            [Action::StreamVr(5), Action::Stream(5)]
+        );
         assert_eq!(actions(&game(true, true)), [Action::StreamVr(5)]);
-        let mut ui = Panel { catalog: vec![game(true, true)], ..Default::default() };
+        let mut ui = Panel {
+            catalog: vec![game(true, true)],
+            ..Default::default()
+        };
         // the desktop is pointed at, a game has a gamepad
         activate(&mut ui, Run(Action::Desktop));
         assert!(ui.mouse);
@@ -1171,12 +1545,18 @@ mod tests {
         assert!(!ui.mouse);
         // in SteamVR a VR game starts, a flat one does not
         ui.vr_stream_active = true;
-        assert_eq!(activate(&mut ui, Run(Action::StreamVr(5))), Some(Action::StreamVr(5)));
+        assert_eq!(
+            activate(&mut ui, Run(Action::StreamVr(5))),
+            Some(Action::StreamVr(5))
+        );
         assert_eq!(activate(&mut ui, Run(Action::Stream(5))), None);
     }
     #[test]
     fn vr_general_reads_resolution_and_only_offers_supported_writes() {
-        let mut ui = Panel { view: View::VrSettings, ..Default::default() };
+        let mut ui = Panel {
+            view: View::VrSettings,
+            ..Default::default()
+        };
         ui.vr_sample(false);
         paint(&mut ui);
         assert_eq!(at(&ui, 110., 20.), Some(VrPage(0)));
@@ -1197,12 +1577,21 @@ mod tests {
     #[test]
     fn system_uses_the_steam_language_picker_and_a_local_clock() {
         use crate::options::{self, Own, Store, Tab};
-        let mut ui = Panel { view: View::Options(Tab::System), ..Default::default() };
+        let mut ui = Panel {
+            view: View::Options(Tab::System),
+            ..Default::default()
+        };
         let clock = options::index(Store::Own(Own::Clock24)).unwrap();
-        let lang = SteamSheet("_language", "Steam language", steam_settings::Kind::Str.code());
+        let lang = SteamSheet(
+            "_language",
+            "Steam language",
+            steam_settings::Kind::Str.code(),
+        );
         paint(&mut ui);
         assert!(has(&ui, Set(clock, 1.)) && !has(&ui, lang));
-        let options: Vec<_> = (0..32).map(|i| serde_json::json!({"label": format!("Lang {i}"), "data": i})).collect();
+        let options: Vec<_> = (0..32)
+            .map(|i| serde_json::json!({"label": format!("Lang {i}"), "data": i}))
+            .collect();
         ui.steam_set_row("_language", "1");
         ui.steam_set_row("@languages", &serde_json::to_string(&options).unwrap());
         ui.steam_set_row("@check", "1");
@@ -1222,7 +1611,10 @@ mod tests {
 
     #[test]
     fn pc_stream_actions_and_preset_hits_follow_the_session() {
-        let mut ui = Panel { view: View::Link, ..Default::default() };
+        let mut ui = Panel {
+            view: View::Link,
+            ..Default::default()
+        };
         paint(&mut ui);
         assert_eq!(at(&ui, 680., 132.), Some(Run(Action::Desktop)));
         assert_eq!(at(&ui, 880., 132.), Some(Run(Action::VrStream)));
@@ -1253,7 +1645,11 @@ mod tests {
                 wifi_dbm: Some(-52),
                 ..Default::default()
             };
-            ui.stats.wifi = if i % 2 == 0 { "up".into() } else { "off".into() };
+            ui.stats.wifi = if i % 2 == 0 {
+                "up".into()
+            } else {
+                "off".into()
+            };
             ui.record_stats();
         }
         // 70 readings kept as the last 60 (GRAPH_POINTS), the missing GPU left out, Wi-Fi only while up

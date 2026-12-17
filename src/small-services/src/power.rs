@@ -1,3 +1,8 @@
+//! Power helpers written to `/run/vpower` for Steam's power management (battery gauge), and wifi
+//! power-save toggle based on stream activity.
+//!
+//! `battery` publishes UPower-compatible text files; `wifi` turns wlan0 power saving on or off
+//! according to whether a VR stream is using the link.
 use std::{
     fs::{self, File},
     io::{self, Read},
@@ -7,6 +12,7 @@ use std::{
     time::Duration,
 };
 
+/// Trimmed content of a file, or "" if missing.
 fn text(path: &str) -> String {
     fs::read_to_string(path)
         .unwrap_or_default()
@@ -14,6 +20,7 @@ fn text(path: &str) -> String {
         .to_owned()
 }
 
+/// Reads one UPower battery estimate property (seconds) through `busctl`.
 fn estimate(key: &str) -> u64 {
     let Ok(out) = Command::new("busctl")
         .args([
@@ -38,9 +45,12 @@ fn estimate(key: &str) -> u64 {
         .unwrap_or(0)
 }
 
+/// Fallback seconds-to-empty from charge remaining and current draw (microampere and
+/// microampere-hour units), or the bus estimate when available.
 fn seconds(level: u8, discharging: bool, estimate: u64, full: u64, current: i64) -> u64 {
     let mut empty = estimate;
     if empty == 0 && level > 0 {
+        // level is percent; *36/100 turns percent-hours into seconds: 3600/100 = 36.
         empty = full.saturating_mul(level as u64 * 36) / current.unsigned_abs().max(500_000);
     }
     // Steam powers down on zero. Only allow this on a truly empty, discharging battery.
@@ -51,6 +61,7 @@ fn seconds(level: u8, discharging: bool, estimate: u64, full: u64, current: i64)
     }
 }
 
+/// Writes `value` with a trailing newline unless the file already holds it, atomically.
 fn put(dir: &Path, key: &str, value: &str) -> io::Result<()> {
     let file = dir.join(key);
     let line = format!("{value}\n");
@@ -123,23 +134,35 @@ pub fn battery() -> io::Result<()> {
     }
 }
 
+/// Tracks whether a VR stream is busy on the wifi link: bytes transferred per tick and the
+/// vrlink pose submit counter.
 #[derive(Default)]
 struct Link {
     last: Option<u64>,
     submit: u32,
+    /// Consecutive ticks with little traffic.
     quiet: u32,
     busy: bool,
 }
 
+/// Bytes over one tick that count as stream traffic.
+const BUSY_DELTA_BYTES: u64 = 524_288;
+/// Bytes per tick below which the link is considered quiet.
+const QUIET_DELTA_BYTES: u64 = 65_536;
+/// Quiet ticks (0.5 s each) before power saving is turned back on.
+const QUIET_TICKS: u32 = 60;
+
 impl Link {
+    /// Updates the busy state from the new counters; returns true when the link is quiet enough
+    /// for wifi power saving.
     fn update(&mut self, bytes: Option<u64>, submit: u32) -> bool {
         let delta = bytes.zip(self.last).and_then(|(a, b)| a.checked_sub(b));
-        if (submit != 0 && submit != self.submit) || delta.is_some_and(|d| d > 524288) {
+        if (submit != 0 && submit != self.submit) || delta.is_some_and(|d| d > BUSY_DELTA_BYTES) {
             self.busy = true;
             self.quiet = 0;
-        } else if delta.is_some_and(|d| d < 65536) {
-            self.quiet = (self.quiet + 1).min(60);
-            if self.quiet == 60 {
+        } else if delta.is_some_and(|d| d < QUIET_DELTA_BYTES) {
+            self.quiet = (self.quiet + 1).min(QUIET_TICKS);
+            if self.quiet == QUIET_TICKS {
                 self.busy = false;
             }
         } else {

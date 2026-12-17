@@ -1,7 +1,19 @@
+//! q1-dashboard: the flat (non-VR) Quest 1 control panel, a small gpui window that polls the
+//! headset's status (`device::sample`) and sends actions (`device::perform`). The VR dashboard
+//! lives in `dashboard/vr` and shares `device.rs`.
 mod device;
 use device::{Action, Stats};
 use gpui::{div, prelude::*, px, rgb, *};
 use std::time::Duration;
+
+/// Interval between status samples.
+const SAMPLE_INTERVAL: Duration = Duration::from_secs(2);
+/// Samples between refreshes of the installed-games list.
+const GAMES_REFRESH_EVERY: u64 = 30;
+/// Installed games listed per page.
+const GAMES_PER_PAGE: usize = 4;
+
+/// Window state: latest headset sample, the paged game list, and the pending confirmation.
 struct Dashboard {
     stats: Stats,
     games: Vec<(u32, String)>,
@@ -10,8 +22,11 @@ struct Dashboard {
     confirm: Option<Action>,
     busy: bool,
 }
+
 impl Dashboard {
     fn new(cx: &mut Context<Self>) -> Self {
+        // Background loop: status every `SAMPLE_INTERVAL`, the game list every
+        // `GAMES_REFRESH_EVERY` ticks.
         cx.spawn(async move |this, cx| {
             let mut previous = None;
             let mut submit = 0;
@@ -24,7 +39,7 @@ impl Dashboard {
                             stats,
                             previous,
                             submit,
-                            (ticks % 30 == 0).then(device::games),
+                            (ticks % GAMES_REFRESH_EVERY == 0).then(device::games),
                         )
                     })
                     .await;
@@ -36,9 +51,11 @@ impl Dashboard {
                         this.stats = sample;
                         if let Some(list) = list {
                             this.games = list;
-                            this.page = this.page.min(this.games.len().saturating_sub(1) / 4);
+                            this.page = this
+                                .page
+                                .min(this.games.len().saturating_sub(1) / GAMES_PER_PAGE);
                         }
-                        if changed || ticks % 30 == 0 {
+                        if changed || ticks % GAMES_REFRESH_EVERY == 0 {
                             cx.notify()
                         }
                     })
@@ -47,7 +64,7 @@ impl Dashboard {
                     break;
                 }
                 ticks += 1;
-                cx.background_executor().timer(Duration::from_secs(2)).await;
+                cx.background_executor().timer(SAMPLE_INTERVAL).await;
             }
         })
         .detach();
@@ -64,6 +81,9 @@ impl Dashboard {
             busy: false,
         }
     }
+
+    /// Runs an action, asking for a second click first for destructive Sleep/Power actions;
+    /// only one request is in flight at a time.
     fn act(&mut self, a: Action, cx: &mut Context<Self>) {
         if self.busy {
             return;
@@ -93,6 +113,8 @@ impl Dashboard {
         })
         .detach();
     }
+
+    /// One action button; while awaiting confirmation it turns red and reads "Confirm".
     fn button(
         &self,
         id: usize,
@@ -123,15 +145,21 @@ impl Dashboard {
             .on_click(cx.listener(move |this, _, _, cx| this.act(a, cx)))
     }
 }
+
+/// Small muted caption above a group of controls.
 fn label(s: &str) -> impl IntoElement {
     div()
         .text_color(rgb(0x89aaba))
         .text_size(px(14.))
         .child(s.to_owned())
 }
+
+/// Horizontal row of controls.
 fn line() -> Div {
     div().flex().items_center().gap_2().w_full()
 }
+
+/// A metric tile: caption on top, value below (an em dash while unavailable).
 fn metric(name: &str, s: &str) -> Div {
     div()
         .flex_1()
@@ -148,10 +176,12 @@ fn metric(name: &str, s: &str) -> Div {
                 .child(if s.is_empty() { "—" } else { s }.to_owned()),
         )
 }
+
 impl Render for Dashboard {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         use Action::*;
         let s = &self.stats;
+        // Left column: the Steam library button and one page of installed games.
         let mut library = div()
             .flex_1()
             .flex()
@@ -163,7 +193,13 @@ impl Render for Dashboard {
         if self.games.is_empty() {
             library = library.child(div().py_4().child(label("No local games found")))
         }
-        for (i, (id, title)) in self.games.iter().skip(self.page * 4).take(4).enumerate() {
+        for (i, (id, title)) in self
+            .games
+            .iter()
+            .skip(self.page * GAMES_PER_PAGE)
+            .take(GAMES_PER_PAGE)
+            .enumerate()
+        {
             library = library.child(div().flex().child(self.button(
                 i + 20,
                 title.chars().take(30).collect::<String>(),
@@ -171,7 +207,7 @@ impl Render for Dashboard {
                 cx,
             )));
         }
-        if self.games.len() > 4 {
+        if self.games.len() > GAMES_PER_PAGE {
             let mut nav = line();
             for (name, next) in [("Previous", false), ("Next", true)] {
                 nav = nav.child(
@@ -183,7 +219,7 @@ impl Render for Dashboard {
                         .text_color(rgb(0x7be7d0))
                         .child(name)
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            let pages = this.games.len().div_ceil(4).max(1);
+                            let pages = this.games.len().div_ceil(GAMES_PER_PAGE).max(1);
                             this.page = (this.page + if next { 1 } else { pages - 1 }) % pages;
                             cx.notify();
                         })),
@@ -191,6 +227,7 @@ impl Render for Dashboard {
             }
             library = library.child(nav)
         }
+        // Right column: headset controls.
         let controls = div()
             .flex_1()
             .flex()
@@ -246,6 +283,7 @@ impl Render for Dashboard {
                     .child(self.button(10, "Sleep", Sleep, cx))
                     .child(self.button(11, "Power menu", Power, cx)),
             );
+        // Status line, plus a Cancel link while an action waits for confirmation.
         let mut footer = line().child(label(&self.status));
         if self.confirm.is_some() {
             footer = footer.child(
@@ -301,6 +339,7 @@ impl Render for Dashboard {
             .child(footer)
     }
 }
+
 fn main() {
     gpui_platform::application().run(|cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(1000.), px(630.)), cx);

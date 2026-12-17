@@ -1,4 +1,12 @@
+//! Calls Meta's TrackingEnvironment service through Android's `service` binary and decodes the
+//! parcel replies (little-endian words) it prints.
 use super::*;
+
+/// Runs `service call TrackingEnvironment <op> [i32 ...]` in a mount namespace where the
+/// headset's Android property area is visible, with a time limit so a wedged service cannot
+/// block the daemon.
+const SERVICE: &str = r#"mount --bind /run/q1track/__properties__ /dev/__properties__ 2>/dev/null; exec env ANDROID_ROOT=/system ANDROID_DATA=/data ANDROID_RUNTIME_ROOT=/apex/com.android.runtime /system/bin/service "$@""#;
+
 fn words(text: &str) -> Vec<u32> {
     text.lines()
         .filter_map(|s| {
@@ -18,7 +26,20 @@ fn words(text: &str) -> Vec<u32> {
 }
 fn call(op: &str, args: &[u32]) -> io::Result<Vec<u32>> {
     let mut cmd = Command::new("timeout");
-    cmd.args(["-k","1","20","unshare","-m","sh","-c",r#"mount --bind /run/q1track/__properties__ /dev/__properties__ 2>/dev/null; exec env ANDROID_ROOT=/system ANDROID_DATA=/data ANDROID_RUNTIME_ROOT=/apex/com.android.runtime /system/bin/service "$@""#,"svc","call","TrackingEnvironment",op]);
+    cmd.args([
+        "-k",
+        "1",
+        "20",
+        "unshare",
+        "-m",
+        "sh",
+        "-c",
+        SERVICE,
+        "svc",
+        "call",
+        "TrackingEnvironment",
+        op,
+    ]);
     for a in args {
         cmd.arg("i32").arg((*a as i32).to_string());
     }
@@ -28,6 +49,7 @@ fn call(op: &str, args: &[u32]) -> io::Result<Vec<u32>> {
     }
     Ok(words(&String::from_utf8_lossy(&out.stdout)))
 }
+/// Decodes a parcel string16: `[status, length, utf16 words...]`.
 fn string16(w: &[u32]) -> String {
     let [0, n, body @ ..] = w else {
         return String::new();
@@ -44,6 +66,7 @@ fn string16(w: &[u32]) -> String {
 }
 pub fn current() -> io::Result<String> {
     let s = string16(&call("4", &[])?);
+    // The all-zero UUID means no map is loaded.
     Ok(if s.starts_with("00000000-0000") {
         String::new()
     } else {
@@ -62,6 +85,7 @@ pub fn place() -> io::Result<[u32; 2]> {
         _ => Err(io::Error::other("anchor placement failed")),
     }
 }
+/// Decodes the 16-byte UUID in a persist reply as `8-4-4-4-12` hex.
 fn uuid(w: &[u32]) -> Option<String> {
     let [0, 1, body @ ..] = w else { return None };
     let h: String = body

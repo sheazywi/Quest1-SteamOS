@@ -1,4 +1,8 @@
 //! Linux hang diagnostics for Quest 1. Keep this resident even under heavy reclaim.
+//!
+//! Once every `INTERVAL` it scans `/proc` for threads stuck in uninterruptible sleep ("D", for long
+//! enough to mean storage trouble) and for real-time threads hogging a CPU, then logs them (with a
+//! stack trace for blocked threads) and periodic memory/swap summaries to `/dev/kmsg`.
 use std::{
     collections::HashMap,
     fs::{self, File, OpenOptions},
@@ -8,9 +12,22 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Time between scans of `/proc`.
 const INTERVAL: Duration = Duration::from_secs(5);
+/// Minimum gap between repeated reports for the same blocked thread, and between memory summaries.
 const MINUTE: Duration = Duration::from_secs(60);
+/// Longest uninterrupted scan before yielding to normal tasks.
 const SLICE: Duration = Duration::from_millis(4);
+/// `PF_KTHREAD`: kernel threads in D state are expected and not logged.
+const PF_KTHREAD: u64 = 0x00200000;
+/// Maximum number of stack-reader threads alive at once (a reader blocked on storage stays alive).
+const MAX_READERS: usize = 8;
+/// How long to wait for a thread's stack before giving up on it.
+const READ_TIMEOUT: Duration = Duration::from_millis(300);
+/// Real-time thread CPU share above which it is logged, in percent.
+const RT_CPU_ALERT_PERCENT: f64 = 80.0;
+/// Available memory below this logs a detailed memory line every scan.
+const LOW_MEMORY_MB: u64 = 500;
 
 #[derive(Debug)]
 struct Sample {
@@ -25,15 +42,18 @@ struct Sample {
     reported: Option<Instant>,
 }
 
+/// Parses one `/proc/<pid>/task/<tid>/stat` line. Returns `None` unless the thread is blocked
+/// in D state or has a real-time scheduling policy (FIFO/RR).
 fn sample(pid: u32, data: &[u8]) -> Option<Sample> {
-    // comm can contain spaces, right parentheses and non-UTF8 bytes.
+    // comm can contain spaces, right parentheses and non-UTF8 bytes, so find its closing ')'
+    // from the right end and parse the fixed fields after it.
     let end = data.iter().rposition(|b| *b == b')')?;
     let mut fields = std::str::from_utf8(data.get(end + 1..)?)
         .ok()?
         .split_ascii_whitespace();
     let state = fields.next()?;
     let flags: u64 = fields.nth(5)?.parse().ok()?; // field 9
-    let blocked = state == "D" && flags & 0x00200000 == 0;
+    let blocked = state == "D" && flags & PF_KTHREAD == 0;
     let user: u64 = fields.nth(4)?.parse().ok()?; // field 14
     let system: u64 = fields.next()?.parse().ok()?;
     let start = fields.nth(6)?.parse().ok()?; // field 22
@@ -57,6 +77,7 @@ fn sample(pid: u32, data: &[u8]) -> Option<Sample> {
     })
 }
 
+/// Numeric entries of a `/proc` directory (pids or tids).
 fn ids(dir: &str) -> impl Iterator<Item = u32> {
     fs::read_dir(dir)
         .into_iter()
@@ -96,10 +117,12 @@ fn log(kmsg: &mut File, msg: &str) {
     let _ = kmsg.write_all(&line);
 }
 
+/// Reads a kernel thread stack on a helper thread so a read stuck on storage cannot hang the
+/// monitor; gives up after `READ_TIMEOUT`.
 fn stack(readers: &mut Vec<JoinHandle<()>>, path: String) -> String {
     // A thread in exec can hold the exec lock indefinitely while waiting for storage.
     readers.retain(|r| !r.is_finished());
-    if readers.len() >= 8 {
+    if readers.len() >= MAX_READERS {
         return "(earlier reads still blocked)".into();
     }
     let (tx, rx) = mpsc::channel();
@@ -112,10 +135,11 @@ fn stack(readers: &mut Vec<JoinHandle<()>>, path: String) -> String {
         return "(reader unavailable)".into();
     };
     readers.push(reader);
-    rx.recv_timeout(Duration::from_millis(300))
+    rx.recv_timeout(READ_TIMEOUT)
         .unwrap_or_else(|_| "(read timed out)".into())
 }
 
+/// First integer value of `key` in a `/proc` text file (e.g. "MemAvailable:" in meminfo).
 fn field(text: &str, key: &str) -> Option<u64> {
     text.lines().find_map(|line| {
         let mut f = line.split_ascii_whitespace();
@@ -126,6 +150,7 @@ fn field(text: &str, key: &str) -> Option<u64> {
     })
 }
 
+/// The four processes with the largest resident memory, as "name MB MB, ...".
 fn top_rss(page: u64) -> String {
     let mut big = Vec::new();
     for pid in ids("/proc") {
@@ -181,19 +206,23 @@ fn main() -> io::Result<()> {
         (hz as f64, page as u64)
     };
     let mut readers = Vec::new();
-    let mut beat: Option<(Instant, u64, u64)> = None;
-    let mut next = Instant::now() + INTERVAL;
-    let mut prev = scan();
-    let mut last = Instant::now();
+    // (time, swap-in pages, swap-out pages) of the last memory summary.
+    let mut last_summary: Option<(Instant, u64, u64)> = None;
+    let mut next_tick = Instant::now() + INTERVAL;
+    let mut previous = scan();
+    let mut last_scan = Instant::now();
     log(&mut kmsg, "started");
     loop {
-        thread::sleep(next.saturating_duration_since(Instant::now()));
-        next = Instant::now() + INTERVAL;
-        let mut cur = scan();
+        thread::sleep(next_tick.saturating_duration_since(Instant::now()));
+        next_tick = Instant::now() + INTERVAL;
+        let mut current = scan();
         let now = Instant::now();
-        let dt = (now - last).as_secs_f64();
-        for (&tid, s) in &mut cur {
-            let Some(old) = prev.get(&tid) else { continue };
+        let elapsed_s = (now - last_scan).as_secs_f64();
+        for (&tid, s) in &mut current {
+            let Some(old) = previous.get(&tid) else {
+                continue;
+            };
+            // Same thread as last scan (not recycled)?
             if s.start != old.start || s.pid != old.pid {
                 continue;
             }
@@ -206,48 +235,65 @@ fn main() -> io::Result<()> {
                 log(
                     &mut kmsg,
                     &format!(
-                        "D for >{dt:.0} s: {} pid {} tid {tid} wchan {wchan}: {trace}",
+                        "D for >{elapsed_s:.0} s: {} pid {} tid {tid} wchan {wchan}: {trace}",
                         s.name, s.pid
                     ),
                 );
             }
-            let pct = 100. * s.ticks.saturating_sub(old.ticks) as f64 / hz / dt;
-            if matches!(s.policy, 1 | 2) && pct > 80. {
+            let cpu_percent = 100. * s.ticks.saturating_sub(old.ticks) as f64 / hz / elapsed_s;
+            if matches!(s.policy, 1 | 2) && cpu_percent > RT_CPU_ALERT_PERCENT {
                 let policy = if s.policy == 1 { "FIFO" } else { "RR" };
-                log(&mut kmsg,&format!("RT thread {} pid {} tid {tid} ({policy} {}, cpu {}) ran {pct:.0} % of a CPU over {dt:.0} s",s.name,s.pid,s.priority,s.cpu));
+                log(
+                    &mut kmsg,
+                    &format!(
+                        "RT thread {} pid {} tid {tid} ({policy} {}, cpu {}) ran {cpu_percent:.0} % of a CPU over {elapsed_s:.0} s",
+                        s.name, s.pid, s.priority, s.cpu
+                    ),
+                );
             }
         }
-        prev = cur;
-        last = now;
-        let mem = fs::read_to_string("/proc/meminfo").unwrap_or_default();
-        let mb = |key| field(&mem, key).unwrap_or(0) / 1024;
-        let avail = mb("MemAvailable:");
-        if beat.is_none_or(|(t, _, _)| now - t >= MINUTE) {
-            let vm = fs::read_to_string("/proc/vmstat").unwrap_or_default();
+        previous = current;
+        last_scan = now;
+
+        let meminfo = fs::read_to_string("/proc/meminfo").unwrap_or_default();
+        let mb = |key| field(&meminfo, key).unwrap_or(0) / 1024;
+        let available_mb = mb("MemAvailable:");
+        if last_summary.is_none_or(|(t, _, _)| now - t >= MINUTE) {
+            let vmstat = fs::read_to_string("/proc/vmstat").unwrap_or_default();
             let load = fs::read_to_string("/proc/loadavg").unwrap_or_default();
             let load = load
                 .split_ascii_whitespace()
                 .take(3)
                 .collect::<Vec<_>>()
                 .join(" ");
-            let i = field(&vm, "pswpin").unwrap_or(0);
-            let o = field(&vm, "pswpout").unwrap_or(0);
-            let mut msg = format!("load {load}, available {avail} MB");
-            if let Some((t, a, b)) = beat {
+            let swap_in = field(&vmstat, "pswpin").unwrap_or(0);
+            let swap_out = field(&vmstat, "pswpout").unwrap_or(0);
+            let mut msg = format!("load {load}, available {available_mb} MB");
+            if let Some((t, prev_in, prev_out)) = last_summary {
                 let secs = (now - t).as_secs_f64();
                 msg.push_str(&format!(
                     ", swap in {:.0} out {:.0} pages/s",
-                    i.saturating_sub(a) as f64 / secs,
-                    o.saturating_sub(b) as f64 / secs
+                    swap_in.saturating_sub(prev_in) as f64 / secs,
+                    swap_out.saturating_sub(prev_out) as f64 / secs
                 ));
             }
             log(&mut kmsg, &msg);
-            beat = Some((now, i, o));
+            last_summary = Some((now, swap_in, swap_out));
         }
-        if avail < 500 && field(&mem, "MemAvailable:").is_some() {
-            log(&mut kmsg,&format!("MEMORY avail {avail} MB free {} cached {} dirty {} writeback {} shmem {} swap used {} MB | {}",
-                mb("MemFree:"),mb("Cached:"),mb("Dirty:"),mb("Writeback:"),mb("Shmem:"),
-                mb("SwapTotal:").saturating_sub(mb("SwapFree:")),top_rss(page)));
+        if available_mb < LOW_MEMORY_MB && field(&meminfo, "MemAvailable:").is_some() {
+            log(
+                &mut kmsg,
+                &format!(
+                    "MEMORY avail {available_mb} MB free {} cached {} dirty {} writeback {} shmem {} swap used {} MB | {}",
+                    mb("MemFree:"),
+                    mb("Cached:"),
+                    mb("Dirty:"),
+                    mb("Writeback:"),
+                    mb("Shmem:"),
+                    mb("SwapTotal:").saturating_sub(mb("SwapFree:")),
+                    top_rss(page)
+                ),
+            );
         }
     }
 }

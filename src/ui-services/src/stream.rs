@@ -1,6 +1,14 @@
+//! `q1-ui` pages and streaming controls: library/catalog, friends, profile, settings, downloads,
+//! launching a game on the PC (flat Remote Play or Steam Link VR), and stopping streams.
 use super::{targets, Page, Result, Value};
-use std::io::{self, Write};
+use std::{
+    io::{self, Write},
+    thread::sleep,
+    time::{Duration, Instant},
+};
 
+/// JavaScript shared by the game requests: finds installed Remote Play hosts for an app, and
+/// picks the host to stream from (active session first, then SteamVR, then the first app with one).
 const SELECT: &str = r#"
 const hosts = a => (a?.remote_per_client_data ?? []).filter(d => d.installed &&
     typeof d.clientid === 'string' && /^[1-9][0-9]{0,19}$/.test(d.clientid));
@@ -24,6 +32,7 @@ const pickHost = () => {
     return undefined;
 };
 "#;
+/// JavaScript for the catalog page: apps, collections, favorites and soundtracks.
 const LIST: &str = r#"
 // Games, music albums and non-Steam shortcuts. Avoid expanding app details.
 const games = appStore.allApps.filter(a => [1, 8192, 1073741824].includes(a.app_type) && a.appid > 0 && a.display_name)
@@ -41,6 +50,8 @@ const soundtracks = appStore.allApps.filter(a => a.app_type === 8192 && known.ha
 return {games, collections, favorites, soundtracks};
 "#;
 
+/// Evaluates `body` (JavaScript) in Steam's shared JS context with [`SELECT`] helpers available,
+/// awaiting the result.
 pub fn call(body: &str) -> Result<Value> {
     let pages = targets()?;
     let shared = pages
@@ -50,6 +61,8 @@ pub fn call(body: &str) -> Result<Value> {
     Page::new(shared)?.evaluate(&format!("(async()=>{{{SELECT}{body}}})()"), true)
 }
 
+/// Prints one of Steam's panel pages (`friends`, `profile`, `system-info`, `settings`,
+/// `downloads`, `catalog`) as JSON.
 pub fn page(kind: &str) -> Result<()> {
     let query = match kind {
         "friends" => {
@@ -222,6 +235,8 @@ pub fn page(kind: &str) -> Result<()> {
         .write_all(&serde_json::to_vec(&value)?)?;
     Ok(())
 }
+
+/// Prints the library catalog (see [`LIST`]).
 pub fn catalog() -> Result<()> {
     page("catalog")
 }
@@ -230,11 +245,18 @@ pub fn catalog() -> Result<()> {
 fn js_str(text: &str) -> String {
     serde_json::to_string(text).unwrap_or_else(|_| "\"\"".into())
 }
+
 /// Writes one of Steam's settings. `kind` is the protobuf field's kind: b bool, i int, f float, s/u string.
 /// Voice and Friends settings go through the stores Steam's own pages use; a client setting through the setter
 /// its own hook hands out (`GetClientSetting`), which builds the typed message the client expects.
 pub fn set(key: &str, value: &str, kind: &str) -> Result<()> {
-    if key.is_empty() || key.len() > 96 || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'@') {
+    // Keys are restricted to ASCII alphanumerics, underscore and `@` (pseudo-settings such as `@check`).
+    if key.is_empty()
+        || key.len() > 96
+        || !key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'@')
+    {
         return Err("bad setting".into());
     }
     if !matches!(kind, "" | "b" | "i" | "f" | "s" | "u") {
@@ -379,6 +401,7 @@ const choose = (list, vr) => {
 };
 "#;
 
+/// Builds the JavaScript request that starts app `id`, choosing a VR launch option when `vr`.
 fn request(id: u32, vr: bool) -> String {
     format!(
         r#"
@@ -398,40 +421,60 @@ fn request(id: u32, vr: bool) -> String {
     )
 }
 
+/// How long to wait for a flat stream's client process or a VR link process to appear.
+const FLAT_START_TIMEOUT_SECS: u64 = 30;
+const VR_START_TIMEOUT_SECS: u64 = 50;
+/// Poll interval while waiting for the launch state or process.
+const LAUNCH_POLL_INTERVAL: Duration = Duration::from_millis(400);
+/// Steam's launch-state code stored when the wait times out and the stream is cancelled.
+const LAUNCH_TIMEOUT_CODE: u8 = 6;
+/// Steam's code for "a Remote Play stream conflicted with a Steam Link VR session".
+const STREAM_CONFLICT_CODE: u8 = 23;
+
 /// Starts a game of the PC and waits until its picture is on the way. Flat games come through Steam Remote Play
 /// (streaming_client, the Theater screen); with `vr`, Steam starts SteamVR on the PC, its link (vrlink) and the game.
 /// On failure, Err holds Steam's k_ERemoteClientLaunch code when there is one.
 pub fn start(id: u32, vr: bool) -> std::result::Result<(), u8> {
-    let joined = pid_by_comm(VRLINK).is_some();
+    let already_streaming_vr = pid_by_comm(VRLINK).is_some();
     if id == 0 || !call(&request(id, vr)).is_ok_and(|v| v == true) {
         return Err(0);
     }
-    let want = if vr { VRLINK } else { STREAM };
+    let expected_process = if vr { VRLINK } else { STREAM };
     // in a session already, the game joins it: Steam's own word tells when
-    let joins = vr && joined;
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(if vr { 50 } else { 30 });
-    while std::time::Instant::now() < deadline {
+    let joins_existing_vr = vr && already_streaming_vr;
+    let timeout_secs = if vr {
+        VR_START_TIMEOUT_SECS
+    } else {
+        FLAT_START_TIMEOUT_SECS
+    };
+    let deadline = Instant::now() + Duration::from_secs(timeout_secs);
+    while Instant::now() < deadline {
         // Remote Play beside a Steam Link VR session breaks it: the session wins
-        if joined && pid_by_comm(STREAM).is_some() {
+        if already_streaming_vr && pid_by_comm(STREAM).is_some() {
             stop_by_comm(&[STREAM], 3);
-            return Err(23);
+            return Err(STREAM_CONFLICT_CODE);
         }
-        if !joins && pid_by_comm(want).is_some() {
+        if !joins_existing_vr && pid_by_comm(expected_process).is_some() {
             return Ok(());
         }
-        let state = call("return window.__q1launch?.state ?? 0;").ok().and_then(|v| v.as_u64()).unwrap_or(0);
+        let state = call("return window.__q1launch?.state ?? 0;")
+            .ok()
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0);
         if state > 1 {
             return Err(state.min(99) as u8);
         }
-        if state == 1 && joins {
+        if state == 1 && joins_existing_vr {
             return Ok(());
         }
-        std::thread::sleep(std::time::Duration::from_millis(400));
+        sleep(LAUNCH_POLL_INTERVAL);
     }
-    let _ = call("window.__q1launch.state = 6; SteamClient.Streaming.CancelStreamGame(); return true;");
-    Err(6)
+    let _ =
+        call("window.__q1launch.state = 6; SteamClient.Streaming.CancelStreamGame(); return true;");
+    Err(LAUNCH_TIMEOUT_CODE)
 }
 
+/// Starts the PC's desktop stream (Theater) unless a flat stream client is already running.
 pub fn desktop() -> Result<()> {
     // a second request would start a second streaming_client beside the first
     if pid_by_comm(STREAM).is_some() {
@@ -465,8 +508,12 @@ pub fn stop() -> Result<()> {
     Err("the stream did not stop".into())
 }
 
+/// Flat Remote Play client process name.
 const STREAM: &str = "streaming_client";
+/// Steam Link VR client process name.
 const VRLINK: &str = "vrlinkrunthread";
+/// How often to poll while waiting for processes to exit.
+const GONE_POLL_INTERVAL: Duration = Duration::from_millis(100);
 
 /// The kernel keeps 15 bytes of a process name: "streaming_client" reads "streaming_clien" (2026-12-14, the
 /// Disconnect button never matched it, and streams piled up).
@@ -474,55 +521,58 @@ fn is_comm(comm: &str, name: &str) -> bool {
     comm.trim() == &name[..name.len().min(15)]
 }
 
-/// PID of the first process named `comm`.
-fn pid_by_comm(comm: &str) -> Option<String> {
-    let entries = std::fs::read_dir("/proc").ok()?;
+/// Lists `(pid, comm)` for every numeric `/proc/<pid>` entry, in directory order.
+fn process_comms() -> Vec<(String, String)> {
+    let mut processes = Vec::new();
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return processes;
+    };
     for entry in entries.flatten() {
         let name = entry.file_name();
         let Some(pid) = name.to_str() else { continue };
         if !pid.bytes().all(|b| b.is_ascii_digit()) {
             continue;
         }
-        let c = std::fs::read_to_string(entry.path().join("comm")).unwrap_or_default();
-        if is_comm(&c, comm) {
-            return Some(pid.to_owned());
-        }
+        let comm = std::fs::read_to_string(entry.path().join("comm")).unwrap_or_default();
+        processes.push((pid.to_owned(), comm));
     }
-    None
+    processes
+}
+
+/// PID of the first process named `comm`.
+fn pid_by_comm(comm: &str) -> Option<String> {
+    process_comms()
+        .into_iter()
+        .find(|(_, name)| is_comm(name, comm))
+        .map(|(pid, _)| pid)
 }
 
 /// Sends `signal` to every process named one of `comms`, by PID.
 fn signal_by_comm(comms: &[&str], signal: &str) {
-    if let Ok(entries) = std::fs::read_dir("/proc") {
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            let Some(pid) = name.to_str() else { continue };
-            if !pid.bytes().all(|b| b.is_ascii_digit()) {
-                continue;
-            }
-            let comm = std::fs::read_to_string(entry.path().join("comm")).unwrap_or_default();
-            if comms.iter().any(|c| is_comm(&comm, c)) {
-                let _ = std::process::Command::new("/usr/bin/kill")
-                    .args([signal, pid])
-                    .status();
-            }
+    for (pid, comm) in process_comms() {
+        if comms.iter().any(|c| is_comm(&comm, c)) {
+            let _ = std::process::Command::new("/usr/bin/kill")
+                .args([signal, &pid])
+                .status();
         }
     }
 }
 
+/// Waits until none of the named processes exist, up to `seconds`.
 fn gone(comms: &[&str], seconds: u64) -> bool {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(seconds);
+    let deadline = Instant::now() + Duration::from_secs(seconds);
     loop {
         if comms.iter().all(|c| pid_by_comm(c).is_none()) {
             return true;
         }
-        if std::time::Instant::now() >= deadline {
+        if Instant::now() >= deadline {
             return false;
         }
-        std::thread::sleep(std::time::Duration::from_millis(100));
+        sleep(GONE_POLL_INTERVAL);
     }
 }
 
+/// Sends SIGTERM to `comms` and waits up to `seconds` for them to exit.
 fn stop_by_comm(comms: &[&str], seconds: u64) -> bool {
     signal_by_comm(comms, "-TERM");
     gone(comms, seconds)
@@ -552,16 +602,17 @@ pub fn vr_start() -> Result<()> {
         return Err("SteamVR on PC unavailable".into());
     }
     // Wait (bounded) for vrlink to appear, like vrstream.sh does.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    while std::time::Instant::now() < deadline {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while Instant::now() < deadline {
         if pid_by_comm(VRLINK).is_some() {
             return Ok(());
         }
-        std::thread::sleep(std::time::Duration::from_millis(500));
+        sleep(Duration::from_millis(500));
     }
     Err("Steam Link VR did not start (no vrlink process)".into())
 }
 
+/// Stops a Steam Link VR session by sending SIGTERM to the vrlink process.
 pub fn vr_stop() -> Result<()> {
     // No SteamClient call ends a client-side VR session (StopStreamingSession
     // is the host's API and throws without a session id). SIGTERM to the

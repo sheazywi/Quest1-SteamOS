@@ -66,10 +66,14 @@ service.MarkNotificationsRead(line, m);
 return true;
 "#;
 
+/// Lists notifications (`what == None`) or marks them all read (`Some("read")`).
 pub fn run(what: Option<&str>) -> Result<()> {
-    let v = call(&format!("{SERVICE}{}", if what == Some("read") { MARK } else { READ }))?;
+    let result = call(&format!(
+        "{SERVICE}{}",
+        if what == Some("read") { MARK } else { READ }
+    ))?;
     if what.is_none() {
-        println!("{v}");
+        println!("{result}");
     }
     Ok(())
 }

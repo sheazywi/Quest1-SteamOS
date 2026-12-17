@@ -1,3 +1,6 @@
+//! Keeps the echo-cancel reference links in the PipeWire graph: when an echo-cancel microphone
+//! (`quest1-mic-aec:`) exists, links both monitor channels into the echo-cancel sink's inputs;
+//! otherwise removes them. Follows `pw-link -l -m` output and reconciles on changes.
 use super::{poll, run, watch};
 use std::{
     io::{self, Read},
@@ -12,11 +15,14 @@ extern "C" fn stop(_: libc::c_int) {
     STOP.store(true, Ordering::Relaxed);
 }
 
+/// The (source, destination) links this helper manages.
 const REF: [(&str, &str); 2] = [
     ("quest1-output:monitor_FL", "echo-cancel-sink:input_FL"),
     ("quest1-output:monitor_FR", "echo-cancel-sink:input_FR"),
 ];
 
+/// Returns the links to change: `(port index, should_be_linked)`. An echo-cancel mic present in
+/// the graph means both links should exist; `force` treats the mic as present.
 fn changes(list: &str, force: bool) -> Vec<(usize, bool)> {
     let mut source = "";
     let mut active = force;
@@ -38,6 +44,7 @@ fn changes(list: &str, force: bool) -> Vec<(usize, bool)> {
         .collect()
 }
 
+/// Applies the needed link changes from the current PipeWire graph; true when all commands worked.
 fn reconcile(force: bool) -> io::Result<bool> {
     let graph = Command::new("/usr/bin/timeout")
         .args(["-k", "1", "10", "pw-link", "-l"])
@@ -58,6 +65,7 @@ fn reconcile(force: bool) -> io::Result<bool> {
     Ok(ok)
 }
 
+/// Follows `pw-link -l -m` output, reconciling after coalesced graph changes.
 fn follow(mut stream: impl Read + AsRawFd) -> io::Result<()> {
     let mut fds = [watch(stream.as_raw_fd())];
     let mut buf = [0; 16384];

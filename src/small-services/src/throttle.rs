@@ -76,10 +76,13 @@ unsafe fn sym<T>(lib: *mut c_void, name: &[u8]) -> io::Result<T> {
     Ok(std::mem::transmute_copy(&p))
 }
 
+/// Maps (`show`) or unmaps (`hide`) Steam's Big Picture Xvfb window(s), or reports them (`status`).
 pub fn run(action: Option<&str>) -> io::Result<()> {
     let cmd = action.unwrap_or("status");
     if !matches!(cmd, "hide" | "show" | "status") {
-        return Err(io::Error::other("usage: q1-small throttle [hide|show|status]"));
+        return Err(io::Error::other(
+            "usage: q1-small throttle [hide|show|status]",
+        ));
     }
 
     let display = env::var("DISPLAY").unwrap_or_else(|_| ":1".into());

@@ -1,3 +1,5 @@
+//! Hardware key handling: power button (short/long press), volume rocker, and the headphone jack
+//! switch. Reads Linux evdev input events and runs the matching Steam/pipewire command.
 use super::{poll, run, watch};
 use std::{
     env,
@@ -9,6 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Which set of input events this helper listens for.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Mode {
     Volume,
@@ -16,6 +19,23 @@ pub enum Mode {
     Jack,
 }
 
+/// Linux input event codes and types used below.
+const EV_SYN: u16 = 0;
+const EV_KEY: u16 = 1;
+const EV_SW: u16 = 5;
+const KEY_VOLUMEDOWN: u16 = 114;
+const KEY_VOLUMEUP: u16 = 115;
+const KEY_POWER: u16 = 116;
+const SYN_DROPPED: u16 = 3;
+/// Switch code for the headphone jack (SW_HEADPHONE_INSERT).
+const SW_HEADPHONE_INSERT: u16 = 2;
+/// Time a power press must last to count as a long press.
+const LONG_PRESS: Duration = Duration::from_secs(1);
+/// Delay before the first volume repeat, and between volume repeats.
+const VOLUME_REPEAT_FIRST: Duration = Duration::from_millis(400);
+const VOLUME_REPEAT: Duration = Duration::from_millis(120);
+
+/// Opens the evdev event devices matching `mode`.
 fn devices(mode: Mode) -> io::Result<Vec<File>> {
     let mut files = Vec::new();
     for entry in fs::read_dir("/sys/class/input")? {
@@ -46,6 +66,8 @@ fn devices(mode: Mode) -> io::Result<Vec<File>> {
     Ok(files)
 }
 
+/// True while the headset is in standby or just waking: a power press then wakes it instead of
+/// being forwarded to Steam.
 fn waking() -> bool {
     if Path::new("/run/quest1-standby").exists() {
         return true;
@@ -67,6 +89,7 @@ fn waking() -> bool {
     }
 }
 
+/// Reads the jack switch state (EVIOCGSW, bit 2 = headphones inserted).
 fn plugged(file: &File) -> io::Result<bool> {
     let mut bits = [0u8; 8];
     // SAFETY: EVIOCGSW(8) writes eight bytes to bits. The fd stays open throughout.
@@ -107,7 +130,7 @@ fn apply(action: Action) -> io::Result<()> {
         ),
         Action::Volume(code) => {
             let mut step = env::var("QUEST1_VOLUME_STEP").unwrap_or_else(|_| "5%".into());
-            if code == 115 {
+            if code == KEY_VOLUMEUP {
                 let _ = run(3, "wpctl", &["set-mute", "@DEFAULT_AUDIO_SINK@", "0"]);
                 step.push('+');
             } else {
@@ -124,26 +147,31 @@ fn apply(action: Action) -> io::Result<()> {
 
 #[derive(Default)]
 struct Keys {
+    /// Key currently held down and when its next repeat / long-press action is due.
     held: Option<(u16, Instant)>,
+    /// After SYN_DROPPED, ignore events until the next SYN_REPORT and resync state.
     dropped: bool,
+    /// Last known jack state (inserted = true).
     jack: bool,
 }
 
 impl Keys {
+    /// Due repeat or long-press action, if any.
     fn repeat(&mut self, now: Instant) -> Option<Action> {
         let (key, deadline) = self.held?;
         if now < deadline {
             return None;
         }
-        if key == 116 {
+        if key == KEY_POWER {
             self.held = None;
             Some(Action::Power(true))
         } else {
-            self.held = Some((key, now + Duration::from_millis(120)));
+            self.held = Some((key, now + VOLUME_REPEAT));
             Some(Action::Volume(key))
         }
     }
 
+    /// Processes one evdev event; returns an action to run, if any.
     fn event(
         &mut self,
         mode: Mode,
@@ -152,37 +180,43 @@ impl Keys {
         wake: bool,
         resync: impl FnOnce() -> io::Result<bool>,
     ) -> io::Result<Option<Action>> {
-        if kind == 0 && code == 3 {
-            // SYN_DROPPED
+        if kind == EV_SYN && code == SYN_DROPPED {
             self.dropped = true;
             self.held = None;
         } else if self.dropped {
-            if kind == 0 && code == 0 {
+            if kind == EV_SYN && code == 0 {
                 self.dropped = false;
                 if mode == Mode::Jack {
                     self.jack = resync()?;
                     return Ok(Some(Action::Route(self.jack)));
                 }
             }
-        } else if mode == Mode::Jack && kind == 5 && code == 2 && (value != 0) != self.jack {
+        } else if mode == Mode::Jack
+            && kind == EV_SW
+            && code == SW_HEADPHONE_INSERT
+            && (value != 0) != self.jack
+        {
             self.jack = value != 0;
             return Ok(Some(Action::Route(self.jack)));
-        } else if kind == 1 {
+        } else if kind == EV_KEY {
             match (mode, code, value) {
-                (Mode::Power, 116, 1) => {
-                    self.held = (!wake).then_some((116, now + Duration::from_secs(1)))
+                (Mode::Power, KEY_POWER, 1) => {
+                    // Ignore the press if it is what wakes the headset.
+                    self.held = (!wake).then_some((KEY_POWER, now + LONG_PRESS))
                 }
-                (Mode::Power, 116, 0) => {
+                (Mode::Power, KEY_POWER, 0) => {
                     return Ok(self
                         .held
                         .take()
                         .map(|(_, deadline)| Action::Power(now >= deadline)))
                 }
-                (Mode::Volume, 114 | 115, 1) => {
-                    self.held = Some((code, now + Duration::from_millis(400)));
+                (Mode::Volume, KEY_VOLUMEDOWN | KEY_VOLUMEUP, 1) => {
+                    self.held = Some((code, now + VOLUME_REPEAT_FIRST));
                     return Ok(Some(Action::Volume(code)));
                 }
-                (Mode::Volume, 114 | 115, 0) if self.held.is_some_and(|(key, _)| key == code) => {
+                (Mode::Volume, KEY_VOLUMEDOWN | KEY_VOLUMEUP, 0)
+                    if self.held.is_some_and(|(key, _)| key == code) =>
+                {
                     self.held = None
                 }
                 _ => {}
@@ -230,7 +264,9 @@ pub fn listen(mode: Mode) -> io::Result<()> {
                 let kind = u16::from_ne_bytes([ev[16], ev[17]]);
                 let code = u16::from_ne_bytes([ev[18], ev[19]]);
                 let value = i32::from_ne_bytes(ev[20..24].try_into().unwrap());
-                let wake = mode == Mode::Power && (kind, code, value) == (1, 116, 1) && waking();
+                let wake = mode == Mode::Power
+                    && (kind, code, value) == (EV_KEY, KEY_POWER, 1)
+                    && waking();
                 if let Some(act) =
                     keys.event(mode, (kind, code, value), Instant::now(), wake, || {
                         plugged(file)
@@ -243,7 +279,7 @@ pub fn listen(mode: Mode) -> io::Result<()> {
         if let Some(action) = keys.repeat(Instant::now()) {
             apply(action)?;
             if let Some((_, deadline)) = &mut keys.held {
-                *deadline = Instant::now() + Duration::from_millis(120);
+                *deadline = Instant::now() + VOLUME_REPEAT;
             }
         }
     }

@@ -1,3 +1,8 @@
+//! q1-anchord: keeps the tracking map safe across tracking-engine restarts.
+//!
+//! It follows the tracking engine's log, asks Meta's TrackingEnvironment service (through `binder.rs`)
+//! to persist a world anchor once the map has settled, copies the map database to `/data` while it is
+//! idle (`storage.rs`), and publishes the map and frame state for the rest of the system.
 mod binder;
 mod engine;
 mod storage;
@@ -24,6 +29,22 @@ const FRAME: &str = "/run/q1track/frame-state";
 const STATE: &str = "/run/q1track/map-state";
 const OFFSET: &str = "/run/q1track/utc-offset";
 const CHAP: &str = "/home/steamos/.local/share/Steam/config/chaperone_info.vrchap";
+
+/// Time between ticks of the main loop.
+const TICK: Duration = Duration::from_secs(3);
+/// A map database with no files for this long is forgotten.
+const EMPTY_MAP_GRACE_MS: u64 = 30_000;
+/// How often the map database summary is written to the log.
+const STAT_LOG_INTERVAL_MS: u64 = 60_000;
+/// Waits before persisting an anchor after a playspace change and after it is quiet.
+const URGENT_ANCHOR_MS: u64 = 120_000;
+const URGENT_PERSIST_MS: u64 = 300_000;
+/// How long after the map settles before the database is copied to `/data`.
+const BACKUP_QUIET_MS: u64 = 5_000;
+const BACKUP_SETTLED_MS: u64 = 60_000;
+/// Wear time before persisting a first map; and between room-anchor reads.
+const WORN_BEFORE_PERSIST_MS: u64 = 45_000;
+const PLACE_INTERVAL_MS: u64 = 10_000;
 
 fn read(path: &str) -> io::Result<String> {
     match fs::read_to_string(path) {
@@ -154,8 +175,8 @@ impl Session {
         }
         let chap = chaperone();
         if chap.is_some() && chap != self.chap {
-            self.urgent = now + 120000;
-            self.urgent_persist = now + 300000;
+            self.urgent = now + URGENT_ANCHOR_MS;
+            self.urgent_persist = now + URGENT_PERSIST_MS;
             self.backed = None;
             log("playspace changed");
         }
@@ -172,7 +193,7 @@ impl Session {
         let worn = !Path::new(OFF).try_exists()?;
         if let Some(sig) = sig {
             if sig.is_empty() && !saved.is_empty() {
-                if now - *self.empty.get_or_insert(now) > 30000 {
+                if now - *self.empty.get_or_insert(now) > EMPTY_MAP_GRACE_MS {
                     storage::drop_saved()?;
                     saved.clear();
                     self.backed = None;
@@ -202,7 +223,7 @@ impl Session {
             log(&format!("frame state {frame}"));
             self.frame = frame;
         }
-        if self.stat.is_none_or(|t| now - t > 60000) {
+        if self.stat.is_none_or(|t| now - t > STAT_LOG_INTERVAL_MS) {
             self.stat = Some(now);
             log(&format!(
                 "mapdb {} files, {} bytes",
@@ -219,7 +240,12 @@ impl Session {
             && cur == saved
             && !self.sig.is_empty()
             && self.backed.as_ref() != Some(&self.sig)
-            && now - self.since > if now < self.urgent { 5000 } else { 60000 }
+            && now - self.since
+                > if now < self.urgent {
+                    BACKUP_QUIET_MS
+                } else {
+                    BACKUP_SETTLED_MS
+                }
         {
             storage::backup(Path::new(DB), Path::new(BAK), &self.sig)?;
             self.backed = Some(self.sig.clone());
@@ -227,10 +253,11 @@ impl Session {
         }
         if self.engine.quiet(now) && !cur.is_empty() {
             if saved.is_empty()
-                && (now < self.urgent_persist || self.worn.is_some_and(|t| now - t > 45000))
+                && (now < self.urgent_persist
+                    || self.worn.is_some_and(|t| now - t > WORN_BEFORE_PERSIST_MS))
             {
                 persist()?;
-            } else if saved == cur && worn && now - self.last_place > 10000 {
+            } else if saved == cur && worn && now - self.last_place > PLACE_INTERVAL_MS {
                 self.last_place = now;
                 self.room_anchor()?;
             }
@@ -276,7 +303,7 @@ fn main() -> io::Result<()> {
             session.worn = None;
             session.empty = None;
         }
-        sleep(Duration::from_secs(3));
+        sleep(TICK);
     }
 }
 #[test]

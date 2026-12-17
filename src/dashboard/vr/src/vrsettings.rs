@@ -44,29 +44,55 @@ fn user_file() -> PathBuf {
     home.join(".local/share/Steam/config/steamvr.vrsettings")
 }
 fn read(path: &std::path::Path) -> Value {
-    fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null)
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or(Value::Null)
 }
 fn key(name: &str, v: &Value) -> Option<Key> {
     let (kind, number, text) = match v {
         Value::Bool(b) => (Some(Type::Bool), Some(*b as u8 as f32), String::new()),
-        Value::Number(n) if n.is_i64() || n.is_u64() => (Some(Type::Int), n.as_f64().map(|f| f as f32), String::new()),
-        Value::Number(n) => (Some(Type::Float), n.as_f64().map(|f| f as f32), String::new()),
+        Value::Number(n) if n.is_i64() || n.is_u64() => {
+            (Some(Type::Int), n.as_f64().map(|f| f as f32), String::new())
+        }
+        Value::Number(n) => (
+            Some(Type::Float),
+            n.as_f64().map(|f| f as f32),
+            String::new(),
+        ),
         Value::String(s) => (None, None, s.clone()),
         _ => return None,
     };
-    Some(Key { name: name.into(), kind, default: number, text })
+    Some(Key {
+        name: name.into(),
+        kind,
+        default: number,
+        text,
+    })
 }
 
 pub fn parse(defaults: &Value, user: &Value) -> Vec<Section> {
-    let known: Vec<&str> = defaults.as_object().map_or(vec![], |o| o.keys().map(String::as_str).collect());
+    let known: Vec<&str> = defaults
+        .as_object()
+        .map_or(vec![], |o| o.keys().map(String::as_str).collect());
     let mut sections: Vec<Section> = vec![];
     for (name, body) in defaults.as_object().into_iter().flatten() {
         if matches!(name.as_str(), "version" | "jsonid") {
             continue;
         }
-        let keys = body.as_object().into_iter().flatten().filter_map(|(k, v)| key(k, v)).collect();
-        let internal = name.starts_with("driver_") || matches!(name.as_str(), "modelskins" | "XRStationaryReferenceCache");
-        sections.push(Section { name: name.clone(), keys, internal });
+        let keys = body
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter_map(|(k, v)| key(k, v))
+            .collect();
+        let internal = name.starts_with("driver_")
+            || matches!(name.as_str(), "modelskins" | "XRStationaryReferenceCache");
+        sections.push(Section {
+            name: name.clone(),
+            keys,
+            internal,
+        });
     }
     // what the user file added: a key of a known section, or a whole section SteamVR wrote on its own
     for (name, body) in user.as_object().into_iter().flatten() {
@@ -76,7 +102,11 @@ pub fn parse(defaults: &Value, user: &Value) -> Vec<Section> {
         let at = match sections.iter().position(|s| &s.name == name) {
             Some(at) => at,
             None => {
-                sections.push(Section { name: name.clone(), keys: vec![], internal: !known.contains(&name.as_str()) });
+                sections.push(Section {
+                    name: name.clone(),
+                    keys: vec![],
+                    internal: !known.contains(&name.as_str()),
+                });
                 sections.len() - 1
             }
         };
@@ -133,16 +163,24 @@ fn the_tree_merges_the_defaults_and_the_user_file() {
         "steamvr": {"b": true, "n": 3, "f": 0.5, "s": "x", "list": [1]},
         "driver_oculus": {"k": 1}, "version": {"v": 1}
     });
-    let user: Value = serde_json::json!({"steamvr": {"n": 4, "extra": 2.5, "s": "y"}, "mine": {"a": false}});
+    let user: Value =
+        serde_json::json!({"steamvr": {"n": 4, "extra": 2.5, "s": "y"}, "mine": {"a": false}});
     let s = parse(&defaults, &user);
     let names: Vec<_> = s.iter().map(|s| (s.name.as_str(), s.internal)).collect();
-    assert_eq!(names, [("steamvr", false), ("driver_oculus", true), ("mine", true)]);
+    assert_eq!(
+        names,
+        [("steamvr", false), ("driver_oculus", true), ("mine", true)]
+    );
     let keys: Vec<_> = s[0].keys.iter().map(|k| k.name.as_str()).collect();
     assert_eq!(keys, ["b", "extra", "f", "n", "s"]);
     assert_eq!(s[0].keys[3].default, Some(3.0));
     assert_eq!(s[0].keys[4].text, "y");
     assert_eq!(s[0].keys[1].default, None);
-    assert!(held("dashboard", "x") && held("steamvr", "motionSmoothing") && !held("steamvr", "nightmode"));
+    assert!(
+        held("dashboard", "x")
+            && held("steamvr", "motionSmoothing")
+            && !held("steamvr", "nightmode")
+    );
     assert_eq!(show(Type::Float, 0.25), "0.25");
     assert_eq!(step(Type::Int, Some(3.), 3., 1), 4.);
     assert_eq!(step(Type::Float, Some(1.), 1., -1), 0.9);

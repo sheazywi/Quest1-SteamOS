@@ -18,7 +18,12 @@ impl Panel {
         let area = Rect(AREA.0, AREA.1 + 48, AREA.2, AREA.3 - 48);
         let rows = self.rows.clone();
         let Some(top) = rows.first() else {
-            return self.empty(p, area, Icon::Store, "The store is not answering");
+            let text = if self.store_loading || self.status == "Loading…" {
+                "Loading store…"
+            } else {
+                "The store is not answering"
+            };
+            return self.empty(p, area, Icon::Store, text);
         };
         // 2026-12-15, after Pier's screenshots of the web copy's store: under the featured game, "Coming Soon" three
         // wide, "Popular Titles" two large then three a row, "New & Trending" as rows, then the specials. Every
@@ -29,9 +34,19 @@ impl Panel {
         const GAP: i32 = 12;
         const STRIP: i32 = 30;
         const ROW: i32 = 92;
-        let pick = |key: &str| rows[1..].iter().filter(|r| r.saved == key).cloned().collect::<Vec<Row>>();
-        let (soon, popular, trending, specials) =
-            (pick("Coming soon"), pick("Top seller"), pick("New release"), pick("Special"));
+        let pick = |key: &str| {
+            rows[1..]
+                .iter()
+                .filter(|r| r.saved == key)
+                .cloned()
+                .collect::<Vec<Row>>()
+        };
+        let (soon, popular, trending, specials) = (
+            pick("Coming soon"),
+            pick("Top seller"),
+            pick("New release"),
+            pick("Special"),
+        );
         let w3 = (area.2 - 2 * GAP) / 3;
         let w2 = (area.2 - GAP) / 2;
         let h = |w: i32| w * 215 / 460; // Steam's header pictures are 460x215
@@ -40,7 +55,11 @@ impl Panel {
         let mut heads: Vec<(i32, &str)> = vec![];
         let mut lines: Vec<(Rect, Row)> = vec![];
         let mut y = HERO;
-        let mut grid = |list: &[Row], name: &'static str, big: usize, y: &mut i32, heads: &mut Vec<(i32, &str)>| {
+        let mut grid = |list: &[Row],
+                        name: &'static str,
+                        big: usize,
+                        y: &mut i32,
+                        heads: &mut Vec<(i32, &str)>| {
             if list.is_empty() {
                 return;
             }
@@ -48,14 +67,25 @@ impl Panel {
             *y += HEAD;
             let (first, rest) = list.split_at(big.min(list.len()));
             for (i, row) in first.iter().enumerate() {
-                cards.push((Rect(LEFT + i as i32 * (w2 + GAP), *y, w2, h(w2)), row.clone()));
+                cards.push((
+                    Rect(LEFT + i as i32 * (w2 + GAP), *y, w2, h(w2)),
+                    row.clone(),
+                ));
             }
             if !first.is_empty() {
                 *y += h(w2) + STRIP + GAP;
             }
             for (i, row) in rest.iter().take(9).enumerate() {
                 let i = i as i32;
-                cards.push((Rect(LEFT + i % 3 * (w3 + GAP), *y + i / 3 * (h(w3) + STRIP + GAP), w3, h(w3)), row.clone()));
+                cards.push((
+                    Rect(
+                        LEFT + i % 3 * (w3 + GAP),
+                        *y + i / 3 * (h(w3) + STRIP + GAP),
+                        w3,
+                        h(w3),
+                    ),
+                    row.clone(),
+                ));
             }
             *y += rest.len().min(9).div_ceil(3) as i32 * (h(w3) + STRIP + GAP) + GAP;
         };
@@ -120,7 +150,11 @@ impl Panel {
                 }
             }
         });
-        p.scrollbar(Rect(RIGHT + 5, area.1, 4, area.3 - 12), self.scroll, self.scroll_max);
+        p.scrollbar(
+            Rect(RIGHT + 5, area.1, 4, area.3 - 12),
+            self.scroll,
+            self.scroll_max,
+        );
     }
 
     /// The strip under the store's browser bar: its six menus and the search field (13 px, measured on the web copy).
@@ -129,18 +163,42 @@ impl Panel {
         p.block(strip, 0x182535);
         p.shade(Rect(MAIN_X, strip.bottom(), MAIN_W, 6), 0x000000, 0.25, 0);
         let mut x = LEFT;
-        for name in ["Browse", "Recommendations", "Categories", "Hardware", "Ways to Play", "Special Sections"] {
+        for name in [
+            "Browse",
+            "Recommendations",
+            "Categories",
+            "Hardware",
+            "Ways to Play",
+            "Special Sections",
+        ] {
             let w = p.width(13, false, name);
             let r = Rect(x - 6, strip.1 + 8, w + 34, 30);
             let on = self.steam && self.zone(r, Steam);
-            p.label(Rect(x, strip.1 + 14, w + 2, 18), 13, if on { 0xffffff } else { 0xdcdedf }, name);
-            p.icon_sized(x + w + 12, strip.1 + 23, 10, Icon::Down, if on { 0xffffff } else { 0x8b929a }, 0x182535);
+            p.label(
+                Rect(x, strip.1 + 14, w + 2, 18),
+                13,
+                if on { 0xffffff } else { 0xdcdedf },
+                name,
+            );
+            p.icon_sized(
+                x + w + 12,
+                strip.1 + 23,
+                10,
+                Icon::Down,
+                if on { 0xffffff } else { 0x8b929a },
+                0x182535,
+            );
             x += w + 34;
         }
         let search = Rect(RIGHT - 232, strip.1 + 6, 232, 34);
         let on = self.zone(search, Go(View::Search));
         p.round(search, if on { 0x3a4452 } else { 0x2a3441 }, 2);
-        p.label(Rect(search.0 + 10, search.1 + 8, 170, 18), 13, 0x8b929a, "Search the store");
+        p.label(
+            Rect(search.0 + 10, search.1 + 8, 170, 18),
+            13,
+            0x8b929a,
+            "Search the store",
+        );
         let go = Rect(search.right() - 34, search.1, 34, 34);
         p.round(go, BLUE, 2);
         p.icon_sized(go.0 + 17, go.1 + 17, 16, Icon::Search, 0xffffff, BLUE);
@@ -150,7 +208,11 @@ impl Panel {
     /// chat's space and the quick message bar. Rows are Home's friend chips: a 31 px avatar, its status bar, two lines.
     pub(super) fn friends_page(&mut self, p: &Pen) {
         self.actions(p, &[(Icon::Refresh, "Refresh", RefreshPage)]);
-        let source = if self.rows.is_empty() { &self.home_friends } else { &self.rows };
+        let source = if self.rows.is_empty() {
+            &self.home_friends
+        } else {
+            &self.rows
+        };
         let friends: Vec<Row> = in_order(source)
             .into_iter()
             .map(|v| v.1)
@@ -172,16 +234,41 @@ impl Panel {
         if self.steam {
             let add = Rect(MAIN_X + 268, 70, 26, 26);
             let on = self.zone(add, Steam);
-            p.round(add, if on { 0x4d5561 } else { mix(0x67707b, 0x23262e, 0.75) }, 3);
-            p.icon(add.0 + 13, add.1 + 13, Icon::Friends, 0xdcdedf, if on { 0x4d5561 } else { mix(0x67707b, 0x23262e, 0.75) });
+            p.round(
+                add,
+                if on {
+                    0x4d5561
+                } else {
+                    mix(0x67707b, 0x23262e, 0.75)
+                },
+                3,
+            );
+            p.icon(
+                add.0 + 13,
+                add.1 + 13,
+                Icon::Friends,
+                0xdcdedf,
+                if on {
+                    0x4d5561
+                } else {
+                    mix(0x67707b, 0x23262e, 0.75)
+                },
+            );
         }
-        for (i, icon) in [Icon::Friends, Icon::Bell, Icon::Play].into_iter().enumerate() {
+        for (i, icon) in [Icon::Friends, Icon::Bell, Icon::Play]
+            .into_iter()
+            .enumerate()
+        {
             let r = Rect(MAIN_X + 10 + i as i32 * 46, 102, 40, 32);
             let on = self.zone(r, FriendsFilter(i));
             if on {
                 p.shade(r, 0xffffff, 0.15, 4);
             }
-            let ink = if on || i == self.friends_filter { 0xffffff } else { 0x67707b };
+            let ink = if on || i == self.friends_filter {
+                0xffffff
+            } else {
+                0x67707b
+            };
             p.icon(r.0 + 20, r.1 + 16, icon, ink, 0x23262e);
         }
         if friends.is_empty() {
@@ -195,9 +282,20 @@ impl Panel {
         let mut lines = vec![];
         let (playing, online) = (
             friends.iter().filter(|r| is_playing(&r.detail)).count(),
-            friends.iter().filter(|r| !is_playing(&r.detail) && r.active).count(),
+            friends
+                .iter()
+                .filter(|r| !is_playing(&r.detail) && r.active)
+                .count(),
         );
-        for (name, from, n) in [("In Game", 0, playing), ("Online Friends", playing, online), ("Offline", playing + online, friends.len() - playing - online)] {
+        for (name, from, n) in [
+            ("In Game", 0, playing),
+            ("Online Friends", playing, online),
+            (
+                "Offline",
+                playing + online,
+                friends.len() - playing - online,
+            ),
+        ] {
             if n > 0 {
                 lines.push(Line::Group(name, n));
                 lines.extend((from..from + n).map(Line::Friend));
@@ -210,9 +308,23 @@ impl Panel {
                 if name == "In Game" {
                     p.shade(Rect(area.0, y + 4, area.2, 29), 0xffffff, 0.15, 0);
                 }
-                p.label(Rect(area.0 + 16, y + 8, 180, 20), 14, if name == "In Game" { 0xffffff } else { 0xc5d6d4 }, name);
+                p.label(
+                    Rect(area.0 + 16, y + 8, 180, 20),
+                    14,
+                    if name == "In Game" {
+                        0xffffff
+                    } else {
+                        0xc5d6d4
+                    },
+                    name,
+                );
                 let x = area.0 + 16 + p.width(14, false, name) + 6;
-                p.label(Rect(x, y + 9, 60, 18), 12, if name == "In Game" { 0x73c257 } else { MUTED }, &count);
+                p.label(
+                    Rect(x, y + 9, 60, 18),
+                    12,
+                    if name == "In Game" { 0x73c257 } else { MUTED },
+                    &count,
+                );
             }
             Line::Friend(i) => {
                 let (r, row) = (Rect(area.0, y, area.2, 44), &friends[i]);
@@ -229,7 +341,12 @@ impl Panel {
                     (0xb8bcbf, MUTED)
                 };
                 let size = if is_playing(&row.detail) { 16 } else { 15 };
-                p.label(Rect(r.0 + 60, r.1 + 2, r.2 - 66, 20), size, name, &row.title);
+                p.label(
+                    Rect(r.0 + 60, r.1 + 2, r.2 - 66, 20),
+                    size,
+                    name,
+                    &row.title,
+                );
                 p.label(Rect(r.0 + 60, r.1 + 21, r.2 - 66, 16), 12, sub, &row.detail);
             }
         });
@@ -239,9 +356,23 @@ impl Panel {
         p.block(head, 0x1b2027);
         p.block(Rect(head.0, head.1, 3, head.3), BLUE);
         self.avatar(p, Rect(head.0 + 14, head.1 + 10, 36, 36), f);
-        p.title(Rect(head.0 + 62, head.1 + 9, head.2 - 200, 20), 15, LIGHT, &f.title);
-        let text = if is_playing(&f.detail) { format!("In-Game · {}", f.detail) } else { f.detail.clone() };
-        p.label(Rect(head.0 + 62, head.1 + 30, head.2 - 200, 18), 12, presence(f), &text);
+        p.title(
+            Rect(head.0 + 62, head.1 + 9, head.2 - 200, 20),
+            15,
+            LIGHT,
+            &f.title,
+        );
+        let text = if is_playing(&f.detail) {
+            format!("In-Game · {}", f.detail)
+        } else {
+            f.detail.clone()
+        };
+        p.label(
+            Rect(head.0 + 62, head.1 + 30, head.2 - 200, 18),
+            12,
+            presence(f),
+            &text,
+        );
         // Steam's "more" and "invite" buttons, both of which open its chat.
         let steam = self.steam;
         for (i, icon) in [Icon::Menu, Icon::Friends].into_iter().enumerate() {
@@ -251,16 +382,42 @@ impl Panel {
             let r = Rect(head.right() - 108 + i as i32 * 52, head.1 + 12, 44, 32);
             let on = self.zone(r, Steam);
             p.round(r, if on { FOCUS } else { RAISED }, 2);
-            p.icon(r.0 + 22, r.1 + 16, icon, if on { INK } else { LIGHT }, RAISED);
+            p.icon(
+                r.0 + 22,
+                r.1 + 16,
+                icon,
+                if on { INK } else { LIGHT },
+                RAISED,
+            );
         }
         // The panel cannot read the chat's history: it says so, rather than draw one.
         let empty = Rect(pane.0, pane.1 + 200, pane.2, 22);
-        p.put(empty, 13, DIM, false, Align::Center, "Messages are read in Steam's chat");
+        p.put(
+            empty,
+            13,
+            DIM,
+            false,
+            Align::Center,
+            "Messages are read in Steam's chat",
+        );
         let bar = Rect(pane.0, SURFACE - 52, pane.2, 52);
         let on = steam && self.zone(bar, Steam);
         p.block(bar, if on { RAISED } else { 0x171b21 });
-        p.put(bar, 12, if on { LIGHT } else { SUB }, false, Align::Center, "Hold Y to send a quick message");
-        p.icon(bar.right() - 30, bar.1 + 26, Icon::Next, if on { LIGHT } else { DIM }, CARD);
+        p.put(
+            bar,
+            12,
+            if on { LIGHT } else { SUB },
+            false,
+            Align::Center,
+            "Hold Y to send a quick message",
+        );
+        p.icon(
+            bar.right() - 30,
+            bar.1 + 26,
+            Icon::Next,
+            if on { LIGHT } else { DIM },
+            CARD,
+        );
     }
 
     /// Steam's Downloads page (measured 2026-12-14): the download under way fills the top down to a line at y 240,
@@ -270,7 +427,12 @@ impl Panel {
         // picture fading into the page on the left and, on the right, NETWORK, PEAK and DISK USAGE, "Downloading data"
         // with the bytes and a blue bar, "Installing files" with the percent and a green bar, the time left and a blue
         // pause square; then Up Next (with AUTO-UPDATES ENABLED) and Completed (with Clear All), no Remove buttons.
-        let rows: Vec<Row> = self.rows.iter().filter(|r| r.key != "overview").cloned().collect();
+        let rows: Vec<Row> = self
+            .rows
+            .iter()
+            .filter(|r| r.key != "overview")
+            .cloned()
+            .collect();
         let figures: Vec<u64> = self
             .rows
             .iter()
@@ -280,23 +442,41 @@ impl Panel {
         let figure = |i: usize| figures.get(i).copied().unwrap_or(0);
         let bytes = |r: &Row| {
             let n: Vec<u64> = r.saved.split(' ').filter_map(|n| n.parse().ok()).collect();
-            (n.first().copied().unwrap_or(0), n.get(1).copied().unwrap_or(0), n.get(2).copied().unwrap_or(0))
+            (
+                n.first().copied().unwrap_or(0),
+                n.get(1).copied().unwrap_or(0),
+                n.get(2).copied().unwrap_or(0),
+            )
         };
         let time = now();
-        let live = rows.iter().position(|r| matches!(r.key.as_str(), "active" | "paused"));
+        let live = rows
+            .iter()
+            .position(|r| matches!(r.key.as_str(), "active" | "paused"));
         if let Some(row) = live.map(|i| &rows[i]) {
             let art = Rect(MAIN_X, TOPBAR_H, 440, 236);
             self.game_art(p, art, row.app, &row.title);
             // the picture runs out into the page
             for i in 0..24 {
-                p.shade(Rect(art.right() - 192 + i * 8, art.1, 8, art.3), SURFACE2, (i + 1) as f64 / 24., 0);
+                p.shade(
+                    Rect(art.right() - 192 + i * 8, art.1, 8, art.3),
+                    SURFACE2,
+                    (i + 1) as f64 / 24.,
+                    0,
+                );
             }
             p.shade(art, SURFACE2, 0.25, 0);
             let x = 556;
             let w = RIGHT - x;
             let third = w / 3;
             let rate = |b: u64| format!("{:.1} MB/s", b as f64 / 1e6);
-            for (i, (name, b)) in [("NETWORK", figure(0)), ("PEAK", figure(1)), ("DISK USAGE", figure(2))].into_iter().enumerate() {
+            for (i, (name, b)) in [
+                ("NETWORK", figure(0)),
+                ("PEAK", figure(1)),
+                ("DISK USAGE", figure(2)),
+            ]
+            .into_iter()
+            .enumerate()
+            {
                 let fx = x + i as i32 * third;
                 if i < 2 {
                     for (k, h) in [5, 9, 12].into_iter().enumerate() {
@@ -309,17 +489,58 @@ impl Panel {
                 p.title(Rect(fx + 16, 71, third - 16, 16), 11, 0xffffff, &rate(b));
             }
             let (got, total, _) = bytes(row);
-            p.title(Rect(x, 108, w - 140, 18), 11, 0xffffff, if row.active { "Downloading data" } else { "Paused" });
+            p.title(
+                Rect(x, 108, w - 140, 18),
+                11,
+                0xffffff,
+                if row.active {
+                    "Downloading data"
+                } else {
+                    "Paused"
+                },
+            );
             if total > 0 {
                 let text = format!("{} / {}", gb(got), gb(total));
-                p.put(Rect(RIGHT - 220, 108, 200, 18), 11, 0xffffff, true, Align::Right, &text);
+                p.put(
+                    Rect(RIGHT - 220, 108, 200, 18),
+                    11,
+                    0xffffff,
+                    true,
+                    Align::Right,
+                    &text,
+                );
                 p.icon_sized(RIGHT - 7, 117, 13, Icon::Downloads, 0xffffff, BG);
             }
-            let share = |n: u64, of: u64| if of == 0 { 0 } else { (w as u64 * n.min(of) / of) as i32 };
+            let share = |n: u64, of: u64| {
+                if of == 0 {
+                    0
+                } else {
+                    (w as u64 * n.min(of) / of) as i32
+                }
+            };
             p.block(Rect(x, 128, w, 3), 0x3d4450);
-            p.block(Rect(x, 128, share(got, total.max(1)).max(if total == 0 { w * row.time as i32 / 100 } else { 0 }), 3), BLUE);
+            p.block(
+                Rect(
+                    x,
+                    128,
+                    share(got, total.max(1)).max(if total == 0 {
+                        w * row.time as i32 / 100
+                    } else {
+                        0
+                    }),
+                    3,
+                ),
+                BLUE,
+            );
             p.title(Rect(x, 144, w - 60, 18), 11, 0xffffff, "Installing files");
-            p.put(Rect(RIGHT - 60, 144, 60, 18), 11, 0xdcdedf, true, Align::Right, &format!("{}%", row.time));
+            p.put(
+                Rect(RIGHT - 60, 144, 60, 18),
+                11,
+                0xdcdedf,
+                true,
+                Align::Right,
+                &format!("{}%", row.time),
+            );
             p.block(Rect(x, 164, w, 3), 0x3d4450);
             p.block(Rect(x, 164, w * row.time as i32 / 100, 3), GREEN);
             let left = figure(3);
@@ -328,7 +549,11 @@ impl Panel {
                 p.label(Rect(x, 190, w - 60, 16), 11, 0xdcdedf, &text);
             }
             let pause = Rect(RIGHT - 34, 178, 34, 34);
-            let cmd = if row.active { Transfer("pause", 0) } else { Transfer("resume", 0) };
+            let cmd = if row.active {
+                Transfer("pause", 0)
+            } else {
+                Transfer("resume", 0)
+            };
             let on = self.zone(pause, cmd);
             p.block(pause, if on { 0x47b4ff } else { BLUE });
             if row.active {
@@ -346,8 +571,14 @@ impl Panel {
             Game(usize, bool),
         }
         let mut items = Vec::new();
-        for (name, keys) in [("Up Next", &["queued"][..]), ("Scheduled", &["stopped", "later"]), ("Completed", &["done"])] {
-            let these: Vec<usize> = (0..rows.len()).filter(|&i| keys.contains(&rows[i].key.as_str())).collect();
+        for (name, keys) in [
+            ("Up Next", &["queued"][..]),
+            ("Scheduled", &["stopped", "later"]),
+            ("Completed", &["done"]),
+        ] {
+            let these: Vec<usize> = (0..rows.len())
+                .filter(|&i| keys.contains(&rows[i].key.as_str()))
+                .collect();
             if these.is_empty() && name != "Up Next" {
                 continue;
             }
@@ -355,7 +586,12 @@ impl Panel {
             if these.is_empty() {
                 items.push(Item::Nothing);
             }
-            items.extend(these.into_iter().enumerate().map(|(k, i)| Item::Game(i, k == 0)));
+            items.extend(
+                these
+                    .into_iter()
+                    .enumerate()
+                    .map(|(k, i)| Item::Game(i, k == 0)),
+            );
         }
         let area = Rect(LEFT - 4, 248, RIGHT - LEFT + 8, SURFACE - 248);
         self.list(p, area, 72, items.len(), |this, i, y| match items[i] {
@@ -382,7 +618,12 @@ impl Panel {
             }
             Item::Nothing => {
                 let r = Rect(LEFT - 4, y + 4, area.2, 22);
-                p.label(r, 15, mix(0xffffff, SURFACE2, 0.5), "There are no downloads in the queue");
+                p.label(
+                    r,
+                    15,
+                    mix(0xffffff, SURFACE2, 0.5),
+                    "There are no downloads in the queue",
+                );
             }
             Item::Game(at, first) => {
                 let (r, row) = (Rect(LEFT - 4, y, area.2, 72), &rows[at]);
@@ -390,16 +631,37 @@ impl Panel {
                 let (got, total, done_at) = bytes(row);
                 let mut right = r.right();
                 if row.key == "done" {
-                    let when = if done_at > 0 { format!("COMPLETED: {}", when_done(done_at, time)) } else { "COMPLETED".into() };
-                    p.put(Rect(right - 260, r.1 + 26, 236, 18), 11, MUTED, true, Align::Right, &when);
+                    let when = if done_at > 0 {
+                        format!("COMPLETED: {}", when_done(done_at, time))
+                    } else {
+                        "COMPLETED".into()
+                    };
+                    p.put(
+                        Rect(right - 260, r.1 + 26, 236, 18),
+                        11,
+                        MUTED,
+                        true,
+                        Align::Right,
+                        &when,
+                    );
                 } else {
                     // Steam's one square button that starts it now; the first in line is marked NEXT
                     right -= 36;
-                    this.knob(p, Rect(right, r.1 + 18, 36, 36), Icon::Downloads, Transfer("now", row.app));
+                    this.knob(
+                        p,
+                        Rect(right, r.1 + 18, 36, 36),
+                        Icon::Downloads,
+                        Transfer("now", row.app),
+                    );
                     right -= 8;
                     if first && row.key == "queued" {
                         let nw = p.width(11, true, "NEXT");
-                        p.title(Rect(right - nw - 16, r.1 + 28, nw + 2, 16), 11, MUTED, "NEXT");
+                        p.title(
+                            Rect(right - nw - 16, r.1 + 28, nw + 2, 16),
+                            11,
+                            MUTED,
+                            "NEXT",
+                        );
                         right -= nw + 24;
                     }
                 }
@@ -417,8 +679,18 @@ impl Panel {
 
     /// A line with a picture on the left, a title, and a small text under it.
     fn line(&self, p: &Pen, r: Rect, on: bool, lead: i32, title: &str, text: &str, ink: u32) {
-        p.title(Rect(r.0 + lead, r.1 + 14, r.2 - lead - 60, 24), 16, LIGHT, title);
-        p.label(Rect(r.0 + lead, r.1 + 41, r.2 - lead - 60, 20), 13, ink, text);
+        p.title(
+            Rect(r.0 + lead, r.1 + 14, r.2 - lead - 60, 24),
+            16,
+            LIGHT,
+            title,
+        );
+        p.label(
+            Rect(r.0 + lead, r.1 + 41, r.2 - lead - 60, 20),
+            13,
+            ink,
+            text,
+        );
         p.icon(r.right() - 28, r.1 + r.3 / 2, Icon::Next, DIM, PANEL);
         if on {
             self.ring(p, r);
@@ -431,14 +703,24 @@ impl Panel {
         p.outline(r, BORDER, 2, 1);
         let game = self.game_title(post.id);
         self.game_art(p, Rect(r.0 + 8, r.1 + 8, 120, 56), post.id, &game);
-        self.line(p, r, on, 144, &post.title, &format!("{game}  ·  {}", ago(post.time, time)), SUB);
+        self.line(
+            p,
+            r,
+            on,
+            144,
+            &post.title,
+            &format!("{game}  ·  {}", ago(post.time, time)),
+            SUB,
+        );
     }
     pub(super) fn news_page(&mut self, p: &Pen) {
         let (posts, time) = (unique(&self.posts), now());
         if posts.is_empty() {
             return self.empty(p, AREA, Icon::News, "No news from your games yet");
         }
-        self.list(p, AREA, 84, posts.len(), |this, i, y| this.post_line(p, y, &posts[i], time));
+        self.list(p, AREA, 84, posts.len(), |this, i, y| {
+            this.post_line(p, y, &posts[i], time)
+        });
     }
     /// Steam's own notifications, as it keeps them in the account.
     pub(super) fn notifications_page(&mut self, p: &Pen) {
@@ -464,7 +746,11 @@ impl Panel {
             p.round(r, PANEL, 2);
             p.outline(r, BORDER, 2, 1);
             let face = matches!(row.saved.as_str(), "friend" | "comment" | "gift");
-            let art = if face { Rect(r.0 + 42, r.1 + 10, 56, 56) } else { Rect(r.0 + 10, r.1 + 10, 120, 56) };
+            let art = if face {
+                Rect(r.0 + 42, r.1 + 10, 56, 56)
+            } else {
+                Rect(r.0 + 10, r.1 + 10, 120, 56)
+            };
             if !matches!(this.photo(p, art, &row.key), Art::Ready(_)) {
                 let icon = match row.saved.as_str() {
                     "sale" => Icon::Store,
@@ -480,7 +766,12 @@ impl Panel {
                 format!("{}  ·  {}", row.detail, ago(row.time, time))
             };
             let ink = if row.active { LIGHT } else { SUB };
-            p.title(Rect(r.0 + 150, r.1 + 14, r.2 - 210, 24), 16, ink, &row.title);
+            p.title(
+                Rect(r.0 + 150, r.1 + 14, r.2 - 210, 24),
+                16,
+                ink,
+                &row.title,
+            );
             p.label(Rect(r.0 + 150, r.1 + 41, r.2 - 210, 20), 13, SUB, &text);
             if row.active {
                 p.circle(r.right() - 24, r.1 + 38, 5, BLUE);
@@ -500,11 +791,34 @@ impl Panel {
         self.glow(p, &art);
         self.game_art(p, r, id, &game);
         let x = r.right() + 28;
-        p.label(Rect(x, 72, RIGHT - x, 22), 14, SUB, &format!("{game}  ·  {}", ago(post.time, now())));
+        p.label(
+            Rect(x, 72, RIGHT - x, 22),
+            14,
+            SUB,
+            &format!("{game}  ·  {}", ago(post.time, now())),
+        );
         p.wrap(Rect(x, 102, RIGHT - x, 80), 22, LIGHT, 32, 2, &post.title);
-        self.button(p, Rect(x, 192, 180, 46), Look::Plain, Some(Icon::Library), "Open game", Go(View::Game(id)));
-        let text = if post.summary.is_empty() { "Steam gives no summary for this one." } else { &post.summary };
-        p.wrap(Rect(LEFT, 264, RIGHT - LEFT, 250), 17, 0xc6d0db, 29, 8, text);
+        self.button(
+            p,
+            Rect(x, 192, 180, 46),
+            Look::Plain,
+            Some(Icon::Library),
+            "Open game",
+            Go(View::Game(id)),
+        );
+        let text = if post.summary.is_empty() {
+            "Steam gives no summary for this one."
+        } else {
+            &post.summary
+        };
+        p.wrap(
+            Rect(LEFT, 264, RIGHT - LEFT, 250),
+            17,
+            0xc6d0db,
+            29,
+            8,
+            text,
+        );
     }
 
     /// Steam's Media: the pictures edge to edge in three columns, or a grey card that says what goes there
@@ -517,13 +831,30 @@ impl Panel {
             let width = 720;
             let x = MAIN_X + (MAIN_W - width) / 2;
             for (y, line) in [
-                (83, "Here's where you'll find the screenshots, clips, and game"),
+                (
+                    83,
+                    "Here's where you'll find the screenshots, clips, and game",
+                ),
                 (114, "recordings you've taken in game."),
             ] {
-                p.put(Rect(x - 20, y, width + 40, 31), 24, 0xdcdedf, true, Align::Center, line);
+                p.put(
+                    Rect(x - 20, y, width + 40, 31),
+                    24,
+                    0xdcdedf,
+                    true,
+                    Align::Center,
+                    line,
+                );
             }
             let about = "Screenshots you take while in game show up here.";
-            p.put(Rect(x, 169, width, 16), 14, 0xb8bcbf, false, Align::Center, about);
+            p.put(
+                Rect(x, 169, width, 16),
+                14,
+                0xb8bcbf,
+                false,
+                Align::Center,
+                about,
+            );
             p.block(Rect(MAIN_X + 47, 209, 855, 1), 0x353842);
             return;
         }
@@ -538,11 +869,26 @@ impl Panel {
                 this.picture(p, r, &art);
                 // 2026-12-15, after the web copy: each picture carries its game's name and what it is
                 for k in 0..8 {
-                    p.shade(Rect(r.0, r.bottom() - 48 + k * 6, r.2, 6), 0x000000, 0.08 * (k + 1) as f64, 0);
+                    p.shade(
+                        Rect(r.0, r.bottom() - 48 + k * 6, r.2, 6),
+                        0x000000,
+                        0.08 * (k + 1) as f64,
+                        0,
+                    );
                 }
                 let game = this.game_title(this.shots[i].0);
-                p.title(Rect(r.0 + 10, r.bottom() - 38, r.2 - 20, 18), 14, 0xffffff, &game);
-                p.label(Rect(r.0 + 10, r.bottom() - 19, r.2 - 20, 15), 12, 0xb8bcbf, "Screenshot");
+                p.title(
+                    Rect(r.0 + 10, r.bottom() - 38, r.2 - 20, 18),
+                    14,
+                    0xffffff,
+                    &game,
+                );
+                p.label(
+                    Rect(r.0 + 10, r.bottom() - 19, r.2 - 20, 15),
+                    12,
+                    0xb8bcbf,
+                    "Screenshot",
+                );
                 if on {
                     p.outline(r, FOCUS, 2, 2);
                 }
@@ -558,19 +904,37 @@ impl Panel {
         if !self.picture(p, r, &art) {
             p.icon(r.0 + r.2 / 2, r.1 + r.3 / 2, Icon::Media, DIM, CARD);
         }
-        for (x, icon, to) in [(LEFT + 8, Icon::Back, i.checked_sub(1)), (RIGHT - 52, Icon::Next, Some(i + 1))] {
+        for (x, icon, to) in [
+            (LEFT + 8, Icon::Back, i.checked_sub(1)),
+            (RIGHT - 52, Icon::Next, Some(i + 1)),
+        ] {
             if let Some(to) = to.filter(|to| *to < self.shots.len()) {
                 self.knob(p, Rect(x, 262, 44, 44), icon, ShowShot(to));
             }
         }
-        let title = self.catalog.iter().find(|g: &&Game| g.id == id).map_or("Screenshot", |g| &g.title);
+        let title = self
+            .catalog
+            .iter()
+            .find(|g: &&Game| g.id == id)
+            .map_or("Screenshot", |g| &g.title);
         let text = format!("{title}  ·  {} of {}", i + 1, self.shots.len());
-        p.put(Rect(r.0, 506, r.2, 22), 14, SUB, false, Align::Center, &text);
+        p.put(
+            Rect(r.0, 506, r.2, 22),
+            14,
+            SUB,
+            false,
+            Align::Center,
+            &text,
+        );
     }
 }
 /// Steam's sizes in the downloads: "11.5 GB", "640 MB".
 fn gb(bytes: u64) -> String {
-    if bytes >= 1_000_000_000 { format!("{:.1} GB", bytes as f64 / 1e9) } else { format!("{:.0} MB", bytes as f64 / 1e6) }
+    if bytes >= 1_000_000_000 {
+        format!("{:.1} GB", bytes as f64 / 1e9)
+    } else {
+        format!("{:.0} MB", bytes as f64 / 1e6)
+    }
 }
 /// "TODAY 4:30 PM", "YESTERDAY", or the number of days.
 fn when_done(at: u64, now: u64) -> String {

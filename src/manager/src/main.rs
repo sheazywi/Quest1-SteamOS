@@ -1,3 +1,6 @@
+//! q1-manager: desktop-bus service `com.steampowered.SteamOSManager1` (GPU performance level and
+//! manual GPU clock), the property Steam's "SteamOS Manager" seam reads and writes. Policy lives in
+//! `policy.rs`.
 mod policy;
 use policy::{Policy, LEVELS};
 use std::{
@@ -12,11 +15,15 @@ use zbus::{
     fdo, interface,
     zvariant::{ObjectPath, Value},
 };
+
 const NAME: &str = "com.steampowered.SteamOSManager1";
 const PATH: &str = "/com/steampowered/SteamOSManager1";
 const GPU: &str = "com.steampowered.SteamOSManager1.GpuPerformanceLevel1";
+const CONFIG: &str = "/etc/quest1/steamos-manager.json";
+
 #[derive(Clone)]
 struct Manager(Arc<Mutex<Policy>>);
+
 #[interface(name = "com.steampowered.SteamOSManager1.GpuPerformanceLevel1")]
 impl Manager {
     #[zbus(property)]
@@ -59,22 +66,26 @@ impl Manager {
         self.0.lock().unwrap().max
     }
 }
+
+/// `org.freedesktop.DBus.ObjectManager` view of the same properties.
 struct Objects(Manager);
+
 type Tree =
     HashMap<ObjectPath<'static>, HashMap<&'static str, HashMap<&'static str, Value<'static>>>>;
+
 #[interface(name = "org.freedesktop.DBus.ObjectManager")]
 impl Objects {
     fn get_managed_objects(&self) -> Tree {
-        let p = self.0 .0.lock().unwrap();
+        let policy = self.0 .0.lock().unwrap();
         let props = HashMap::from([
             (
                 "AvailableGpuPerformanceLevels",
                 Value::from(LEVELS.to_vec()),
             ),
-            ("GpuPerformanceLevel", Value::from(p.level.clone())),
-            ("ManualGpuClock", Value::from(p.manual)),
-            ("ManualGpuClockMin", Value::from(p.min)),
-            ("ManualGpuClockMax", Value::from(p.max)),
+            ("GpuPerformanceLevel", Value::from(policy.level.clone())),
+            ("ManualGpuClock", Value::from(policy.manual)),
+            ("ManualGpuClockMin", Value::from(policy.min)),
+            ("ManualGpuClockMax", Value::from(policy.max)),
         ]);
         HashMap::from([(
             ObjectPath::from_static_str_unchecked(PATH),
@@ -82,8 +93,9 @@ impl Objects {
         )])
     }
 }
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let cfg = fs::read("/etc/quest1/steamos-manager.json")
+    let cfg = fs::read(CONFIG)
         .ok()
         .and_then(|d| serde_json::from_slice(&d).ok())
         .unwrap_or_default();
@@ -108,6 +120,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         while let Some(Ok(_)) = stream.next() {}
         handle.close();
     });
+    // sd_notify READY=1 so systemd knows the bus name is up.
     if let Some(sock) = env::var_os("NOTIFY_SOCKET") {
         let socket = UnixDatagram::unbound()?;
         if let Some(addr) = sock.as_encoded_bytes().strip_prefix(b"@") {

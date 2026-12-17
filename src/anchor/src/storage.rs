@@ -1,7 +1,11 @@
+//! Persistence of the saved map identity and the map database backup on `/data`.
 use super::*;
 use std::path::PathBuf;
 pub const DB: &str = "/vision/insideout/mapdb";
 pub const BAK: &str = "/data/misc/tracking/mapdb.bak";
+
+/// Every file of the map database (relative path, size, modification time); equal signatures
+/// mean the database did not change between two reads.
 pub type Signature = Vec<(PathBuf, u64, SystemTime)>;
 pub fn signature(root: &Path) -> io::Result<Signature> {
     fn walk(root: &Path, path: &Path, items: &mut Signature) -> io::Result<()> {
@@ -28,6 +32,7 @@ pub fn signature(root: &Path) -> io::Result<Signature> {
     items.sort();
     Ok(items)
 }
+/// Writes `value` with a trailing newline via a temporary file and an atomic rename.
 pub fn atomic(path: &str, value: &str) -> io::Result<()> {
     let tmp = format!("{path}.tmp");
     fs::write(&tmp, format!("{value}\n"))?;
@@ -39,6 +44,7 @@ fn remove_dir(path: &Path) -> io::Result<()> {
         other => other,
     }
 }
+/// Forgets the saved map identity, anchors and backups.
 pub fn drop_saved() -> io::Result<()> {
     for name in [MAP, ANCHOR, ROOM, REFS] {
         if let Err(e) = fs::remove_file(name) {
@@ -50,6 +56,7 @@ pub fn drop_saved() -> io::Result<()> {
     remove_dir(Path::new(BAK))?;
     remove_dir(&Path::new(BAK).with_extension("previous"))
 }
+/// Copies a directory tree with a time limit, then syncs it to storage.
 fn copy(src: &Path, dst: &Path) -> io::Result<()> {
     let result = Command::new("timeout")
         .args(["-k", "1", "20", "cp", "-a"])
@@ -69,6 +76,8 @@ fn copy(src: &Path, dst: &Path) -> io::Result<()> {
     }
     Ok(())
 }
+/// Copies the map database to `bak`, keeping the previous backup as `.previous`, and verifies
+/// the database did not change while it was copied.
 pub fn backup(db: &Path, bak: &Path, sig: &Signature) -> io::Result<()> {
     let tmp = bak.with_extension("staging");
     let old = bak.with_extension("previous");
@@ -89,6 +98,8 @@ pub fn backup(db: &Path, bak: &Path, sig: &Signature) -> io::Result<()> {
     }
     remove_dir(&old)
 }
+/// Restores the map database into `db` when it is missing or empty, preferring the backup and
+/// falling back to the previous one.
 pub fn restore(db: &Path, bak: &Path) -> io::Result<()> {
     let old = bak.with_extension("previous");
     let source = if !bak.exists() && old.exists() {

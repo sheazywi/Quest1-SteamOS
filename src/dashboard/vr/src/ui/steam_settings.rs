@@ -78,7 +78,10 @@ pub(crate) enum Item {
     /// Name, what, the button's word, what it does: a setting's key (with its kind code), or empty when nothing.
     Button(&'static str, &'static str, &'static str, &'static str, u8),
 }
-use Item::{Bar, Button, Cols, Field, Full, Head, Hint, Info, IntSwitch, Menu, Note, Pick, Radio, Sample, Slider, Switch, Two, Wide};
+use Item::{
+    Bar, Button, Cols, Field, Full, Head, Hint, Info, IntSwitch, Menu, Note, Pick, Radio, Sample,
+    Slider, Switch, Two, Wide,
+};
 
 /// The notification kinds whose menu says where they arrive; Steam's default is the email.
 const EMAILED: &[&str] = &[
@@ -105,19 +108,47 @@ const S: Kind = Kind::Str;
 /// The choices of a setting whose options do not depend on Steam's data.
 fn fixed_options(key: &str) -> Option<&'static [(&'static str, &'static str)]> {
     Some(match key {
-        "voice_transmission_type" => &[("Open Microphone", "0"), ("Push-to-Talk", "1"), ("Push-to-Mute", "2")],
+        "voice_transmission_type" => &[
+            ("Open Microphone", "0"),
+            ("Push-to-Talk", "1"),
+            ("Push-to-Mute", "2"),
+        ],
         "voice_noise_gate" => &[("Off", "0"), ("Medium (Recommended)", "2"), ("High", "3")],
-        "_toasts" => &[("Anytime", "00"), ("When I'm not in-game", "01"), ("Never", "11")],
+        "_toasts" => &[
+            ("Anytime", "00"),
+            ("When I'm not in-game", "01"),
+            ("Never", "11"),
+        ],
         "nChatFontSize" => &[("Small", "1"), ("Default", "2"), ("Large", "3")],
-        "nChatFlashMode" => &[("Always", "0"), ("Only when minimized", "1"), ("Never", "2")],
+        "nChatFlashMode" => &[
+            ("Always", "0"),
+            ("Only when minimized", "1"),
+            ("Never", "2"),
+        ],
         "eTextFilterSetting" => &[
-            ("Filter strong profanity and slurs with \"♥♥♥\" or \"***\"", "1"),
+            (
+                "Filter strong profanity and slurs with \"♥♥♥\" or \"***\"",
+                "1",
+            ),
             ("Allow strong profanity, but filter slurs", "2"),
             ("Do not filter strong profanity or slurs", "3"),
         ],
-        "default_app_update_behavior" => &[("Let Steam decide when to update", "3"), ("Only update at game launch", "1")],
-        "download_peer_content" => &[("Don't allow any local transfers", "0"), ("Only me", "1"), ("Steam Friends", "2"), ("Anyone", "3")],
-        "library_display_size" => &[("Automatic", "0"), ("Small", "1"), ("Medium", "2"), ("Large", "3")],
+        "default_app_update_behavior" => &[
+            ("Let Steam decide when to update", "3"),
+            ("Only update at game launch", "1"),
+        ],
+        "download_peer_content" => &[
+            ("Don't allow any local transfers", "0"),
+            ("Only me", "1"),
+            ("Steam Friends", "2"),
+            ("Anyone", "3"),
+        ],
+        "library_display_size" => &[
+            ("Automatic", "0"),
+            ("Small", "1"),
+            ("Medium", "2"),
+            ("Large", "3"),
+        ],
         "overlay_fps_counter_corner" => &[
             ("Off", "0"),
             ("Top-left", "1"),
@@ -133,18 +164,34 @@ fn fixed_options(key: &str) -> Option<&'static [(&'static str, &'static str)]> {
             ("FPS Details, CPU & GPU Utilization", "3"),
             ("FPS, CPU, GPU & RAM Full Details", "4"),
         ],
-        "steam_networking_share_ip" => &[("Default", "0"), ("Never", "1"), ("Friends Only", "2"), ("Always", "3")],
-        "gamerecording_background_mode" => &[("Recording Off", "0"), ("Record in Background", "1"), ("Record Manually", "2")],
+        "steam_networking_share_ip" => &[
+            ("Default", "0"),
+            ("Never", "1"),
+            ("Friends Only", "2"),
+            ("Always", "3"),
+        ],
+        "gamerecording_background_mode" => &[
+            ("Recording Off", "0"),
+            ("Record in Background", "1"),
+            ("Record Manually", "2"),
+        ],
         _ => return None,
     })
 }
 
 /// What a key holds now, from q1-ui settings' rows.
 pub(crate) fn get<'a>(values: &'a [Row], key: &str) -> Option<&'a str> {
-    values.iter().find(|r| r.key == key).map(|r| r.detail.as_str())
+    values
+        .iter()
+        .find(|r| r.key == key)
+        .map(|r| r.detail.as_str())
 }
 fn listed(values: &[Row], key: &str) -> Vec<(String, String)> {
-    let json = values.iter().find(|r| r.key == key).map(|r| r.detail.as_str()).unwrap_or("");
+    let json = values
+        .iter()
+        .find(|r| r.key == key)
+        .map(|r| r.detail.as_str())
+        .unwrap_or("");
     serde_json::from_str::<Vec<serde_json::Value>>(json)
         .unwrap_or_default()
         .into_iter()
@@ -163,7 +210,10 @@ fn listed(values: &[Row], key: &str) -> Vec<(String, String)> {
 /// A setting's choices as (label, value written).
 pub(crate) fn options_of(key: &str, values: &[Row]) -> Vec<(String, String)> {
     if let Some(list) = fixed_options(key) {
-        return list.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+        return list
+            .iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect();
     }
     match key {
         "_language" => listed(values, "@languages"),
@@ -202,14 +252,18 @@ fn visible(row: &Item, values: &[Row]) -> bool {
         _ => "",
     };
     match key {
-        "download_throttle_rate" if matches!(row, Field(..)) => number(values, key).unwrap_or(0.) > 0.,
+        "download_throttle_rate" if matches!(row, Field(..)) => {
+            number(values, key).unwrap_or(0.) > 0.
+        }
         "restrict_auto_updates" => get(values, "default_app_update_behavior") == Some("3"),
         "restrict_auto_updates_start" | "restrict_auto_updates_end" => {
             get(values, "restrict_auto_updates") == Some("1")
         }
         "enable_shader_background_processing" => get(values, "enable_shader_precache") == Some("1"),
         "enable_avif_screenshots" => get(values, "save_uncompressed_screenshots") == Some("1"),
-        "download_peer_content" if matches!(row, Menu(..)) => get(values, key).is_some_and(|v| v != "0"),
+        "download_peer_content" if matches!(row, Menu(..)) => {
+            get(values, key).is_some_and(|v| v != "0")
+        }
         "overlay_fps_counter_fps_graph" => {
             number(values, "overlay_fps_counter_corner").unwrap_or(0.) > 0.
                 && number(values, "overlay_fps_counter_detail_level").unwrap_or(1.) > 1.
@@ -222,7 +276,9 @@ fn visible(row: &Item, values: &[Row]) -> bool {
         | "overlay_fps_counter_allow_km_driver"
         | "overlay_fps_counter_scale_factor"
         | "overlay_fps_counter_saturation_factor"
-        | "overlay_fps_counter_bgopacity" => number(values, "overlay_fps_counter_corner").unwrap_or(0.) > 0.,
+        | "overlay_fps_counter_bgopacity" => {
+            number(values, "overlay_fps_counter_corner").unwrap_or(0.) > 0.
+        }
         _ => true,
     }
 }
@@ -235,11 +291,31 @@ fn rows(page: u8) -> &'static [Item] {
             Menu("Voice Input Device", "", "voice_selected_mic", S),
             Button("", "", "Start Microphone Test", "", NO),
             Menu("Voice Output Device", "", "voice_selected_output", S),
-            Slider("Input volume/gain", "(My microphone)", "voice_input_gain", 0., 4., 0.05, 1.),
-            Slider("Output volume/gain", "(My friends)", "voice_output_gain", 0., 4., 0.05, 1.),
+            Slider(
+                "Input volume/gain",
+                "(My microphone)",
+                "voice_input_gain",
+                0.,
+                4.,
+                0.05,
+                1.,
+            ),
+            Slider(
+                "Output volume/gain",
+                "(My friends)",
+                "voice_output_gain",
+                0.,
+                4.,
+                0.05,
+                1.,
+            ),
             Bar("Voice Transmission Type", "", "voice_transmission_type", I),
             Button("Mute toggle hotkey assigned as", "", "None", "", NO),
-            Switch("Play a short sound on microphone toggle", "", "voice_ptt_sounds"),
+            Switch(
+                "Play a short sound on microphone toggle",
+                "",
+                "voice_ptt_sounds",
+            ),
             Bar(
                 "Voice Transmission Threshold",
                 "When your microphone is on, we won't transmit noise below this threshold:",
@@ -254,7 +330,12 @@ fn rows(page: u8) -> &'static [Item] {
             Button("Copy Voice Logs To Clipboard", "", "Copy", "", NO),
         ],
         7 => &[
-            Menu("Current Keyboard Theme", "Go to your Account Profile to claim your free keyboard themes!", "", S),
+            Menu(
+                "Current Keyboard Theme",
+                "Go to your Account Profile to claim your free keyboard themes!",
+                "",
+                S,
+            ),
             Button(
                 "Find More Keyboard Themes",
                 "Use your Steam Points to acquire more Keyboard Themes to customize your Steam experience.",
@@ -279,8 +360,23 @@ fn rows(page: u8) -> &'static [Item] {
             Field("Option 8", "controller_chat_radial_menu_option_7", S, false),
         ],
         8 => &[
-            Wide("UI Scale", "SMALLER TEXT|LARGER TEXT", "accessibility_desktop_ui_scale", 0.5, 2., 0.05),
-            Slider("Minimum Font Size", "", "accessibility_minimum_font_size", 8., 24., 1., 1.),
+            Wide(
+                "UI Scale",
+                "SMALLER TEXT|LARGER TEXT",
+                "accessibility_desktop_ui_scale",
+                0.5,
+                2.,
+                0.05,
+            ),
+            Slider(
+                "Minimum Font Size",
+                "",
+                "accessibility_minimum_font_size",
+                8.,
+                24.,
+                1.,
+                1.,
+            ),
             Switch(
                 "High Contrast Mode",
                 "Make Steam text, buttons and icons more distinct from the background.",
@@ -304,9 +400,17 @@ fn rows(page: u8) -> &'static [Item] {
                 "_toasts",
                 S,
             ),
-            Switch("Play a sound when a notification toast is displayed", "", "play_sound_on_toast"),
+            Switch(
+                "Play a sound when a notification toast is displayed",
+                "",
+                "play_sound_on_toast",
+            ),
             Cols("Client Notifications"),
-            Two("When I unlock an achievement", "achievement_notification_toast", "achievement_notification_sound"),
+            Two(
+                "When I unlock an achievement",
+                "achievement_notification_toast",
+                "achievement_notification_sound",
+            ),
             Two(
                 "When I connect or disconnect a controller",
                 "controllerconnect_notification_toast",
@@ -323,9 +427,21 @@ fn rows(page: u8) -> &'static [Item] {
                 "logged_in_as_user_notification_sound",
             ),
             Cols("Friend Notifications"),
-            Two("When a friend joins a game", "bNotifications_ShowIngame", "bSounds_PlayIngame"),
-            Two("When a friend comes online", "bNotifications_ShowOnline", "bSounds_PlayOnline"),
-            Two("When I receive a direct chat message", "bNotifications_ShowMessage", "bSounds_PlayMessage"),
+            Two(
+                "When a friend joins a game",
+                "bNotifications_ShowIngame",
+                "bSounds_PlayIngame",
+            ),
+            Two(
+                "When a friend comes online",
+                "bNotifications_ShowOnline",
+                "bSounds_PlayOnline",
+            ),
+            Two(
+                "When I receive a direct chat message",
+                "bNotifications_ShowMessage",
+                "bSounds_PlayMessage",
+            ),
             Two(
                 "When I receive a chat room notification",
                 "bNotifications_ShowChatRoomNotification",
@@ -364,10 +480,20 @@ fn rows(page: u8) -> &'static [Item] {
                 "",
                 S,
             ),
-            Menu("A publisher or developer I followed has released a demo", "", "", S),
+            Menu(
+                "A publisher or developer I followed has released a demo",
+                "",
+                "",
+                S,
+            ),
             Menu("Game-specific event notifications", "", "", S),
             Menu("A season pass I own ships new content", "", "", S),
-            Menu("A game I follow has shipped new content from their roadmap", "", "", S),
+            Menu(
+                "A game I follow has shipped new content from their roadmap",
+                "",
+                "",
+                S,
+            ),
             Head("Email Opt-out"),
             Switch(
                 "Opt out from all email marketing communications",
@@ -376,38 +502,91 @@ fn rows(page: u8) -> &'static [Item] {
             ),
         ],
         10 => &[
-            Sample("Append nicknames to friends' names", "bParenthesizeNicknames"),
-            Switch("Group friends together by game", "", "bCategorizeInGameFriendsByGame"),
-            Switch("Hide offline friends in custom categories", "", "bHideOfflineFriendsInTagGroups"),
-            Switch("Hide categorized friends in Online/Offline Friends", "", "bHideCategorizedFriends"),
-            Switch("Ignore 'Away' status when sorting friends", "", "bForceAlphabeticFriendSorting"),
-            Switch("Sign in to friends when Steam Client starts", "", "bSignIntoFriends"),
+            Sample(
+                "Append nicknames to friends' names",
+                "bParenthesizeNicknames",
+            ),
+            Switch(
+                "Group friends together by game",
+                "",
+                "bCategorizeInGameFriendsByGame",
+            ),
+            Switch(
+                "Hide offline friends in custom categories",
+                "",
+                "bHideOfflineFriendsInTagGroups",
+            ),
+            Switch(
+                "Hide categorized friends in Online/Offline Friends",
+                "",
+                "bHideCategorizedFriends",
+            ),
+            Switch(
+                "Ignore 'Away' status when sorting friends",
+                "",
+                "bForceAlphabeticFriendSorting",
+            ),
+            Switch(
+                "Sign in to friends when Steam Client starts",
+                "",
+                "bSignIntoFriends",
+            ),
             Switch(
                 "Enable Animated Avatars & Animated Avatar Frames in your Friends List and Chat",
                 "",
                 "bAnimatedAvatars",
             ),
-            Switch("Compact friends list & chat view", "", "bCompactFriendsList"),
+            Switch(
+                "Compact friends list & chat view",
+                "",
+                "bCompactFriendsList",
+            ),
             Switch("Compact favorite friends area", "", "bCompactQuickAccess"),
             Head("Chat"),
             Switch("Dock chats to the friends list", "", "bSingleWindowMode"),
-            Switch("Open a new window for new chats (rather than a tab)", "", "bAlwaysNewChatWindow"),
-            Switch("Don't embed images and other media in-line", "", "bDisableEmbedInlining"),
+            Switch(
+                "Open a new window for new chats (rather than a tab)",
+                "",
+                "bAlwaysNewChatWindow",
+            ),
+            Switch(
+                "Don't embed images and other media in-line",
+                "",
+                "bDisableEmbedInlining",
+            ),
             Switch(
                 "Remember my open chats",
                 "Restores tabs for chats that were previously open when you launch Steam. This option does not apply if Steam starts when your computer starts.",
                 "bRememberOpenChats",
             ),
-            Switch("Disable spellcheck in chat message entry", "", "bDisableSpellcheck"),
+            Switch(
+                "Disable spellcheck in chat message entry",
+                "",
+                "bDisableSpellcheck",
+            ),
             Switch("Disable animated room effects", "", "bDisableRoomEffects"),
             Button("Chat Filtering", "", "Manage", "eTextFilterSetting", 1),
             Bar("Chat Font Size", "", "nChatFontSize", I),
         ],
         11 => &[
-            Menu("Download region", "You must restart Steam for a change to take effect.", "download_region", I),
+            Menu(
+                "Download region",
+                "You must restart Steam for a change to take effect.",
+                "download_region",
+                I,
+            ),
             IntSwitch("Limit download speed", "", "download_throttle_rate", "1000"),
-            Field("Enter limit in kilobits per second", "download_throttle_rate", I, true),
-            Switch("Display download rates in bits per second", "", "download_rate_bits_per_s"),
+            Field(
+                "Enter limit in kilobits per second",
+                "download_throttle_rate",
+                I,
+                true,
+            ),
+            Switch(
+                "Display download rates in bits per second",
+                "",
+                "download_rate_bits_per_s",
+            ),
             Head("Game Updates"),
             Menu(
                 "Game update timing",
@@ -423,22 +602,41 @@ fn rows(page: u8) -> &'static [Item] {
                 "If this is enabled, Steam may initiate or continue downloading updates while you have a game or other Steam application running. You can also override this on a per-game basis in your library. Please note - downloading during gameplay can severely impact game performance on this device.",
                 "download_while_app_running",
             ),
-            Switch("Throttle downloads while streaming", "If this is enabled, Steam will limit download speed to maintain a high quality Steam Remote Play experience.", "download_throttle_while_streaming"),
-            Button("Clear Download Cache", "Clearing the download cache might resolve issues downloading or starting apps", "Clear Cache", "_clear_download_cache", NO),
+            Switch(
+                "Throttle downloads while streaming",
+                "If this is enabled, Steam will limit download speed to maintain a high quality Steam Remote Play experience.",
+                "download_throttle_while_streaming",
+            ),
+            Button(
+                "Clear Download Cache",
+                "Clearing the download cache might resolve issues downloading or starting apps",
+                "Clear Cache",
+                "_clear_download_cache",
+                NO,
+            ),
             IntSwitch(
                 "Game File Transfer over Local Network",
                 "If this is enabled, Steam allows to transfer game files from other PCs on your local network, reducing your Internet traffic while downloading or updating a game",
                 "download_peer_content",
                 "1",
             ),
-            Menu("Allow transfers from this device to", "", "download_peer_content", I),
+            Menu(
+                "Allow transfers from this device to",
+                "",
+                "download_peer_content",
+                I,
+            ),
             Head("Shader Pre-Caching"),
             Switch(
                 "Enable Shader Pre-caching",
                 " If enabled, Steam will collect shaders from your system when needed. Enabling this feature may slightly increase disk and bandwidth usage.",
                 "enable_shader_precache",
             ),
-            Switch("Allow background processing of Vulkan shaders", "", "enable_shader_background_processing"),
+            Switch(
+                "Allow background processing of Vulkan shaders",
+                "",
+                "enable_shader_background_processing",
+            ),
         ],
         12 => &[
             Switch(
@@ -454,11 +652,27 @@ fn rows(page: u8) -> &'static [Item] {
         ],
         13 => &[
             Head("The Steam Overlay"),
-            Switch("Enable the Steam Overlay while in-game", "", "enable_overlay"),
+            Switch(
+                "Enable the Steam Overlay while in-game",
+                "",
+                "enable_overlay",
+            ),
             Switch("Show toolbar as list view", "", "overlay_toolbar_list_view"),
-            Switch("Restore my previous browser tabs when starting a game", "", "overlay_restore_browser_tabs"),
-            Switch("Use the Big Picture Overlay when using a controller", "", "always_use_gamepadui_overlay"),
-            Switch("Scale Steam Overlay text and icons to match monitor settings", "", "overlay_scale_interface"),
+            Switch(
+                "Restore my previous browser tabs when starting a game",
+                "",
+                "overlay_restore_browser_tabs",
+            ),
+            Switch(
+                "Use the Big Picture Overlay when using a controller",
+                "",
+                "always_use_gamepadui_overlay",
+            ),
+            Switch(
+                "Scale Steam Overlay text and icons to match monitor settings",
+                "",
+                "overlay_scale_interface",
+            ),
             Button("Overlay shortcut key(s)", "", "Shift+Tab", "", NO),
             Field("Web browser home page", "web_browser_home", S, false),
             Button(
@@ -470,22 +684,86 @@ fn rows(page: u8) -> &'static [Item] {
             ),
             Button("Toolbar Preferences", "", "Toolbar Preferences", "", NO),
             Head("Overlay Performance Monitor"),
-            Note("The In-Game overlay is designed to help you understand your game and PC performance. It can render a variety of game and hardware performance information over a running game. Learn about the performance monitor numbers here."),
-            Menu("Show performance monitor", "", "overlay_fps_counter_corner", I),
-            Menu("Performance detail level", "", "overlay_fps_counter_detail_level", I),
+            Note(
+                "The In-Game overlay is designed to help you understand your game and PC performance. It can render a variety of game and hardware performance information over a running game. Learn about the performance monitor numbers here.",
+            ),
+            Menu(
+                "Show performance monitor",
+                "",
+                "overlay_fps_counter_corner",
+                I,
+            ),
+            Menu(
+                "Performance detail level",
+                "",
+                "overlay_fps_counter_detail_level",
+                I,
+            ),
             Button("Toggle performance monitor key(s)", "", "F9", "", NO),
-            Switch("Show FPS Avg/Min Graph", "", "overlay_fps_counter_fps_graph"),
-            Switch("Show CPU Utilization Per-Core Graph", "", "overlay_fps_counter_cpu_graph"),
-            Switch("Enable kernel driver based metrics (CPU Temperature)", "", "overlay_fps_counter_allow_km_driver"),
-            Slider("Text size scaling", "", "overlay_fps_counter_scale_factor", 0.2, 1.4, 0.1, 1.),
-            Slider("Text contrast/saturation", "", "overlay_fps_counter_saturation_factor", 0., 1., 0.1, 1.),
-            Slider("Background opacity", "", "overlay_fps_counter_bgopacity", 0., 1., 0.1, 1.),
+            Switch(
+                "Show FPS Avg/Min Graph",
+                "",
+                "overlay_fps_counter_fps_graph",
+            ),
+            Switch(
+                "Show CPU Utilization Per-Core Graph",
+                "",
+                "overlay_fps_counter_cpu_graph",
+            ),
+            Switch(
+                "Enable kernel driver based metrics (CPU Temperature)",
+                "",
+                "overlay_fps_counter_allow_km_driver",
+            ),
+            Slider(
+                "Text size scaling",
+                "",
+                "overlay_fps_counter_scale_factor",
+                0.2,
+                1.4,
+                0.1,
+                1.,
+            ),
+            Slider(
+                "Text contrast/saturation",
+                "",
+                "overlay_fps_counter_saturation_factor",
+                0.,
+                1.,
+                0.1,
+                1.,
+            ),
+            Slider(
+                "Background opacity",
+                "",
+                "overlay_fps_counter_bgopacity",
+                0.,
+                1.,
+                0.1,
+                1.,
+            ),
             Head("Screenshots"),
             Button("Take a screenshot", "", "F7", "", NO),
-            Switch("When a screenshot is taken, display a notification", "", "enable_screenshot_notification"),
-            Switch("When a screenshot is taken, play a sound", "", "enable_screenshot_sound"),
-            Switch("Save an external copy of my screenshots", "", "save_uncompressed_screenshots"),
-            Switch("Save external HDR screenshots as AVIF", "", "enable_avif_screenshots"),
+            Switch(
+                "When a screenshot is taken, display a notification",
+                "",
+                "enable_screenshot_notification",
+            ),
+            Switch(
+                "When a screenshot is taken, play a sound",
+                "",
+                "enable_screenshot_sound",
+            ),
+            Switch(
+                "Save an external copy of my screenshots",
+                "",
+                "save_uncompressed_screenshots",
+            ),
+            Switch(
+                "Save external HDR screenshots as AVIF",
+                "",
+                "enable_avif_screenshots",
+            ),
             Field("External screenshots folder", "screenshots_path", S, false),
             Head("More"),
             Menu(
@@ -502,15 +780,38 @@ fn rows(page: u8) -> &'static [Item] {
             ),
         ],
         14 => &[
-            Note("Use the Steam Families feature to enable library sharing, parental controls, and purchase requests for your family."),
+            Note(
+                "Use the Steam Families feature to enable library sharing, parental controls, and purchase requests for your family.",
+            ),
             Full("Create or Join a Steam Family"),
         ],
         16 => &[
             Head("Steam In-Game Voice Settings"),
-            Pick("Current Mic Name", "Select Device", "voice_mic_device_name", ""),
+            Pick(
+                "Current Mic Name",
+                "Select Device",
+                "voice_mic_device_name",
+                "",
+            ),
             Button("", "", "Start Microphone Test", "", NO),
-            Slider("Input volume/gain", "(My microphone)", "voice_mic_input_gain", 0., 1., 0.01, 100.),
-            Slider("Output volume/gain", "(My friends)", "voice_speaker_output_gain", 0., 1., 0.01, 100.),
+            Slider(
+                "Input volume/gain",
+                "(My microphone)",
+                "voice_mic_input_gain",
+                0.,
+                1.,
+                0.01,
+                100.,
+            ),
+            Slider(
+                "Output volume/gain",
+                "(My friends)",
+                "voice_speaker_output_gain",
+                0.,
+                1.,
+                0.01,
+                100.,
+            ),
         ],
         17 => &[
             Note("Select your recording mode:"),
@@ -543,10 +844,20 @@ fn rows(page: u8) -> &'static [Item] {
                 "Turns on an alternate layout for the home screen that highlights background art for the selected title in Recent Games.",
                 "library_home_big_art",
             ),
-            Switch("Show personalized store content on my Home", "", "show_store_content_on_home"),
+            Switch(
+                "Show personalized store content on my Home",
+                "",
+                "show_store_content_on_home",
+            ),
             Head("What's New Settings"),
-            Switch("Only show product updates in What's New", "", "library_whats_new_show_only_product_updates"),
-            Hint("You can select Options on an entry in the What's New carousel to show more or less from that game"),
+            Switch(
+                "Only show product updates in What's New",
+                "",
+                "library_whats_new_show_only_product_updates",
+            ),
+            Hint(
+                "You can select Options on an entry in the What's New carousel to show more or less from that game",
+            ),
         ],
         19 => &[
             Menu(
@@ -570,7 +881,11 @@ fn rows(page: u8) -> &'static [Item] {
                 "Prevents the automatic load of community content when viewing game details",
                 "library_disable_community_content",
             ),
-            Switch("Show game icons in the left column", "", "library_display_icon_in_game_list"),
+            Switch(
+                "Show game icons in the left column",
+                "",
+                "library_display_icon_in_game_list",
+            ),
             Switch(
                 "Ready to Play should include streamable games",
                 "Should the library include streamable games that aren't installed locally in Ready to Play and also show streaming by default for those games?",
@@ -581,33 +896,109 @@ fn rows(page: u8) -> &'static [Item] {
                 "",
                 "show_steam_deck_info",
             ),
-            Switch("Show number of copies in Steam Family library", "", "show_copy_count_in_library"),
+            Switch(
+                "Show number of copies in Steam Family library",
+                "",
+                "show_copy_count_in_library",
+            ),
             Head("Activate a product on Steam"),
-            Button("Add to Library", "Use a product code or CD Key to add a game", "Add game", "", NO),
+            Button(
+                "Add to Library",
+                "Use a product code or CD Key to add a game",
+                "Add game",
+                "",
+                NO,
+            ),
         ],
         20 => &[
-            Button("Mature Content", "Manage the mature content you might view on the Store and Community", "Manage", "", NO),
-            Button("Exclude from My Store", "Manage the types of products, tags, and specific titles you don't want to appear in your Store", "Manage", "", NO),
-            Button("Discovery Queue Content", "Customize your Discovery Queue by excluding some products", "Manage", "", NO),
-            Button("New On Steam Queue Content", "Customize your New On Steam Queue by excluding some products", "Manage", "", NO),
-            Button("Platform Preference", "Select your operating system(s) to exclude games you can't play from appearing in your Store", "Manage", "", NO),
-            Button("Steam Deck Feedback", "Allow Steam to occasionally ask about your experience playing games on the Steam Deck", "Manage", "", NO),
-            Button("Live Broadcasts", "Manage the visibility of developer broadcasts on their store pages", "Manage", "", NO),
+            Button(
+                "Mature Content",
+                "Manage the mature content you might view on the Store and Community",
+                "Manage",
+                "",
+                NO,
+            ),
+            Button(
+                "Exclude from My Store",
+                "Manage the types of products, tags, and specific titles you don't want to appear in your Store",
+                "Manage",
+                "",
+                NO,
+            ),
+            Button(
+                "Discovery Queue Content",
+                "Customize your Discovery Queue by excluding some products",
+                "Manage",
+                "",
+                NO,
+            ),
+            Button(
+                "New On Steam Queue Content",
+                "Customize your New On Steam Queue by excluding some products",
+                "Manage",
+                "",
+                NO,
+            ),
+            Button(
+                "Platform Preference",
+                "Select your operating system(s) to exclude games you can't play from appearing in your Store",
+                "Manage",
+                "",
+                NO,
+            ),
+            Button(
+                "Steam Deck Feedback",
+                "Allow Steam to occasionally ask about your experience playing games on the Steam Deck",
+                "Manage",
+                "",
+                NO,
+            ),
+            Button(
+                "Live Broadcasts",
+                "Manage the visibility of developer broadcasts on their store pages",
+                "Manage",
+                "",
+                NO,
+            ),
         ],
         21 => &[
-            Switch("Scale text and icons to match monitor settings (requires restart)", "", "enable_dpi_scaling"),
+            Switch(
+                "Scale text and icons to match monitor settings (requires restart)",
+                "",
+                "enable_dpi_scaling",
+            ),
             Switch("Run Steam when my computer starts", "", "run_at_startup"),
-            Switch("Start Steam in Big Picture Mode", "", "start_in_big_picture_mode"),
-            Switch("Ask which account to use each time Steam starts", "", "always_show_user_chooser"),
+            Switch(
+                "Start Steam in Big Picture Mode",
+                "",
+                "start_in_big_picture_mode",
+            ),
+            Switch(
+                "Ask which account to use each time Steam starts",
+                "",
+                "always_show_user_chooser",
+            ),
             Switch(
                 "Notify me about additions or changes to my games, new releases, and upcoming releases",
                 "",
                 "enable_marketing_messages",
             ),
             Head("Advanced"),
-            Switch("Enable smooth scrolling in web views (requires restart)", "", "smooth_scroll_webviews"),
-            Switch("Enable GPU accelerated rendering in web views (requires restart)", "", "enable_gpu_accelerated_webviews"),
-            Switch("Enable hardware video decoding, if supported (requires restart)", "", "enable_hardware_video_decoding"),
+            Switch(
+                "Enable smooth scrolling in web views (requires restart)",
+                "",
+                "smooth_scroll_webviews",
+            ),
+            Switch(
+                "Enable GPU accelerated rendering in web views (requires restart)",
+                "",
+                "enable_gpu_accelerated_webviews",
+            ),
+            Switch(
+                "Enable hardware video decoding, if supported (requires restart)",
+                "",
+                "enable_hardware_video_decoding",
+            ),
         ],
         // The headset-specific System page is laid out in settings.rs.
         101 => &[
@@ -621,7 +1012,13 @@ fn rows(page: u8) -> &'static [Item] {
         ],
         103 => &[
             Head("Advanced Settings"),
-            Button("Offline Mode", "There is no active Internet connection", "Enter Offline Mode", "", NO),
+            Button(
+                "Offline Mode",
+                "There is no active Internet connection",
+                "Enter Offline Mode",
+                "",
+                NO,
+            ),
             Button("HTTP Proxy", "", "None", "", NO),
             Button("Delete Web Browser Data", "", "Delete", "", NO),
         ],
@@ -665,7 +1062,11 @@ fn tall(row: Item) -> i32 {
     }
 }
 fn shown(page: u8, values: &[Row]) -> Vec<Item> {
-    rows(page).iter().copied().filter(|r| visible(r, values)).collect()
+    rows(page)
+        .iter()
+        .copied()
+        .filter(|r| visible(r, values))
+        .collect()
 }
 
 /// How tall the web copy's own rows under a headset page are.
@@ -685,15 +1086,25 @@ impl Panel {
         if let Some(r) = self.rows.iter_mut().find(|r| r.key == key) {
             r.detail = value.into();
         } else {
-            self.rows.push(Row { key: key.into(), detail: value.into(), ..Default::default() });
+            self.rows.push(Row {
+                key: key.into(),
+                detail: value.into(),
+                ..Default::default()
+            });
         }
     }
     /// The laser is at `x` on a Steam slider's track.
     pub(crate) fn steam_slide_to(&mut self, x: f32) {
-        let Some(d) = self.steam_drag.clone() else { return };
+        let Some(d) = self.steam_drag.clone() else {
+            return;
+        };
         let t = ((x - d.track.0 as f32 - 24.) / (d.track.2 - 48) as f32).clamp(0., 1.);
         let raw = d.min + t * (d.max - d.min);
-        let q = if d.step > 0. { ((raw / d.step).round() * d.step).clamp(d.min, d.max) } else { raw };
+        let q = if d.step > 0. {
+            ((raw / d.step).round() * d.step).clamp(d.min, d.max)
+        } else {
+            raw
+        };
         let text = if q.fract().abs() < 1e-4 {
             format!("{}", q.round() as i64)
         } else {
@@ -732,7 +1143,11 @@ impl Panel {
                 y += tall(row);
             }
         });
-        p.scrollbar(Rect(RIGHT + 5, area.1, 4, area.3 - 12), self.scroll, self.scroll_max);
+        p.scrollbar(
+            Rect(RIGHT + 5, area.1, 4, area.3 - 12),
+            self.scroll,
+            self.scroll_max,
+        );
     }
     /// The text field across the page, with the on-screen keyboard under it.
     fn steam_editor(&mut self, p: &Pen, t: &SteamText) {
@@ -746,18 +1161,37 @@ impl Panel {
             from += t.value[from..].chars().next().map_or(1, char::len_utf8);
         }
         let text = &t.value[from..];
-        p.label(Rect(field.0 + 18, field.1, room + 20, field.3), 18, LIGHT, text);
+        p.label(
+            Rect(field.0 + 18, field.1, room + 20, field.3),
+            18,
+            LIGHT,
+            text,
+        );
         let w = p.width(18, false, text);
         p.block(Rect(field.0 + 20 + w, field.1 + 12, 2, 22), BLUE);
         let y0 = TOP + 96;
         let rows = match (self.symbols, self.shift) {
             (true, _) => ["1234567890", "$%^()+=[]{", "}\\|;:'\",<\u{8}", ">~`_#."],
-            (_, true) => ["1234567890", "QWERTYUIOP", "ASDFGHJKL\u{8}", "\u{e}ZXCVBNM._"],
-            _ => ["1234567890", "qwertyuiop", "asdfghjkl\u{8}", "\u{e}zxcvbnm._"],
+            (_, true) => [
+                "1234567890",
+                "QWERTYUIOP",
+                "ASDFGHJKL\u{8}",
+                "\u{e}ZXCVBNM._",
+            ],
+            _ => [
+                "1234567890",
+                "qwertyuiop",
+                "asdfghjkl\u{8}",
+                "\u{e}zxcvbnm._",
+            ],
         };
         for (line, chars) in rows.into_iter().enumerate() {
             for (col, ch) in chars.chars().enumerate() {
-                self.key(p, Rect(X + col as i32 * 66, y0 + line as i32 * 54, 60, 46), ch);
+                self.key(
+                    p,
+                    Rect(X + col as i32 * 66, y0 + line as i32 * 54, 60, 46),
+                    ch,
+                );
             }
         }
         let y = y0 + 4 * 54;
@@ -766,14 +1200,32 @@ impl Panel {
             self.key(p, Rect(X + 66 + i as i32 * 66, y, 60, 46), ch);
         }
         self.key(p, Rect(X + 594, y, 126, 46), ' ');
-        self.button(p, Rect(X, y + 52, 200, 42), kit::Look::Plain, None, "Cancel", SteamCancel);
-        self.button(p, Rect(X + 214, y + 52, 440, 42), kit::Look::Primary, None, "Save", SteamSave);
+        self.button(
+            p,
+            Rect(X, y + 52, 200, 42),
+            kit::Look::Plain,
+            None,
+            "Cancel",
+            SteamCancel,
+        );
+        self.button(
+            p,
+            Rect(X + 214, y + 52, 440, 42),
+            kit::Look::Primary,
+            None,
+            "Save",
+            SteamSave,
+        );
     }
     /// A menu's choices, over the page.
     pub(crate) fn steam_sheet_popup(&mut self, p: &Pen) {
-        let Some(sheet) = self.steam_sheet.clone() else { return };
+        let Some(sheet) = self.steam_sheet.clone() else {
+            return;
+        };
         let raw = get(&self.rows, sheet.key).map(str::to_string);
-        let now = raw.as_deref().and_then(|r| sheet.options.iter().position(|(_, v)| v == r));
+        let now = raw
+            .as_deref()
+            .and_then(|r| sheet.options.iter().position(|(_, v)| v == r));
         let list: Vec<(String, Command)> = sheet
             .options
             .iter()
@@ -781,7 +1233,9 @@ impl Panel {
             .map(|(i, (label, _))| (label.clone(), Command::SteamPick(i)))
             .collect();
         let title = sheet.title;
-        self.picker(p, title, &list, now, Command::SteamClose, |_, _, _, _| false);
+        self.picker(p, title, &list, now, Command::SteamClose, |_, _, _, _| {
+            false
+        });
     }
     /// One row and its control.
     pub(crate) fn steam_row(&mut self, p: &Pen, page: u8, row: Item, y: i32) {
@@ -794,7 +1248,14 @@ impl Panel {
             Cols(name) => {
                 p.title(Rect(X, y + 4, WIDE, 30), 12, 0xdcdedf, name);
                 for (cx, word) in [(right - 146, "SHOW TOAST"), (right - 24, "PLAY SOUND")] {
-                    p.spaced(Rect(cx - 60, y + 22, 120, 16), 9, 0xdcdedf, 0.4, Align::Center, word);
+                    p.spaced(
+                        Rect(cx - 60, y + 22, 120, 16),
+                        9,
+                        0xdcdedf,
+                        0.4,
+                        Align::Center,
+                        word,
+                    );
                 }
                 return;
             }
@@ -824,7 +1285,14 @@ impl Panel {
         let h = tall(row) - 6;
         p.round(Rect(X, y, WIDE, h), RAISED, 2);
         let (name, what) = match row {
-            Switch(n, w, _) | IntSwitch(n, w, ..) | Menu(n, w, ..) | Button(n, w, ..) | Slider(n, w, ..) | Radio(n, w, ..) | Bar(n, w, ..) | Wide(n, w, ..) => (n, w),
+            Switch(n, w, _)
+            | IntSwitch(n, w, ..)
+            | Menu(n, w, ..)
+            | Button(n, w, ..)
+            | Slider(n, w, ..)
+            | Radio(n, w, ..)
+            | Bar(n, w, ..)
+            | Wide(n, w, ..) => (n, w),
             Field(n, ..) | Two(n, ..) | Info(n, _) | Pick(n, ..) | Sample(n, ..) => (n, ""),
             Head(_) | Cols(_) | Note(_) | Full(_) | Hint(_) => return,
         };
@@ -834,7 +1302,9 @@ impl Panel {
             _ if emailed => right - X - 12 - 170,
             Switch(..) | IntSwitch(..) | Sample(..) => right - X - 12 - 60 - lead,
             Menu(..) => right - X - 12 - 310 - lead,
-            Button(_, _, word, ..) => (right - X - 12 - (p.width(13, true, word) + 48).max(160) - 20).max(380 - lead),
+            Button(_, _, word, ..) => {
+                (right - X - 12 - (p.width(13, true, word) + 48).max(160) - 20).max(380 - lead)
+            }
             _ => 380 - lead,
         };
         let control_w = match row {
@@ -846,7 +1316,11 @@ impl Panel {
             _ => 12,
         };
         let bar_card = matches!(row, Bar(..) | Wide(..) | Pick(..) | Sample(..));
-        let name_y = if what.is_empty() && !bar_card { y + (h - 20) / 2 } else { y + 12 };
+        let name_y = if what.is_empty() && !bar_card {
+            y + (h - 20) / 2
+        } else {
+            y + 12
+        };
         let heading = match row {
             Switch("Enable Shader Pre-caching", ..) => {
                 let mb = get(&self.rows, "shader_precached_size").unwrap_or("0");
@@ -862,18 +1336,50 @@ impl Panel {
             _ => name.to_string(),
         };
         if emailed && p.width(13, false, &heading) > name_w {
-            p.wrap(Rect(X + 12, y + 8, name_w, 40), 13, 0xffffff, 18, 2, &heading);
+            p.wrap(
+                Rect(X + 12, y + 8, name_w, 40),
+                13,
+                0xffffff,
+                18,
+                2,
+                &heading,
+            );
         } else {
-            let size = if p.width(13, false, &heading) > name_w { 12 } else { 13 };
-            p.label(Rect(X + 12 + lead, name_y, name_w, 20), size, 0xffffff, &heading);
+            let size = if p.width(13, false, &heading) > name_w {
+                12
+            } else {
+                13
+            };
+            p.label(
+                Rect(X + 12 + lead, name_y, name_w, 20),
+                size,
+                0xffffff,
+                &heading,
+            );
         }
         if !what.is_empty() && !matches!(row, Wide(..)) {
-            let w = if bar_card { WIDE - 24 - 80 - lead } else { (right - control_w - (X + 12 + lead) - 12).max(200) };
+            let w = if bar_card {
+                WIDE - 24 - 80 - lead
+            } else {
+                (right - control_w - (X + 12 + lead) - 12).max(200)
+            };
             let long = p.width(11, false, what) > w;
             if long {
-                p.wrap(Rect(X + 12 + lead, y + 34, w, 30), 11, 0xb8bcbf, 14, 2, what);
+                p.wrap(
+                    Rect(X + 12 + lead, y + 34, w, 30),
+                    11,
+                    0xb8bcbf,
+                    14,
+                    2,
+                    what,
+                );
             } else {
-                p.label(Rect(X + 12 + lead, y + if bar_card { 34 } else { 36 }, w, 16), 11, 0xb8bcbf, what);
+                p.label(
+                    Rect(X + 12 + lead, y + if bar_card { 34 } else { 36 }, w, 16),
+                    11,
+                    0xb8bcbf,
+                    what,
+                );
             }
         }
         let mid = y + h / 2;
@@ -893,8 +1399,18 @@ impl Panel {
                     p.round(chip, 0x2f8f6a, 2);
                     p.put(chip, 16, 0xffffff, true, Align::Center, "U");
                     p.block(Rect(chip.right(), chip.1, 2, chip.3), 0x4cb4ff);
-                    p.label(Rect(chip.right() + 10, chip.1 + 2, 200, 16), 12, 0x4cb4ff, "Nickname *");
-                    p.label(Rect(chip.right() + 10, chip.1 + 20, 200, 14), 10, 0x4cb4ff, "Online");
+                    p.label(
+                        Rect(chip.right() + 10, chip.1 + 2, 200, 16),
+                        12,
+                        0x4cb4ff,
+                        "Nickname *",
+                    );
+                    p.label(
+                        Rect(chip.right() + 10, chip.1 + 20, 200, 14),
+                        10,
+                        0x4cb4ff,
+                        "Online",
+                    );
                 }
             }
             Switch(..) | Sample(..) => {
@@ -909,14 +1425,24 @@ impl Panel {
             IntSwitch(_, _, key, on_value) if !key.is_empty() => {
                 let on = get(&self.rows, key).is_some_and(|v| v != "0");
                 let rect = Rect(right - 38, mid - 10, 38, 20);
-                self.toggle(p, rect, SteamPut(key, if on { "0" } else { on_value }, I.code()), on);
+                self.toggle(
+                    p,
+                    rect,
+                    SteamPut(key, if on { "0" } else { on_value }, I.code()),
+                    on,
+                );
             }
             IntSwitch(..) => {}
             Two(_, toast_key, sound_key) => {
                 for (cx, key) in [(right - 146, toast_key), (right - 24, sound_key)] {
                     let on = get(&self.rows, key) == Some("1");
                     let rect = Rect(cx - 19, mid - 10, 38, 20);
-                    self.toggle(p, rect, SteamPut(key, if on { "0" } else { "1" }, B.code()), on);
+                    self.toggle(
+                        p,
+                        rect,
+                        SteamPut(key, if on { "0" } else { "1" }, B.code()),
+                        on,
+                    );
                 }
             }
             Radio(_, _, key, value, kind) if !key.is_empty() => {
@@ -927,7 +1453,12 @@ impl Panel {
                     p.round(r, mix(RAISED, 0xffffff, 0.06), 2);
                 }
                 p.circle(X + 22, mid, 9, if on { BLUE } else { CONTROL });
-                p.circle(X + 22, mid, if on { 4 } else { 6 }, if on { ink } else { RAISED });
+                p.circle(
+                    X + 22,
+                    mid,
+                    if on { 4 } else { 6 },
+                    if on { ink } else { RAISED },
+                );
                 if on {
                     p.circle(X + 22, mid, 4, ink);
                 }
@@ -938,17 +1469,33 @@ impl Panel {
             Slider(_, _, key, min, max, step, scale) if !key.is_empty() => {
                 let raw = get(&self.rows, key).and_then(|v| v.parse::<f32>().ok());
                 let v = raw.unwrap_or(min);
-                let t = if max > min { ((v - min) / (max - min)).clamp(0., 1.) } else { 0. };
+                let t = if max > min {
+                    ((v - min) / (max - min)).clamp(0., 1.)
+                } else {
+                    0.
+                };
                 let r = Rect(right - 250, mid - 14, 250, 28);
-                let hot = self.zone(r, SteamSlide(key, F.code(), min, max, step)) || self.steam_drag_key() == Some(key);
+                let hot = self.zone(r, SteamSlide(key, F.code(), min, max, step))
+                    || self.steam_drag_key() == Some(key);
                 let x = r.0 + 24 + (t * (r.2 - 48) as f32).round() as i32;
                 let (from, long) = (r.0 + 12, r.2 - 24);
                 let cy = mid;
                 p.shade(Rect(from, cy - 3, long, 6), 0xffffff, 0.15, 3);
                 p.round(Rect(from, cy - 3, (x - from).max(6), 6), BLUE, 3);
                 p.circle(x, cy, if hot { 13 } else { 11 }, ink);
-                let shown = if v * scale >= 10. { format!("{:.0}", v * scale) } else { format!("{}", (v * scale * 100.).round() / 100.) };
-                p.put(Rect(r.0 - 72, cy - 10, 64, 20), 13, 0xb8bcbf, false, Align::Right, &shown);
+                let shown = if v * scale >= 10. {
+                    format!("{:.0}", v * scale)
+                } else {
+                    format!("{}", (v * scale * 100.).round() / 100.)
+                };
+                p.put(
+                    Rect(r.0 - 72, cy - 10, 64, 20),
+                    13,
+                    0xb8bcbf,
+                    false,
+                    Align::Right,
+                    &shown,
+                );
             }
             Slider(..) => {
                 p.shade(Rect(right - 238, mid - 3, 226, 6), 0xffffff, 0.15, 3);
@@ -956,17 +1503,36 @@ impl Panel {
             Wide(_, ends, key, min, max, step) if !key.is_empty() => {
                 let raw = get(&self.rows, key).and_then(|v| v.parse::<f32>().ok());
                 let v = raw.unwrap_or(min);
-                let t = if max > min { ((v - min) / (max - min)).clamp(0., 1.) } else { 0. };
+                let t = if max > min {
+                    ((v - min) / (max - min)).clamp(0., 1.)
+                } else {
+                    0.
+                };
                 let (from, to) = (X + 12, right);
                 let r = Rect(from, y + 46, to - from, 28);
-                let hot = self.zone(r, SteamSlide(key, F.code(), min, max, step)) || self.steam_drag_key() == Some(key);
+                let hot = self.zone(r, SteamSlide(key, F.code(), min, max, step))
+                    || self.steam_drag_key() == Some(key);
                 p.round(Rect(from, y + 57, to - from, 6), 0x3a3e46, 3);
                 let x = from + 24 + (t * (to - from - 48) as f32).round() as i32;
                 p.round(Rect(from, y + 57, (x - from).max(6), 6), BLUE, 3);
                 p.circle(x, y + 60, if hot { 13 } else { 11 }, ink);
                 let (left, far) = ends.split_once('|').unwrap_or((ends, ""));
-                p.spaced(Rect(from, y + 74, 200, 14), 9, 0xa8adb3, 0.4, Align::Left, left);
-                p.spaced(Rect(to - 200, y + 74, 200, 14), 9, 0xa8adb3, 0.4, Align::Right, far);
+                p.spaced(
+                    Rect(from, y + 74, 200, 14),
+                    9,
+                    0xa8adb3,
+                    0.4,
+                    Align::Left,
+                    left,
+                );
+                p.spaced(
+                    Rect(to - 200, y + 74, 200, 14),
+                    9,
+                    0xa8adb3,
+                    0.4,
+                    Align::Right,
+                    far,
+                );
             }
             Wide(..) => {}
             Bar(_, _, key, kind) if !key.is_empty() => {
@@ -977,22 +1543,48 @@ impl Panel {
                 let chosen = raw
                     .as_deref()
                     .and_then(|r| fixed.iter().position(|(_, v)| *v == r))
-                    .unwrap_or(if key == "voice_noise_gate" || key == "nChatFontSize" { 1 } else { 0 });
+                    .unwrap_or(if key == "voice_noise_gate" || key == "nChatFontSize" {
+                        1
+                    } else {
+                        0
+                    });
                 let w = strip.2 / fixed.len().max(1) as i32;
                 for (i, (label, value)) in fixed.iter().enumerate() {
                     let cell = Rect(strip.0 + i as i32 * w, strip.1, w, strip.3);
                     let on = self.zone(cell, SteamPut(key, value, kind.code()));
                     let lit = i == chosen;
                     if lit {
-                        p.round(Rect(cell.0 + 3, cell.1 + 3, cell.2 - 6, cell.3 - 6), if on { FOCUS } else { BLUE }, 1);
+                        p.round(
+                            Rect(cell.0 + 3, cell.1 + 3, cell.2 - 6, cell.3 - 6),
+                            if on { FOCUS } else { BLUE },
+                            1,
+                        );
                     } else if on {
-                        p.round(Rect(cell.0 + 3, cell.1 + 3, cell.2 - 6, cell.3 - 6), FOCUS, 1);
+                        p.round(
+                            Rect(cell.0 + 3, cell.1 + 3, cell.2 - 6, cell.3 - 6),
+                            FOCUS,
+                            1,
+                        );
                     }
                     let ink = if on || lit { 0xffffff } else { 0xa8adb3 };
                     match label.split_once(" (") {
                         Some((a, b)) => {
-                            p.put(Rect(cell.0, cell.1 + 2, cell.2, 15), 11, ink, false, Align::Center, a);
-                            p.put(Rect(cell.0, cell.1 + 16, cell.2, 15), 11, ink, false, Align::Center, &format!("({b}"));
+                            p.put(
+                                Rect(cell.0, cell.1 + 2, cell.2, 15),
+                                11,
+                                ink,
+                                false,
+                                Align::Center,
+                                a,
+                            );
+                            p.put(
+                                Rect(cell.0, cell.1 + 16, cell.2, 15),
+                                11,
+                                ink,
+                                false,
+                                Align::Center,
+                                &format!("({b}"),
+                            );
                         }
                         None => {
                             p.put(cell, 12, ink, false, Align::Center, label);
@@ -1001,51 +1593,96 @@ impl Panel {
                 }
             }
             Bar(..) => {
-                p.round(Rect(X + 12, y + h - 46, WIDE - 24, 34), mix(RAISED, 0x000000, 0.25), 2);
+                p.round(
+                    Rect(X + 12, y + h - 46, WIDE - 24, 34),
+                    mix(RAISED, 0x000000, 0.25),
+                    2,
+                );
             }
             Pick(_, word, key, list) => {
                 let r = Rect(X, y + h - 50, WIDE, 40);
                 if !list.is_empty() && !key.is_empty() {
                     let raw = get(&self.rows, key).map(str::to_string);
                     let current = option_label(key, &self.rows, raw.as_deref());
-                    p.put(Rect(right - 320, y + 12, 320, 20), 13, LIGHT, false, Align::Right, &current);
+                    p.put(
+                        Rect(right - 320, y + 12, 320, 20),
+                        13,
+                        LIGHT,
+                        false,
+                        Align::Right,
+                        &current,
+                    );
                     let on = self.zone(r, SteamSheet(key, name, S.code()));
                     let (back, ink) = if on { (FOCUS, INK) } else { (CONTROL, LIGHT) };
                     p.round(r, back, 2);
                     p.put(r, 14, ink, false, Align::Center, word);
                 } else {
                     if let Some(v) = get(&self.rows, key).filter(|v| !v.is_empty()) {
-                        p.put(Rect(right - 320, y + 12, 320, 20), 13, LIGHT, false, Align::Right, v);
+                        p.put(
+                            Rect(right - 320, y + 12, 320, 20),
+                            13,
+                            LIGHT,
+                            false,
+                            Align::Right,
+                            v,
+                        );
                     }
                     p.round(r, CONTROL, 2);
                     p.put(r, 14, 0xb8bcbf, false, Align::Center, word);
                 }
             }
             Info(_, text) => {
-                p.put(Rect(right - 300, mid - 10, 300, 20), 14, mix(RAISED, 0xffffff, 0.5), false, Align::Right, text);
+                p.put(
+                    Rect(right - 300, mid - 10, 300, 20),
+                    14,
+                    mix(RAISED, 0xffffff, 0.5),
+                    false,
+                    Align::Right,
+                    text,
+                );
             }
             Menu(_, _, key, kind) if !key.is_empty() => {
-                let r = if emailed { Rect(right - 160, mid - 18, 160, 36) } else { Rect(right - 300, mid - 20, 300, 40) };
+                let r = if emailed {
+                    Rect(right - 160, mid - 18, 160, 36)
+                } else {
+                    Rect(right - 300, mid - 20, 300, 40)
+                };
                 let raw = get(&self.rows, key).map(str::to_string);
                 let text = option_label(key, &self.rows, raw.as_deref());
                 let on = self.zone(r, SteamSheet(key, name, kind.code()));
                 let (back, ink) = if on { (FOCUS, INK) } else { (CONTROL, LIGHT) };
                 p.round(r, back, 2);
-                p.label(Rect(r.0 + 16, r.1, r.2 - 44, r.3), if emailed { 12 } else { 15 }, ink, &text);
+                p.label(
+                    Rect(r.0 + 16, r.1, r.2 - 44, r.3),
+                    if emailed { 12 } else { 15 },
+                    ink,
+                    &text,
+                );
                 p.icon(r.right() - 22, mid, Icon::Down, ink, back);
             }
             Menu(_, _, key, _) => {
                 let small = emailed;
-                let r = if small { Rect(right - 160, mid - 18, 160, 36) } else { Rect(right - 300, mid - 20, 300, 40) };
+                let r = if small {
+                    Rect(right - 160, mid - 18, 160, 36)
+                } else {
+                    Rect(right - 300, mid - 20, 300, 40)
+                };
                 p.round(r, CONTROL, 2);
                 let fallback = match (page, name) {
                     (9, _) if emailed => "Email",
                     (7, "Haptics") => "Medium",
-                    (7, "Initial Location (Desktop)" | "Initial Location (Overlay)") => "Center Bottom",
+                    (7, "Initial Location (Desktop)" | "Initial Location (Overlay)") => {
+                        "Center Bottom"
+                    }
                     (7, "Current Keyboard Theme") => "Default Theme",
                     _ => "—",
                 };
-                p.label(Rect(r.0 + 16, r.1, r.2 - 40, r.3), if small { 12 } else { 15 }, 0xb8bcbf, fallback);
+                p.label(
+                    Rect(r.0 + 16, r.1, r.2 - 40, r.3),
+                    if small { 12 } else { 15 },
+                    0xb8bcbf,
+                    fallback,
+                );
                 if key.is_empty() {
                     p.icon(r.right() - 22, mid, Icon::Down, 0xb8bcbf, CONTROL);
                 }
@@ -1054,14 +1691,23 @@ impl Panel {
                 let r = Rect(right - 250, mid - 20, 250, 40);
                 let mut raw = get(&self.rows, key).map(str::to_string);
                 // Steam keeps the limit in kbit/s: shown in KB/s when rates are not shown in bits
-                if key == "download_throttle_rate" && get(&self.rows, "download_rate_bits_per_s") != Some("1") {
-                    raw = raw.and_then(|v| v.parse::<i64>().ok()).map(|v| (v / 8).to_string());
+                if key == "download_throttle_rate"
+                    && get(&self.rows, "download_rate_bits_per_s") != Some("1")
+                {
+                    raw = raw
+                        .and_then(|v| v.parse::<i64>().ok())
+                        .map(|v| (v / 8).to_string());
                 }
                 let on = self.zone(r, SteamField(key, name, kind.code(), numeric));
                 let (back, ink) = if on { (FOCUS, INK) } else { (CONTROL, LIGHT) };
                 p.round(r, back, 2);
                 let text = raw.as_deref().unwrap_or("");
-                p.label(Rect(r.0 + 16, r.1, r.2 - 32, r.3), 14, if text.is_empty() { 0x8a9096 } else { ink }, text);
+                p.label(
+                    Rect(r.0 + 16, r.1, r.2 - 32, r.3),
+                    14,
+                    if text.is_empty() { 0x8a9096 } else { ink },
+                    text,
+                );
             }
             Field(..) => {}
             Button(label, _, word, target, kind) => {
@@ -1074,7 +1720,11 @@ impl Panel {
                     p.round(r, CONTROL, 2);
                     p.put(r, 13, 0xb8bcbf, true, Align::Center, word);
                 } else {
-                    let cmd = if kind == NO { SteamAct(target) } else { SteamSheet(target, label, kind) };
+                    let cmd = if kind == NO {
+                        SteamAct(target)
+                    } else {
+                        SteamSheet(target, label, kind)
+                    };
                     let on = self.zone(r, cmd);
                     let (back, ink) = if on { (FOCUS, INK) } else { (CONTROL, LIGHT) };
                     p.round(r, back, 2);
@@ -1091,7 +1741,11 @@ impl Panel {
 
 #[test]
 fn a_rows_value_comes_from_steams_key() {
-    let row = |k: &str, v: &str| Row { key: k.into(), detail: v.into(), ..Default::default() };
+    let row = |k: &str, v: &str| Row {
+        key: k.into(),
+        detail: v.into(),
+        ..Default::default()
+    };
     let values = [
         row("enable_overlay", "1"),
         row("voice_speaker_output_gain", "0.5"),
@@ -1101,25 +1755,58 @@ fn a_rows_value_comes_from_steams_key() {
         row("disable_all_toasts", "0"),
         row("disable_toasts_in_game", "1"),
         row("download_region", "14"),
-        row("@regions", "[{\"id\":14,\"label\":\"Vienna\"},{\"id\":2,\"label\":\"London\"}]"),
+        row(
+            "@regions",
+            "[{\"id\":14,\"label\":\"Vienna\"},{\"id\":2,\"label\":\"London\"}]",
+        ),
     ];
     assert_eq!(get(&values, "enable_overlay"), Some("1"));
     assert_eq!(get(&values, "voice_speaker_output_gain"), Some("0.5"));
-    assert_eq!(get(&values, "controller_chat_radial_menu_option_2"), Some("gg"));
+    assert_eq!(
+        get(&values, "controller_chat_radial_menu_option_2"),
+        Some("gg")
+    );
     assert_eq!(get(&values, "run_at_startup"), None);
-    assert_eq!(option_label("overlay_fps_counter_corner", &values, Some("5")), "Top-center");
-    assert_eq!(option_label("overlay_fps_counter_corner", &values, Some("0")), "Off");
-    assert_eq!(option_label("overlay_fps_counter_detail_level", &values, Some("3")), "FPS Details, CPU & GPU Utilization");
-    assert_eq!(option_label("_toasts", &values, Some("01")), "When I'm not in-game");
-    assert_eq!(option_label("download_region", &values, Some("14")), "Vienna");
-    assert_eq!(option_label("download_region", &values, Some("99")), "Vienna");
-    assert_eq!(option_label("server_ping_rate", &values, Some("0")), "Automatic (?)");
+    assert_eq!(
+        option_label("overlay_fps_counter_corner", &values, Some("5")),
+        "Top-center"
+    );
+    assert_eq!(
+        option_label("overlay_fps_counter_corner", &values, Some("0")),
+        "Off"
+    );
+    assert_eq!(
+        option_label("overlay_fps_counter_detail_level", &values, Some("3")),
+        "FPS Details, CPU & GPU Utilization"
+    );
+    assert_eq!(
+        option_label("_toasts", &values, Some("01")),
+        "When I'm not in-game"
+    );
+    assert_eq!(
+        option_label("download_region", &values, Some("14")),
+        "Vienna"
+    );
+    assert_eq!(
+        option_label("download_region", &values, Some("99")),
+        "Vienna"
+    );
+    assert_eq!(
+        option_label("server_ping_rate", &values, Some("0")),
+        "Automatic (?)"
+    );
 }
 #[test]
 fn rows_wait_on_what_steam_holds() {
-    let row = |k: &str, v: &str| Row { key: k.into(), detail: v.into(), ..Default::default() };
+    let row = |k: &str, v: &str| Row {
+        key: k.into(),
+        detail: v.into(),
+        ..Default::default()
+    };
     let field = |values: &[Row]| {
-        shown(11, values).iter().any(|r| matches!(r, Field(_, "download_throttle_rate", ..)))
+        shown(11, values)
+            .iter()
+            .any(|r| matches!(r, Field(_, "download_throttle_rate", ..)))
     };
     assert!(!field(&[row("download_throttle_rate", "0")]));
     assert!(field(&[row("download_throttle_rate", "1000")]));
@@ -1129,10 +1816,22 @@ fn rows_wait_on_what_steam_holds() {
             _ => false,
         })
     };
-    assert!(!perf(&[row("overlay_fps_counter_corner", "0")], "overlay_fps_counter_scale_factor"));
-    assert!(perf(&[row("overlay_fps_counter_corner", "1")], "overlay_fps_counter_scale_factor"));
-    assert!(!perf(&[row("overlay_fps_counter_corner", "0")], "overlay_fps_counter_detail_level"));
-    assert!(perf(&[row("overlay_fps_counter_corner", "0")], "steam_networking_share_ip"));
+    assert!(!perf(
+        &[row("overlay_fps_counter_corner", "0")],
+        "overlay_fps_counter_scale_factor"
+    ));
+    assert!(perf(
+        &[row("overlay_fps_counter_corner", "1")],
+        "overlay_fps_counter_scale_factor"
+    ));
+    assert!(!perf(
+        &[row("overlay_fps_counter_corner", "0")],
+        "overlay_fps_counter_detail_level"
+    ));
+    assert!(perf(
+        &[row("overlay_fps_counter_corner", "0")],
+        "steam_networking_share_ip"
+    ));
 }
 #[test]
 fn every_one_of_steams_pages_but_storage_has_its_rows() {

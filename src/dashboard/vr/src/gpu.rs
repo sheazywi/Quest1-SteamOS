@@ -1,3 +1,6 @@
+//! Vulkan renderer: copies each painted page into a device image and hands it to the
+//! compositor bridge (`submit`). The bridge C library supplies the required device
+//! extensions, picks the output device and presents the image.
 use super::{H, Result, TEX_W as W, memory::Frame};
 use ash::{
     Device, Entry, Instance,
@@ -5,11 +8,17 @@ use ash::{
 };
 use std::ffi::{CString, c_char};
 
+/// Pixel format of the shared image: 8-bit BGRA, matching the Cairo surface.
 pub const FORMAT: vk::Format = vk::Format::B8G8R8A8_UNORM;
 const FAIL: vk::Result = vk::Result::ERROR_INITIALIZATION_FAILED;
+/// Bridge C API (provided by the compositor bridge linked into the panel binary).
 unsafe extern "C" {
+    /// Writes the required device extension names for `gpu` (or the instance when 0) into
+    /// `out`; returns the length.
     fn extensions(gpu: u64, out: *mut c_char, size: u32) -> u32;
+    /// The compositor's Vulkan physical device handle, or 0.
     fn output_device(instance: u64) -> u64;
+    /// Hands a finished image to the compositor's bridge.
     fn submit(
         instance: u64,
         gpu: u64,
@@ -21,9 +30,11 @@ unsafe extern "C" {
         w: u32,
         h: u32,
     ) -> bool;
+    /// Tells the bridge the panel is gone and the image must not be presented.
     fn detach_panel();
 }
-fn required(gpu: u64) -> Result<Vec<CString>> {
+/// Lists the extension names the bridge requires for `gpu` (0 for instance extensions).
+fn required_extensions(gpu: u64) -> Result<Vec<CString>> {
     let mut buf = [0u8; 4096];
     let len = unsafe { extensions(gpu, buf.as_mut_ptr().cast(), 4096) };
     if len > 4096 {
@@ -35,6 +46,7 @@ fn required(gpu: u64) -> Result<Vec<CString>> {
         .map(|s| CString::new(s).map_err(|_| FAIL))
         .collect()
 }
+/// Owns the Vulkan instance (dropped after the device).
 struct Vulkan {
     _entry: Entry,
     instance: Instance,
@@ -44,24 +56,30 @@ impl Drop for Vulkan {
         unsafe { self.instance.destroy_instance(None) }
     }
 }
+/// Holds the Vulkan objects and the CPU-side page buffer.
 pub struct Renderer {
     vk: Vulkan,
     d: Device,
     gpu: vk::PhysicalDevice,
     queue: vk::Queue,
+    /// Graphics queue family index.
     family: u32,
     pool: vk::CommandPool,
     cmd: vk::CommandBuffer,
     fence: vk::Fence,
+    /// True until the first frame is submitted (the image starts in the UNDEFINED layout).
     first: bool,
     frame: Frame,
-    page: Vec<u8>,
+    /// CPU-side RGBX page that `draw` paints into before copying to the frame.
+    pub(super) page: Vec<u8>,
 }
 impl Renderer {
+    /// Creates the instance, device, command pool and frame image using the bridge's
+    /// required extensions.
     pub fn new() -> Result<Self> {
         unsafe {
             let entry = Entry::load().map_err(|_| FAIL)?;
-            let names = required(0)?;
+            let names = required_extensions(0)?;
             let ptrs: Vec<_> = names.iter().map(|s| s.as_ptr()).collect();
             let app = vk::ApplicationInfo::default()
                 .application_name(c"q1-panel")
@@ -86,7 +104,7 @@ impl Renderer {
                 .iter()
                 .position(|q| q.queue_flags.contains(vk::QueueFlags::GRAPHICS))
                 .ok_or(FAIL)? as u32;
-            let names = required(gpu.as_raw())?;
+            let names = required_extensions(gpu.as_raw())?;
             let ptrs: Vec<_> = names.iter().map(|s| s.as_ptr()).collect();
             let queues = [vk::DeviceQueueCreateInfo::default()
                 .queue_family_index(family)

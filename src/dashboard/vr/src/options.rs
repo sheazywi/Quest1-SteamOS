@@ -158,7 +158,9 @@ pub const LEDS: [(&str, &str); 18] = [
     ("Sound level", "audio"),
 ];
 /// (name, its place in the list): the pick's value is the place
-const fn places<const N: usize>(list: &[(&'static str, &'static str); N]) -> [(&'static str, f32); N] {
+const fn places<const N: usize>(
+    list: &[(&'static str, &'static str); N],
+) -> [(&'static str, f32); N] {
     let mut out = [("", 0.); N];
     let mut i = 0;
     while i < N {
@@ -205,7 +207,15 @@ const fn opt(
     store: Store,
     default: f32,
 ) -> Opt {
-    Opt { tab, group, name, what, kind, store, default }
+    Opt {
+        tab,
+        group,
+        name,
+        what,
+        kind,
+        store,
+        default,
+    }
 }
 const LEFT_ALONE: f32 = f32::NAN;
 const BOUNDS: &str = "collisionBounds";
@@ -323,20 +333,26 @@ pub static OPTIONS: &[Opt] = &[
 impl Kind {
     /// The value at `f` (0 to 1) of a slider.
     pub fn at(self, f: f32) -> f32 {
-        let Slide(from, to, step, power, _) = self else { return 0. };
+        let Slide(from, to, step, power, _) = self else {
+            return 0.;
+        };
         let v = from + (to - from) * f.clamp(0., 1.).powf(power);
         (from + ((v - from) / step).round() * step).clamp(from, to)
     }
     /// Where a value is on a slider, 0 to 1.
     pub fn place(self, v: f32) -> f32 {
-        let Slide(from, to, _, power, _) = self else { return 0. };
+        let Slide(from, to, _, power, _) = self else {
+            return 0.;
+        };
         ((v.clamp(from, to) - from) / (to - from)).powf(1. / power)
     }
     /// The choice nearest to a value (which may come from elsewhere: Steam's own settings, a file).
     pub fn chosen(self, v: f32) -> usize {
         let Pick(list) = self else { return 0 };
         let far = |i: &usize| (list[*i].1 - v).abs();
-        (0..list.len()).min_by(|a, b| far(a).total_cmp(&far(b))).unwrap_or(0)
+        (0..list.len())
+            .min_by(|a, b| far(a).total_cmp(&far(b)))
+            .unwrap_or(0)
     }
     pub fn text(self, v: f32) -> String {
         match self {
@@ -355,7 +371,10 @@ impl Kind {
 impl Store {
     /// Read and written on the thread: it starts a program or asks Steam.
     pub fn slow(self) -> bool {
-        matches!(self, Level(_) | Mute(_) | Hud | Zone | Led(_) | Remote(_) | Hands)
+        matches!(
+            self,
+            Level(_) | Mute(_) | Hud | Zone | Led(_) | Remote(_) | Hands
+        )
     }
 }
 pub const VOLUME: Store = Level("@DEFAULT_AUDIO_SINK@");
@@ -364,7 +383,11 @@ pub fn index(store: Store) -> Option<usize> {
     OPTIONS.iter().position(|o| o.store == store)
 }
 pub fn of(tab: Tab) -> impl Iterator<Item = usize> {
-    OPTIONS.iter().enumerate().filter(move |(_, o)| o.tab == tab).map(|v| v.0)
+    OPTIONS
+        .iter()
+        .enumerate()
+        .filter(move |(_, o)| o.tab == tab)
+        .map(|v| v.0)
 }
 
 #[cfg(not(test))]
@@ -378,21 +401,32 @@ pub fn vr_get(section: &str, key: &str, kind: Type) -> Option<f32> {
     unsafe { setting_get(s.as_ptr().cast(), k.as_ptr().cast(), kind as i32, &mut v) }.then_some(v)
 }
 pub fn vr_set(section: &str, key: &str, kind: Type, v: f32) -> bool {
-    let (Ok(s), Ok(k)) = (CString::new(section), CString::new(key)) else { return false };
+    let (Ok(s), Ok(k)) = (CString::new(section), CString::new(key)) else {
+        return false;
+    };
     unsafe { setting_set(s.as_ptr().cast(), k.as_ptr().cast(), kind as i32, v) }
 }
-const RGB: [&str; 3] = ["CollisionBoundsColorGammaR", "CollisionBoundsColorGammaG", "CollisionBoundsColorGammaB"];
+const RGB: [&str; 3] = [
+    "CollisionBoundsColorGammaR",
+    "CollisionBoundsColorGammaG",
+    "CollisionBoundsColorGammaB",
+];
 
 /// SteamVR's settings are in our process: no thread needed. A key nobody has set yet has SteamVR's default here.
 pub fn read_vr(tab: Tab, values: &mut [Option<f32>]) {
     for i in of(tab) {
         let o = &OPTIONS[i];
         match o.store {
-            Vr(section, key, kind) => values[i] = Some(vr_get(section, key, kind).unwrap_or(o.default)),
+            Vr(section, key, kind) => {
+                values[i] = Some(vr_get(section, key, kind).unwrap_or(o.default))
+            }
             BoundaryColor => {
                 let rgb = RGB.map(|k| vr_get(BOUNDS, k, Int).unwrap_or(0.) as i32);
-                let far = |c: &[i32; 3]| c.iter().zip(rgb).map(|(a, b)| (a - b).pow(2)).sum::<i32>();
-                values[i] = (0..COLORS.len()).min_by_key(|&n| far(&COLORS[n].1)).map(|n| n as f32);
+                let far =
+                    |c: &[i32; 3]| c.iter().zip(rgb).map(|(a, b)| (a - b).pow(2)).sum::<i32>();
+                values[i] = (0..COLORS.len())
+                    .min_by_key(|&n| far(&COLORS[n].1))
+                    .map(|n| n as f32);
             }
             _ => (),
         }
@@ -403,7 +437,9 @@ pub fn write_vr(store: Store, v: f32) -> bool {
         Vr(section, key, kind) => vr_set(section, key, kind, v),
         BoundaryColor => {
             let rgb = COLORS[(v as usize).min(COLORS.len() - 1)].1;
-            RGB.iter().zip(rgb).all(|(k, v)| vr_set(BOUNDS, k, Int, v as f32))
+            RGB.iter()
+                .zip(rgb)
+                .all(|(k, v)| vr_set(BOUNDS, k, Int, v as f32))
         }
         _ => true,
     }
@@ -421,7 +457,9 @@ fn output(args: &[&str]) -> Option<String> {
         .args(args)
         .output()
         .ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 fn hud_file() -> PathBuf {
     home().join(".local/share/Steam/config/mangohud.conf")
@@ -431,23 +469,44 @@ fn hud_level(conf: &str) -> f32 {
     if conf.lines().any(|l| l == "no_display") {
         return 0.;
     }
-    let preset = conf.lines().filter_map(|l| l.strip_prefix("preset=")?.trim().parse::<i32>().ok()).next_back();
+    let preset = conf
+        .lines()
+        .filter_map(|l| l.strip_prefix("preset=")?.trim().parse::<i32>().ok())
+        .next_back();
     preset.unwrap_or(0).clamp(0, 4) as f32
 }
 fn hud_conf(conf: &str, level: i32) -> String {
-    let kept = conf.lines().filter(|l| *l != "no_display" && !l.starts_with("preset="));
-    let own = if level == 0 { "no_display".into() } else { format!("preset={level}") };
-    kept.map(String::from).chain([own]).map(|l| l + "\n").collect()
+    let kept = conf
+        .lines()
+        .filter(|l| *l != "no_display" && !l.starts_with("preset="));
+    let own = if level == 0 {
+        "no_display".into()
+    } else {
+        format!("preset={level}")
+    };
+    kept.map(String::from)
+        .chain([own])
+        .map(|l| l + "\n")
+        .collect()
 }
 fn led(conf: &str, key: &str) -> Option<f32> {
-    let get = |key: &str| conf.lines().filter_map(|l| l.split_once('=')).filter(|v| v.0.trim() == key).last();
+    let get = |key: &str| {
+        conf.lines()
+            .filter_map(|l| l.split_once('='))
+            .filter(|v| v.0.trim() == key)
+            .last()
+    };
     let text = get(key).map(|v| v.1.trim());
     if key != "effect" {
         return text.and_then(|t| t.parse().ok());
     }
     // q1-led uses the effect only with override=1
     let off = get("override").is_none_or(|v| v.1.trim() != "1");
-    let name = if off { "battery" } else { text.unwrap_or("battery") };
+    let name = if off {
+        "battery"
+    } else {
+        text.unwrap_or("battery")
+    };
     LEDS.iter().position(|v| v.1 == name).map(|n| n as f32)
 }
 
@@ -460,11 +519,19 @@ pub fn read_slow(tab: Tab) -> Vec<(usize, Option<f32>)> {
     let one = |i: usize| {
         let o = &OPTIONS[i];
         match o.store {
-            Level(dev) => output(&["wpctl", "get-volume", dev])?.split_whitespace().nth(1)?.parse().ok(),
-            Mute(dev) => Some(output(&["wpctl", "get-volume", dev])?.contains("MUTED") as u8 as f32),
+            Level(dev) => output(&["wpctl", "get-volume", dev])?
+                .split_whitespace()
+                .nth(1)?
+                .parse()
+                .ok(),
+            Mute(dev) => {
+                Some(output(&["wpctl", "get-volume", dev])?.contains("MUTED") as u8 as f32)
+            }
             Hud => Some(hud_level(&fs::read_to_string(hud_file()).ok()?)),
             Zone => {
-                let at = fs::read_link("/etc/localtime").map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+                let at = fs::read_link("/etc/localtime")
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .unwrap_or_default();
                 let name = at.split_once("zoneinfo/").map_or("UTC", |v| v.1);
                 ZONES.iter().position(|z| z.1 == name).map(|n| n as f32)
             }
@@ -473,7 +540,10 @@ pub fn read_slow(tab: Tab) -> Vec<(usize, Option<f32>)> {
             _ => None,
         }
     };
-    of(tab).filter(|&i| OPTIONS[i].store.slow() && OPTIONS[i].store != Hands).map(|i| (i, one(i))).collect()
+    of(tab)
+        .filter(|&i| OPTIONS[i].store.slow() && OPTIONS[i].store != Hands)
+        .map(|i| (i, one(i)))
+        .collect()
 }
 pub fn write_slow(store: Store, v: f32) -> bool {
     // the same guard as device::attempt: nothing is run anywhere but on the headset
@@ -491,14 +561,25 @@ pub fn write_slow(store: Store, v: f32) -> bool {
             let conf = fs::read_to_string(hud_file()).unwrap_or_default();
             fs::write(hud_file(), hud_conf(&conf, v as i32)).is_ok()
         }
-        Zone => run(&["timedatectl", "set-timezone", ZONES[(v as usize).min(ZONES.len() - 1)].1]),
+        Zone => run(&[
+            "timedatectl",
+            "set-timezone",
+            ZONES[(v as usize).min(ZONES.len() - 1)].1,
+        ]),
         Led(key) => {
             let set = |text: &str| run(&["sudo", "-n", "/usr/local/sbin/q1-led", "set", text]);
             match key {
                 "effect" if v < 0.5 => set("override=0"),
                 "effect" => {
                     let name = LEDS[(v as usize).min(LEDS.len() - 1)].1;
-                    run(&["sudo", "-n", "/usr/local/sbin/q1-led", "set", "override=1", &format!("effect={name}")])
+                    run(&[
+                        "sudo",
+                        "-n",
+                        "/usr/local/sbin/q1-led",
+                        "set",
+                        "override=1",
+                        &format!("effect={name}"),
+                    ])
                 }
                 key => set(&format!("{key}={v:.2}")),
             }
@@ -513,12 +594,23 @@ pub fn write_slow(store: Store, v: f32) -> bool {
 pub fn about() -> Vec<(&'static str, String)> {
     let os = fs::read_to_string("/etc/os-release").unwrap_or_default();
     let field = |key: &str| {
-        os.lines().find_map(|l| l.strip_prefix(key)).map(|v| v.trim_matches('"').to_string()).unwrap_or_default()
+        os.lines()
+            .find_map(|l| l.strip_prefix(key))
+            .map(|v| v.trim_matches('"').to_string())
+            .unwrap_or_default()
     };
-    let version = [field("VERSION_ID="), field("BUILD_ID=")].into_iter().find(|v| !v.is_empty()).unwrap_or_default();
+    let version = [field("VERSION_ID="), field("BUILD_ID=")]
+        .into_iter()
+        .find(|v| !v.is_empty())
+        .unwrap_or_default();
     let kernel = fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
     let disk = output(&["df", "-kP", "/home"]).and_then(|t| {
-        let mut f = t.lines().nth(1)?.split_whitespace().skip(1).map(|v| v.parse::<f64>().unwrap_or(0.) / 1048576.);
+        let mut f = t
+            .lines()
+            .nth(1)?
+            .split_whitespace()
+            .skip(1)
+            .map(|v| v.parse::<f64>().unwrap_or(0.) / 1048576.);
         let (size, _, free) = (f.next()?, f.next()?, f.next()?);
         (size > 0.).then(|| format!("{free:.0} GB free"))
     });
@@ -530,7 +622,10 @@ pub fn about() -> Vec<(&'static str, String)> {
         ("OS Name", field("NAME=")),
         ("SteamOS", version),
         ("Dashboard", "Orbit".into()),
-        ("Kernel", kernel.split('-').next().unwrap_or_default().trim().into()),
+        (
+            "Kernel",
+            kernel.split('-').next().unwrap_or_default().trim().into(),
+        ),
         ("Storage", disk.unwrap_or_default()),
         ("On for", up.unwrap_or_default()),
     ]
@@ -540,7 +635,13 @@ fn own_file() -> PathBuf {
     home().join(".config/q1-panel/settings.tsv")
 }
 fn own_options() -> impl Iterator<Item = (Own, &'static Opt)> {
-    OPTIONS.iter().filter_map(|o| if let Store::Own(own) = o.store { Some((own, o)) } else { None })
+    OPTIONS.iter().filter_map(|o| {
+        if let Store::Own(own) = o.store {
+            Some((own, o))
+        } else {
+            None
+        }
+    })
 }
 /// The panel's own settings, with what is out of range or unknown left out.
 pub fn own_parse(text: &str) -> Vec<(Own, f32)> {
@@ -561,7 +662,9 @@ pub fn own_load() -> Vec<(Own, f32)> {
     own_parse(&fs::read_to_string(own_file()).unwrap_or_default())
 }
 pub fn own_save(get: impl Fn(Own) -> f32) {
-    let text: String = own_options().map(|(own, _)| format!("{own:?}\t{}\n", get(own))).collect();
+    let text: String = own_options()
+        .map(|(own, _)| format!("{own:?}\t{}\n", get(own)))
+        .collect();
     let path = own_file();
     if let Some(dir) = path.parent() {
         let _ = fs::create_dir_all(dir);
@@ -575,14 +678,22 @@ pub fn own_save(get: impl Fn(Own) -> f32) {
 #[test]
 fn the_table_is_sound() {
     for o in OPTIONS {
-        assert!(!o.name.is_empty() && !o.what.is_empty() && o.what.len() < 62, "{}", o.name);
+        assert!(
+            !o.name.is_empty() && !o.what.is_empty() && o.what.len() < 62,
+            "{}",
+            o.name
+        );
         let fits = match o.kind {
             Slide(from, to, step, power, _) => {
                 assert!(from < to && step > 0. && power > 0.);
                 for f in [0., 0.2, 0.5, 1.] {
                     let v = o.kind.at(f);
                     assert!((from..=to).contains(&v), "{}", o.name);
-                    assert!((o.kind.at(o.kind.place(v)) - v).abs() < step / 2., "{}", o.name);
+                    assert!(
+                        (o.kind.at(o.kind.place(v)) - v).abs() < step / 2.,
+                        "{}",
+                        o.name
+                    );
                 }
                 (from..=to).contains(&o.default)
             }
@@ -591,7 +702,11 @@ fn the_table_is_sound() {
         };
         assert!(fits || o.default.is_nan(), "{}'s default", o.name);
     }
-    assert!([VOLUME, BRIGHTNESS, Room, Hands].into_iter().all(|s| index(s).is_some()));
+    assert!(
+        [VOLUME, BRIGHTNESS, Room, Hands]
+            .into_iter()
+            .all(|s| index(s).is_some())
+    );
     // a dark panel would leave the user in the dark
     assert!(OPTIONS[0].kind.at(0.) > 0.01);
 }
@@ -602,7 +717,10 @@ fn files_are_edited_not_replaced() {
     let on = hud_conf(conf, 3);
     assert_eq!(on, "control=mangohud\nfsr_steam_sharpness=5\npreset=3\n");
     assert_eq!(hud_level(&on), 3.);
-    assert_eq!(hud_conf(&on, 0), "control=mangohud\nfsr_steam_sharpness=5\nno_display\n");
+    assert_eq!(
+        hud_conf(&on, 0),
+        "control=mangohud\nfsr_steam_sharpness=5\nno_display\n"
+    );
     assert_eq!(led("effect=fire\n", "effect"), Some(0.));
     assert_eq!(led("effect=fire\noverride=1\n", "effect"), Some(10.));
     assert_eq!(led("effect=fire\noverride=0\n", "effect"), Some(0.));

@@ -86,9 +86,14 @@ for (const t of item.tags ?? []) put('tag', appStore.m_mapStoreTagLocalization?.
 return rows;
 "#;
 
+/// Runs `game` or `store` for one app id and prints Steam's answer as JSON rows.
 pub fn run(what: &str, id: u32) -> Result<()> {
     let body = if what == "game" { GAME } else { STORE };
+    // The store service lookup is only needed for the store request.
     let services = if what == "game" { "" } else { SERVICES };
-    println!("{}", call(&format!("{HELPERS}{services}const ID = {id};{body}"))?);
+    println!(
+        "{}",
+        call(&format!("{HELPERS}{services}const ID = {id};{body}"))?
+    );
     Ok(())
 }

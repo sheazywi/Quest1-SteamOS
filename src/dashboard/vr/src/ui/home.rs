@@ -34,8 +34,8 @@ const WIDTH: i32 = 895; // the body's 894.9
 /// The friends in a game, game by game, in the order they come.
 fn by_game(friends: &[(usize, Row)]) -> Vec<(String, Vec<Row>)> {
     let mut games: Vec<(String, Vec<Row>)> = Vec::new();
-    for (_, row) in friends.iter().filter(|(_, r)| is_playing(&r.detail)) {
-        match games.iter_mut().find(|g| g.0 == row.detail) {
+    for (_, row) in friends.iter().filter(|(_, row)| is_playing(&row.detail)) {
+        match games.iter_mut().find(|game| game.0 == row.detail) {
             Some(game) => game.1.push(row.clone()),
             None => games.push((row.detail.clone(), vec![row.clone()])),
         }
@@ -46,17 +46,23 @@ fn by_game(friends: &[(usize, Row)]) -> Vec<(String, Vec<Row>)> {
 // Two posts of the same app can share a gid.
 pub(super) fn unique(posts: &[crate::news::Post]) -> Vec<crate::news::Post> {
     let mut seen = std::collections::HashSet::new();
-    posts.iter().filter(|p| seen.insert(p.gid)).cloned().collect()
+    posts
+        .iter()
+        .filter(|post| seen.insert(post.gid))
+        .cloned()
+        .collect()
 }
+/// "5 minutes ago", "2 days ago"; a zero timestamp is labelled "Steam news".
 pub(super) fn ago(then: u64, now: u64) -> String {
-    let s = |n: u64, unit: &str| format!("{n} {unit}{} ago", if n == 1 { "" } else { "s" });
+    let phrase =
+        |value: u64, unit: &str| format!("{value} {unit}{} ago", if value == 1 { "" } else { "s" });
     match now.saturating_sub(then) {
         _ if then == 0 => "Steam news".into(),
-        d if d < 3600 => s((d / 60).max(1), "minute"),
-        d if d < 86_400 => s(d / 3600, "hour"),
-        d if d < 60 * 86_400 => s(d / 86_400, "day"),
-        d if d < 730 * 86_400 => s(d / (30 * 86_400), "month"),
-        d => s(d / (365 * 86_400), "year"),
+        seconds if seconds < 3600 => phrase((seconds / 60).max(1), "minute"),
+        seconds if seconds < 86_400 => phrase(seconds / 3600, "hour"),
+        seconds if seconds < 60 * 86_400 => phrase(seconds / 86_400, "day"),
+        seconds if seconds < 730 * 86_400 => phrase(seconds / (30 * 86_400), "month"),
+        seconds => phrase(seconds / (365 * 86_400), "year"),
     }
 }
 /// "POSTED Mon, September 11", or the time ago for a post without a date (2026-12-15 pictures of SteamVR's dashboard).
@@ -65,23 +71,48 @@ pub(super) fn posted(then: u64, now: u64) -> String {
         return ago(then, now).to_uppercase();
     }
     const DAYS: [&str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
-    const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September",
-        "October", "November", "December"];
+    const MONTHS: [&str; 12] = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
     let days = (then / 86_400) as i64;
     // days to a civil date (H. Hinnant's algorithm)
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    format!("POSTED {}, {} {day}", DAYS[days.rem_euclid(7) as usize], MONTHS[month as usize - 1])
+    let shifted_days = days + 719_468;
+    let era = shifted_days.div_euclid(146_097);
+    let day_of_era = shifted_days - era * 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_phase = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_phase + 2) / 5 + 1;
+    let month = if month_phase < 10 {
+        month_phase + 3
+    } else {
+        month_phase - 9
+    };
+    format!(
+        "POSTED {}, {} {day}",
+        DAYS[days.rem_euclid(7) as usize],
+        MONTHS[month as usize - 1]
+    )
 }
+/// Seconds since the Unix epoch, or 0 if the clock is before it.
 pub(super) fn now() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs())
 }
+/// Where the game is available, in Steam's words ("On this headset and your PC", ...).
 pub(super) fn place(g: &Game) -> &'static str {
     match (g.installed, g.pc) {
         (true, true) => "On this headset and your PC",
@@ -105,9 +136,9 @@ pub(super) fn sale_was(row: &Row) -> (&str, &str, &str) {
 }
 /// Playing first, then online, then the rest, each with its place in the list it came from.
 pub(super) fn in_order(rows: &[Row]) -> Vec<(usize, Row)> {
-    let mut out: Vec<_> = rows.iter().cloned().enumerate().collect();
-    out.sort_by_key(|(_, r)| (!is_playing(&r.detail), !r.active));
-    out
+    let mut ordered: Vec<_> = rows.iter().cloned().enumerate().collect();
+    ordered.sort_by_key(|(_, row)| (!is_playing(&row.detail), !row.active));
+    ordered
 }
 
 impl Panel {
@@ -118,28 +149,54 @@ impl Panel {
         }
         if self.tint != 0 {
             p.clip(Rect(MAIN_X + 1, TOPBAR_H + 1, MAIN_W - 2, 276), || {
-                p.fade(Rect(MAIN_X + 1, TOPBAR_H + 1, MAIN_W - 2, 276), self.tint, 0.30, 0)
+                p.fade(
+                    Rect(MAIN_X + 1, TOPBAR_H + 1, MAIN_W - 2, 276),
+                    self.tint,
+                    0.30,
+                    0,
+                )
             });
         }
     }
     pub(super) fn home_page(&mut self, p: &Pen) {
-        let friends = if self.home_tab == 1 { in_order(&self.home_friends) } else { vec![] };
+        let friends = if self.home_tab == 1 {
+            in_order(&self.home_friends)
+        } else {
+            vec![]
+        };
         let games = by_game(&friends);
         let picks: Vec<Game> = if self.home_tab == 2 {
-            self.catalog.iter().filter(|g| g.minutes == 0 && !g.soundtrack).take(12).cloned().collect()
-        } else { vec![] };
+            self.catalog
+                .iter()
+                .filter(|g| g.minutes == 0 && !g.soundtrack)
+                .take(12)
+                .cloned()
+                .collect()
+        } else {
+            vec![]
+        };
         let link = self.vr_stream_active;
         if !link {
-            p.hgrad(Rect(MAIN_X, TOPBAR_H, MAIN_W, SURFACE - TOPBAR_H), 0x182834, 0x202b44, 0);
+            p.hgrad(
+                Rect(MAIN_X, TOPBAR_H, MAIN_W, SURFACE - TOPBAR_H),
+                0x182834,
+                0x202b44,
+                0,
+            );
         }
         // How far the tab's body reaches under the strip's top: the page stops when its end shows above the dock.
         let tall = match self.home_tab {
-            1 if !friends.is_empty() => BODY_Y + FAVORITES + if games.is_empty() { 0 } else { PLAYING } + ACTIVITY,
+            1 if !friends.is_empty() => {
+                BODY_Y + FAVORITES + if games.is_empty() { 0 } else { PLAYING } + ACTIVITY
+            }
             2 if !self.home_recommended.is_empty() => {
                 BODY_Y + CALENDAR + QUEUE + if picks.is_empty() { 0 } else { PICKS }
             }
             _ => {
-                let fresh = self.updated.iter().any(|u| now().saturating_sub(u.2) < 7 * 86_400);
+                let fresh = self
+                    .updated
+                    .iter()
+                    .any(|u| now().saturating_sub(u.2) < 7 * 86_400);
                 BODY_Y + 184 + if fresh { UPDATES } else { 0 }
             }
         };
@@ -151,38 +208,66 @@ impl Panel {
         if strip > TOPBAR_H {
             self.recent_games(p, scroll, strip);
         }
-        let playing = self.home_friends.iter().filter(|r| is_playing(&r.detail)).count();
+        let playing = self
+            .home_friends
+            .iter()
+            .filter(|r| is_playing(&r.detail))
+            .count();
         self.home_strip(p, strip, playing);
         // The body goes under the strip once it is docked.
         let top = strip + STRIP_H;
         if top < FOOT {
             let y = STRIP_Y + BODY_Y - scroll;
-            self.with_clip(p, Rect(MAIN_X, top, MAIN_W, FOOT - top), |this| match this.home_tab {
-                1 => this.home_friends_tab(p, y, &friends, &games),
-                2 => this.home_store(p, y, &picks),
-                _ => this.home_news(p, y),
-            });
+            self.with_clip(
+                p,
+                Rect(MAIN_X, top, MAIN_W, FOOT - top),
+                |this| match this.home_tab {
+                    1 => this.home_friends_tab(p, y, &friends, &games),
+                    2 => this.home_store(p, y, &picks),
+                    _ => this.home_news(p, y),
+                },
+            );
         }
     }
     fn recent_games(&mut self, p: &Pen, scroll: i32, strip: i32) {
         let up = |y: i32| y - scroll;
         let n = self.catalog.iter().filter(|g| !g.soundtrack).count() as i32;
         let width = if n == 0 { 0 } else { FIRST + (n - 1) * NEXT };
-        let band = (up(CARDS - 4).max(TOPBAR_H), up(CARDS + CARD_H + 4).min(strip));
+        let band = (
+            up(CARDS - 4).max(TOPBAR_H),
+            up(CARDS + CARD_H + 4).min(strip),
+        );
         let turn = self.shelf(0, band, width - (RIGHT - LEFT));
         let spot = |i: i32| {
             if i == 0 {
                 Rect(LEFT - turn, up(CARDS), FIRST - 6, CARD_H)
             } else {
-                Rect(LEFT + FIRST + (i - 1) * NEXT - turn, up(CARDS), NEXT - 7, CARD_H)
+                Rect(
+                    LEFT + FIRST + (i - 1) * NEXT - turn,
+                    up(CARDS),
+                    NEXT - 7,
+                    CARD_H,
+                )
             }
         };
-        let clip = Rect(LEFT - 4, band.0, W as i32 - LEFT + 4, (band.1 - band.0).max(0));
+        let clip = Rect(
+            LEFT - 4,
+            band.0,
+            W as i32 - LEFT + 4,
+            (band.1 - band.0).max(0),
+        );
         let first = 1 + ((turn - FIRST - 4) / NEXT).max(0);
-        let seen: Vec<(i32, Rect)> = std::iter::once(0).chain(first..n.min(first + 9))
-            .filter(|i| *i < n).map(|i| (i, spot(i))).filter(|(_, r)| r.intersect(clip).is_some()).collect();
+        let seen: Vec<(i32, Rect)> = std::iter::once(0)
+            .chain(first..n.min(first + 9))
+            .filter(|i| *i < n)
+            .map(|i| (i, spot(i)))
+            .filter(|(_, r)| r.intersect(clip).is_some())
+            .collect();
         // The line under the row is about the game pointed at last, or the first in sight.
-        if let Some((i, _)) = seen.iter().find(|(_, r)| self.hover.is_some() && self.hover == r.intersect(clip)) {
+        if let Some((i, _)) = seen
+            .iter()
+            .find(|(_, r)| self.hover.is_some() && self.hover == r.intersect(clip))
+        {
             self.chosen = self.catalog[*i as usize].id;
         }
         let chosen = seen
@@ -195,7 +280,11 @@ impl Panel {
             if let Some((i, _)) = chosen {
                 let id = this.catalog[i as usize].id;
                 let hero = Rect(MAIN_X, up(TOPBAR_H), MAIN_W, 300);
-                let back = if this.vr_stream_active { SURFACE2 } else { 0x1b2a3c };
+                let back = if this.vr_stream_active {
+                    SURFACE2
+                } else {
+                    0x1b2a3c
+                };
                 if let Art::Ready(img) = this.covers.game(id, hero.2 / 3, hero.3 / 3) {
                     p.backdrop(&img.px, hero);
                     p.shade(hero, SURFACE2, 0.47, 0);
@@ -224,20 +313,40 @@ impl Panel {
             });
             if let Some((i, _)) = chosen {
                 let g = this.catalog[i as usize].clone();
-                p.title(Rect(LEFT, up(CARDS + CARD_H + 6), 700, 19), 14, LIGHT, &g.title);
+                p.title(
+                    Rect(LEFT, up(CARDS + CARD_H + 6), 700, 19),
+                    14,
+                    LIGHT,
+                    &g.title,
+                );
                 let meta = if g.recent > 0 {
                     format!("LAST TWO WEEKS: {} MIN", g.recent)
                 } else if g.minutes > 0 {
-                    format!("PLAYED {:.1} HRS  ·  {}", g.minutes as f64 / 60., place(&g).to_uppercase())
+                    format!(
+                        "PLAYED {:.1} HRS  ·  {}",
+                        g.minutes as f64 / 60.,
+                        place(&g).to_uppercase()
+                    )
                 } else {
                     place(&g).to_uppercase()
                 };
                 // SteamVR's dashboard (2026-12-15 pictures): a green play mark before the playtime, a download mark
                 // before "NOT INSTALLED"; no buttons under the row (the game's page has them).
-                let (mark, ink) = if g.installed || g.pc { (Icon::Play, GREEN) } else { (Icon::Downloads, SUB) };
+                let (mark, ink) = if g.installed || g.pc {
+                    (Icon::Play, GREEN)
+                } else {
+                    (Icon::Downloads, SUB)
+                };
                 let meta_y = up(CARDS + CARD_H + 30);
                 p.icon_sized(LEFT + 5, meta_y, 10, mark, ink, SURFACE2);
-                p.spaced(Rect(LEFT + 13, meta_y - 7, 620, 14), 9, SUB, 0.4, Align::Left, &meta);
+                p.spaced(
+                    Rect(LEFT + 13, meta_y - 7, 620, 14),
+                    9,
+                    SUB,
+                    0.4,
+                    Align::Left,
+                    &meta,
+                );
             } else {
                 let text = if this.status.is_empty() {
                     "No games yet. Sign in to Steam to see your library."
@@ -245,28 +354,59 @@ impl Panel {
                     this.status
                 };
                 p.round(Rect(LEFT, up(CARDS), RIGHT - LEFT, CARD_H), PANEL, 3);
-                p.put(Rect(LEFT, up(CARDS + 36), RIGHT - LEFT, 36), 16, SUB, false, Align::Center, text);
+                p.put(
+                    Rect(LEFT, up(CARDS + 36), RIGHT - LEFT, 36),
+                    16,
+                    SUB,
+                    false,
+                    Align::Center,
+                    text,
+                );
                 let r = Rect(448, up(CARDS + 86), 188, 40);
-                this.button(p, r, Look::Plain, Some(Icon::Library), "Library", Go(View::Library));
+                this.button(
+                    p,
+                    r,
+                    Look::Plain,
+                    Some(Icon::Library),
+                    "Library",
+                    Go(View::Library),
+                );
             }
         });
     }
     fn home_strip(&mut self, p: &Pen, y: i32, playing: usize) {
         let now = self.home_tab;
-        let tabs: Vec<Tab> = ["WHAT'S NEW", "FRIENDS", "RECOMMENDED"].into_iter().enumerate()
+        let tabs: Vec<Tab> = ["WHAT'S NEW", "FRIENDS", "RECOMMENDED"]
+            .into_iter()
+            .enumerate()
             .map(|(i, name)| Tab {
-                name, width: 0, count: None, badge: (i == 1 && playing > 0).then_some(playing),
-                chosen: i == now, cmd: HomeTab(i),
-            }).collect();
-        self.tab_strip(p, y, &tabs, (HomeTab(now.saturating_sub(1)), HomeTab((now + 1).min(2))));
+                name,
+                width: 0,
+                count: None,
+                badge: (i == 1 && playing > 0).then_some(playing),
+                chosen: i == now,
+                cmd: HomeTab(i),
+            })
+            .collect();
+        self.tab_strip(
+            p,
+            y,
+            &tabs,
+            (HomeTab(now.saturating_sub(1)), HomeTab((now + 1).min(2))),
+        );
     }
     fn heading(&self, p: &Pen, y: i32, text: &str) {
         p.title(Rect(LEFT, y, WIDTH, 20), 14, LIGHT, text);
     }
     fn home_news(&mut self, p: &Pen, y: i32) {
         let time = now();
-        let fresh: Vec<_> = self.updated.iter().filter(|u| time.saturating_sub(u.2) < 7 * 86_400)
-            .take(6).copied().collect();
+        let fresh: Vec<_> = self
+            .updated
+            .iter()
+            .filter(|u| time.saturating_sub(u.2) < 7 * 86_400)
+            .take(6)
+            .copied()
+            .collect();
         if self.posts.is_empty() && fresh.is_empty() {
             return self.home_none(p, y, Icon::News, "No news from your games yet");
         }
@@ -279,7 +419,11 @@ impl Panel {
             }
             let post = &self.posts[i];
             let (id, gid, at) = (post.id, post.gid, post.time);
-            let caption = if self.vr_stream_active { post.title.clone() } else { posted(at, time) };
+            let caption = if self.vr_stream_active {
+                post.title.clone()
+            } else {
+                posted(at, time)
+            };
             let label = Rect(x, y, 218, 16);
             if self.vr_stream_active {
                 let date = match (time / 86400).saturating_sub(at / 86400) {
@@ -307,18 +451,31 @@ impl Panel {
                 p.wrap(Rect(x + 8, foot.1 + 4, 202, 32), 11, LIGHT, 15, 2, &caption);
             } else {
                 p.label(Rect(x + 8, foot.1 + 3, 202, 17), 10, SUB, &caption);
-                p.title(Rect(x + 8, foot.1 + 19, 202, 16), 10, LIGHT, &self.posts[i].title);
+                p.title(
+                    Rect(x + 8, foot.1 + 19, 202, 16),
+                    10,
+                    LIGHT,
+                    &self.posts[i].title,
+                );
             }
-            if on { self.ring(p, card); }
+            if on {
+                self.ring(p, card);
+            }
         }
         if !fresh.is_empty() {
             let y = y + if total > 0 { 184 } else { 0 };
             self.heading(p, y, "Recently updated on this device");
             let cards = y + HEAD;
-            let turn = self.shelf(3, (cards, cards + UPDATE_H), fresh.len() as i32 * 304 - 10 - WIDTH);
+            let turn = self.shelf(
+                3,
+                (cards, cards + UPDATE_H),
+                fresh.len() as i32 * 304 - 10 - WIDTH,
+            );
             for (i, &(id, size, when)) in fresh.iter().enumerate() {
                 let r = Rect(LEFT + i as i32 * 304 - turn, cards, 294, UPDATE_H);
-                if r.right() <= MAIN_X || r.0 >= W as i32 || r.1 >= FOOT { continue; }
+                if r.right() <= MAIN_X || r.0 >= W as i32 || r.1 >= FOOT {
+                    continue;
+                }
                 let on = self.zone(r, Go(View::Game(id)));
                 p.shade(r, 0xffffff, 0.12, 0);
                 let title = self.game_title(id);
@@ -327,32 +484,68 @@ impl Panel {
                 let band = Rect(r.0, r.1 + 64, r.2, 42);
                 p.shade(band, 0xffffff, 0.05, 0);
                 p.label(Rect(r.0 + 12, band.1, 72, 42), 12, BODY, &gigabytes(size));
-                p.label(Rect(r.0 + 86, band.1, 202, 42), 12, SUB, &updated(when, time));
-                if on { self.ring(p, r); }
+                p.label(
+                    Rect(r.0 + 86, band.1, 202, 42),
+                    12,
+                    SUB,
+                    &updated(when, time),
+                );
+                if on {
+                    self.ring(p, r);
+                }
             }
         }
     }
     pub(super) fn game_title(&self, id: u32) -> String {
-        self.catalog.iter().find(|g| g.id == id).map_or_else(|| "Steam".into(), |g| g.title.clone())
+        self.catalog
+            .iter()
+            .find(|g| g.id == id)
+            .map_or_else(|| "Steam".into(), |g| g.title.clone())
     }
     fn home_none(&mut self, p: &Pen, y: i32, icon: Icon, text: &str) {
         let r = Rect(LEFT, y, WIDTH, 152);
         p.round(r, PANEL, 3);
         p.icon(r.0 + r.2 / 2, r.1 + 54, icon, SUB, PANEL);
-        p.put(Rect(r.0, r.1 + 78, r.2, 30), 15, SUB, false, Align::Center, text);
+        p.put(
+            Rect(r.0, r.1 + 78, r.2, 30),
+            15,
+            SUB,
+            false,
+            Align::Center,
+            text,
+        );
     }
-    fn home_friends_tab(&mut self, p: &Pen, y: i32, friends: &[(usize, Row)], games: &[(String, Vec<Row>)]) {
+    fn home_friends_tab(
+        &mut self,
+        p: &Pen,
+        y: i32,
+        friends: &[(usize, Row)],
+        games: &[(String, Vec<Row>)],
+    ) {
         if friends.is_empty() {
-            return self.home_none(p, y, Icon::Friends, "Your friends show up here once Steam is signed in");
+            return self.home_none(
+                p,
+                y,
+                Icon::Friends,
+                "Your friends show up here once Steam is signed in",
+            );
         }
         // 2026-12-15: no Favorites row; the web copy (Pier's screenshots) starts with the friends playing.
         let mut y = y;
         if !games.is_empty() {
             let playing: usize = games.iter().map(|g| g.1.len()).sum();
-            let friends = if playing == 1 { "friend is" } else { "friends are" };
+            let friends = if playing == 1 {
+                "friend is"
+            } else {
+                "friends are"
+            };
             self.heading(p, y, &format!("{playing} {friends} playing now"));
             let cards = y + HEAD;
-            let turn = self.shelf(1, (cards, cards + FRIEND_H), games.len() as i32 * 388 - 10 - WIDTH);
+            let turn = self.shelf(
+                1,
+                (cards, cards + FRIEND_H),
+                games.len() as i32 * 388 - 10 - WIDTH,
+            );
             for (i, (title, who)) in games.iter().enumerate() {
                 let r = Rect(LEFT + i as i32 * 388 - turn, cards, FRIEND_W, FRIEND_H);
                 if r.right() <= MAIN_X || r.0 >= W as i32 {
@@ -366,11 +559,26 @@ impl Panel {
                 if on {
                     p.shade(chip, 0x6789a1, 0.2, 0);
                 }
-                let id = self.catalog.iter().find(|g| g.title.eq_ignore_ascii_case(title)).map_or(0, |g| g.id);
+                let id = self
+                    .catalog
+                    .iter()
+                    .find(|g| g.title.eq_ignore_ascii_case(title))
+                    .map_or(0, |g| g.id);
                 self.game_art(p, Rect(r.0 + 12, r.1 + 11, 86, 129), id, title);
                 let x = r.0 + 108;
-                p.put(Rect(x, r.1 + 34, 248, 18), 16, LIGHT, false, Align::Left, title);
-                let count = format!("{} Friend{} Playing", who.len(), if who.len() == 1 { "" } else { "s" });
+                p.put(
+                    Rect(x, r.1 + 34, 248, 18),
+                    16,
+                    LIGHT,
+                    false,
+                    Align::Left,
+                    title,
+                );
+                let count = format!(
+                    "{} Friend{} Playing",
+                    who.len(),
+                    if who.len() == 1 { "" } else { "s" }
+                );
                 p.label(Rect(x, r.1 + 52, 248, 14), 12, GREEN, &count);
                 let face = Rect(x + 9, r.1 + 76, 31, 31);
                 self.avatar(p, face, &who[0]);
@@ -385,7 +593,8 @@ impl Panel {
         self.heading(p, y, "Activity");
         let banner = Rect(LEFT, y + HEAD, WIDTH, 80);
         p.dashed(banner, 0x616970, 0.6);
-        let text = "There's no recent activity from the developers of this title or from your friends.";
+        let text =
+            "There's no recent activity from the developers of this title or from your friends.";
         p.put(banner, 12, 0x616970, false, Align::Center, text);
     }
     fn home_store(&mut self, p: &Pen, y: i32, picks: &[Game]) {
@@ -423,11 +632,23 @@ impl Panel {
         let banner = Rect(LEFT, y + CALENDAR, WIDTH, 150);
         let on = self.zone(banner, Go(View::Store));
         p.block(banner, 0x386483);
-        p.hgrad(Rect(banner.0, banner.1, 480, banner.3), 0x56326e, 0x386483, 0);
+        p.hgrad(
+            Rect(banner.0, banner.1, 480, banner.3),
+            0x56326e,
+            0x386483,
+            0,
+        );
         let title = Rect(banner.0 + 28, banner.1 + 34, 600, 29);
         p.title(title, 22, 0xffffff, "Explore Your Discovery Queue");
         let text = "Click to open your queue of top-selling, new, and recommended titles";
-        p.wrap(Rect(banner.0 + 28, banner.1 + 67, 540, 52), 19, 0xdcdedf, 25, 2, text);
+        p.wrap(
+            Rect(banner.0 + 28, banner.1 + 67, 540, 52),
+            19,
+            0xdcdedf,
+            25,
+            2,
+            text,
+        );
         if on {
             p.outline(banner, FOCUS, 2, 2);
         }
@@ -436,7 +657,12 @@ impl Panel {
         }
         let mut y = y + CALENDAR + QUEUE;
         self.heading(p, y, "Play next from your library");
-        p.label(Rect(LEFT, y + 22, WIDTH, 18), 13, MUTED, "Unplayed games in your library");
+        p.label(
+            Rect(LEFT, y + 22, WIDTH, 18),
+            13,
+            MUTED,
+            "Unplayed games in your library",
+        );
         y += 50;
         let turn = self.shelf(2, (y, y + 201), picks.len() as i32 * 150 - 16 - WIDTH);
         for (i, g) in picks.iter().enumerate() {
@@ -474,7 +700,17 @@ impl Panel {
         if !matches!(self.photo(p, pic, &row.key), Art::Ready(_)) {
             p.block(pic, CARD);
         }
-        p.title(Rect(pic.right() + 18, r.1 + 14, r.right() - pic.right() - 150, 24), 18, 0xffffff, &row.title);
+        p.title(
+            Rect(
+                pic.right() + 18,
+                r.1 + 14,
+                r.right() - pic.right() - 150,
+                24,
+            ),
+            18,
+            0xffffff,
+            &row.title,
+        );
         let strip = Rect(r.right() - 170, r.bottom() - 34, 166, 30);
         self.price_box(p, strip, row);
     }
@@ -482,9 +718,20 @@ impl Panel {
     /// struck out above the new one.
     fn price_box(&self, p: &Pen, strip: Rect, row: &Row) {
         let (off, price, was) = sale_was(row);
-        let price = if price == "Free" { "Free To Play" } else { price };
+        let price = if price == "Free" {
+            "Free To Play"
+        } else {
+            price
+        };
         if off.is_empty() {
-            p.put(Rect(strip.0, strip.1, strip.2 - 8, strip.3), 13, 0xffffff, false, Align::Right, price);
+            p.put(
+                Rect(strip.0, strip.1, strip.2 - 8, strip.3),
+                13,
+                0xffffff,
+                false,
+                Align::Right,
+                price,
+            );
             return;
         }
         let pw = p.width(13, false, price).max(p.width(10, false, was)) + 8;
@@ -492,10 +739,24 @@ impl Panel {
         if was.is_empty() {
             p.put(money, 13, 0xffffff, false, Align::Left, price);
         } else {
-            p.put(Rect(money.0, money.1 + 2, money.2, 12), 10, 0x8b929a, false, Align::Left, was);
+            p.put(
+                Rect(money.0, money.1 + 2, money.2, 12),
+                10,
+                0x8b929a,
+                false,
+                Align::Left,
+                was,
+            );
             let ww = p.width(10, false, was);
             p.block(Rect(money.0, money.1 + 8, ww, 1), 0x8b929a);
-            p.put(Rect(money.0, money.1 + 13, money.2, 15), 13, 0xffffff, false, Align::Left, price);
+            p.put(
+                Rect(money.0, money.1 + 13, money.2, 15),
+                13,
+                0xffffff,
+                false,
+                Align::Left,
+                price,
+            );
         }
         let ow = p.width(14, true, off) + 10;
         let tag = Rect(money.0 - ow - 2, strip.1 + 3, ow, strip.3 - 6);
@@ -511,14 +772,22 @@ impl Panel {
             p.put(tag, size, 0xb8ee4a, true, Align::Center, off);
             lead = tag.2 + 8;
         }
-        p.label(Rect(x + lead, y, w - lead, size + 7), size, if off.is_empty() { SUB } else { LIGHT }, price);
+        p.label(
+            Rect(x + lead, y, w - lead, size + 7),
+            size,
+            if off.is_empty() { SUB } else { LIGHT },
+            price,
+        );
     }
 }
 
 #[test]
 fn posted_dates() {
     // 2023-09-11 was a Monday
-    assert_eq!(posted(1_694_390_400, 1_800_000_000), "POSTED Mon, September 11");
+    assert_eq!(
+        posted(1_694_390_400, 1_800_000_000),
+        "POSTED Mon, September 11"
+    );
     assert_eq!(posted(0, 5), "STEAM NEWS");
 }
 #[test]
@@ -533,20 +802,42 @@ fn dates_in_words() {
 }
 #[test]
 fn news_is_listed_once() {
-    let post = |gid| crate::news::Post { id: 1, gid, title: String::new(), summary: String::new(), time: 0 };
-    let gids: Vec<_> = unique(&[post(1), post(1), post(2), post(3)]).iter().map(|p| p.gid).collect();
+    let post = |gid| crate::news::Post {
+        id: 1,
+        gid,
+        title: String::new(),
+        summary: String::new(),
+        time: 0,
+    };
+    let gids: Vec<_> = unique(&[post(1), post(1), post(2), post(3)])
+        .iter()
+        .map(|p| p.gid)
+        .collect();
     assert_eq!(gids, [1, 2, 3]);
 }
 #[test]
 fn playing_friends_come_first() {
-    let row = |t: &str, d: &str, active| Row { title: t.into(), detail: d.into(), active, ..Default::default() };
-    let list = in_order(&[row("a", "Offline", false), row("b", "Online", true), row("c", "Portal 2", true)]);
+    let row = |t: &str, d: &str, active| Row {
+        title: t.into(),
+        detail: d.into(),
+        active,
+        ..Default::default()
+    };
+    let list = in_order(&[
+        row("a", "Offline", false),
+        row("b", "Online", true),
+        row("c", "Portal 2", true),
+    ]);
     assert_eq!(list.iter().map(|v| v.0).collect::<Vec<_>>(), [2, 1, 0]);
 }
 /// Steam's size: "18.6 GB", "640 MB".
 fn gigabytes(bytes: u64) -> String {
     let gb = bytes as f64 / 1e9;
-    if gb >= 1. { format!("{gb:.1} GB") } else { format!("{:.0} MB", bytes as f64 / 1e6) }
+    if gb >= 1. {
+        format!("{gb:.1} GB")
+    } else {
+        format!("{:.0} MB", bytes as f64 / 1e6)
+    }
 }
 /// "Updated Today at 4:31 PM", "Updated Yesterday", "Updated 3 days ago" (in the panel's own clock's zone).
 fn updated(when: u64, now: u64) -> String {

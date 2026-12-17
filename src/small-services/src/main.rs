@@ -1,5 +1,7 @@
-//! One executable, separate systemd processes. Preserve each helper's UID,
+//! One executable, several systemd units (one per subcommand). Preserve each helper's UID,
 //! groups, restart policy and failure isolation.
+//!
+//! Subcommands: `battery`, `wifi`, `volume`, `power`, `jack`, `echo`, `audioring`, `throttle`.
 use std::{
     env, io,
     os::fd::RawFd,
@@ -13,6 +15,7 @@ mod keys;
 mod power;
 mod throttle;
 
+/// Runs a helper command with a hard timeout; stderr/stdout are dropped.
 fn run(seconds: u32, program: &str, args: &[&str]) -> io::Result<()> {
     let status = Command::new("/usr/bin/timeout")
         .args(["-k", "1", &seconds.to_string(), program])
@@ -26,6 +29,7 @@ fn run(seconds: u32, program: &str, args: &[&str]) -> io::Result<()> {
     }
 }
 
+/// Waits for readiness on `fds` up to `wait` (forever when `None`).
 fn poll(fds: &mut [libc::pollfd], wait: Option<Duration>) -> io::Result<()> {
     let ms = wait.map_or(-1, |v| {
         v.as_nanos().div_ceil(1_000_000).min(i32::MAX as u128) as i32
@@ -37,6 +41,7 @@ fn poll(fds: &mut [libc::pollfd], wait: Option<Duration>) -> io::Result<()> {
     Ok(())
 }
 
+/// A poll descriptor watching `fd` for input.
 fn watch(fd: RawFd) -> libc::pollfd {
     libc::pollfd {
         fd,

@@ -1,26 +1,40 @@
+//! Vulkan memory for the dashboard frame: one host-visible staging buffer that the CPU paints
+//! into, and one device-local sampled image that is uploaded from it.
 use super::{H, Result, TEX_W as W};
 use ash::{Device, vk};
 
-const LIMIT: u64 = 8 << 20;
+/// Upper bound on the Vulkan memory a single frame may allocate.
+const MAX_ALLOCATION_BYTES: u64 = 8 << 20;
+/// Size of one RGBA frame (`W * H * 4` bytes).
 pub const BYTES: usize = (W * H * 4) as usize;
 
+/// Adds `size` to `used`, failing if the result would exceed `MAX_ALLOCATION_BYTES`.
 fn reserve(used: u64, size: u64) -> Result<u64> {
     used.checked_add(size)
-        .filter(|&v| size > 0 && v <= LIMIT)
+        .filter(|&v| size > 0 && v <= MAX_ALLOCATION_BYTES)
         .ok_or(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY)
 }
 
+/// The Vulkan objects backing one panel picture.
 #[derive(Default)]
 pub struct Frame {
+    /// Host-visible staging buffer the CPU writes pixels into.
     pub buffer: vk::Buffer,
+    /// Device-local image the staging buffer is copied into.
     pub image: vk::Image,
+    /// Memory backing `buffer`.
     host: vk::DeviceMemory,
+    /// Memory backing `image`.
     local: vk::DeviceMemory,
+    /// Mapped host pointer to `buffer`.
     ptr: *mut u8,
+    /// Total device memory allocated so far.
     used: u64,
 }
 
 impl Frame {
+    /// Creates the buffer and image and binds their memory. `props` must be the device's
+    /// memory properties.
     pub unsafe fn init(
         &mut self,
         d: &Device,
@@ -86,10 +100,14 @@ impl Frame {
         eprintln!("Quest panel frame allocations {} KiB", self.used / 1024);
         Ok(())
     }
+
+    /// The mapped CPU view of the staging buffer, `BYTES` long.
     pub fn pixels(&mut self) -> &mut [u8] {
         assert!(!self.ptr.is_null());
         unsafe { std::slice::from_raw_parts_mut(self.ptr, BYTES) }
     }
+
+    /// Destroys the buffer, image and memory and resets the struct.
     pub unsafe fn release(&mut self, d: &Device) {
         unsafe {
             if !self.ptr.is_null() {
@@ -103,10 +121,11 @@ impl Frame {
         *self = Self::default();
     }
 }
+
 #[test]
 fn budget() {
     assert!(reserve(BYTES as u64, BYTES as u64).is_ok());
-    assert!(reserve(LIMIT, 1).is_err());
+    assert!(reserve(MAX_ALLOCATION_BYTES, 1).is_err());
     assert!(reserve(1, u64::MAX).is_err());
     assert!(reserve(0, 0).is_err());
 }

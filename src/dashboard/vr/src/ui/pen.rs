@@ -121,7 +121,10 @@ impl Pen {
             cairo_set_font_options(c, opts);
             cairo_font_options_destroy(opts);
         }
-        Self { c, font: Cell::new((0, Face::Regular)) }
+        Self {
+            c,
+            font: Cell::new((0, Face::Regular)),
+        }
     }
     pub fn clear(&self) {
         unsafe {
@@ -154,9 +157,21 @@ impl Pen {
                 cairo_rectangle(self.c, x as f64, y as f64, w as f64, h as f64);
                 return;
             }
-            let corners = [(x + w - r, y + r), (x + w - r, y + h - r), (x + r, y + h - r), (x + r, y + r)];
+            let corners = [
+                (x + w - r, y + r),
+                (x + w - r, y + h - r),
+                (x + r, y + h - r),
+                (x + r, y + r),
+            ];
             for (i, (a, b)) in corners.into_iter().enumerate() {
-                cairo_arc(self.c, a as f64, b as f64, r as f64, (i as f64 - 1.) * q, i as f64 * q);
+                cairo_arc(
+                    self.c,
+                    a as f64,
+                    b as f64,
+                    r as f64,
+                    (i as f64 - 1.) * q,
+                    i as f64 * q,
+                );
             }
             cairo_close_path(self.c)
         }
@@ -232,7 +247,15 @@ impl Pen {
     pub fn outline(&self, Rect(x, y, w, h): Rect, n: u32, radius: i32, width: i32) {
         // between two filled shapes' edges: the stroke stays inside the rectangle grown by its width
         self.color(n);
-        self.path(Rect(x - width + 1, y - width + 1, w + 2 * width - 2, h + 2 * width - 2), radius + width - 1);
+        self.path(
+            Rect(
+                x - width + 1,
+                y - width + 1,
+                w + 2 * width - 2,
+                h + 2 * width - 2,
+            ),
+            radius + width - 1,
+        );
         unsafe {
             cairo_set_line_width(self.c, width as f64);
             cairo_stroke(self.c)
@@ -244,7 +267,13 @@ impl Pen {
         unsafe {
             cairo_set_source_rgba(self.c, red, green, blue, a);
             cairo_new_path(self.c);
-            cairo_rectangle(self.c, x as f64 + 1., y as f64 + 1., w as f64 - 2., h as f64 - 2.);
+            cairo_rectangle(
+                self.c,
+                x as f64 + 1.,
+                y as f64 + 1.,
+                w as f64 - 2.,
+                h as f64 - 2.,
+            );
             cairo_set_line_width(self.c, 2.);
             cairo_set_dash(self.c, [6., 4.].as_ptr(), 2, 0.);
             cairo_stroke(self.c);
@@ -298,7 +327,11 @@ impl Pen {
             cairo_new_path(self.c);
             for i in 0..values.len() {
                 let (x, y) = at(i);
-                if i == 0 { cairo_move_to(self.c, x, y) } else { cairo_line_to(self.c, x, y) }
+                if i == 0 {
+                    cairo_move_to(self.c, x, y)
+                } else {
+                    cairo_line_to(self.c, x, y)
+                }
             }
             cairo_set_source_rgb(self.c, red, green, blue);
             cairo_set_line_width(self.c, 2.);
@@ -310,7 +343,14 @@ impl Pen {
         self.color(n);
         unsafe {
             cairo_new_path(self.c);
-            cairo_arc(self.c, x as f64, y as f64, r as f64, 0., std::f64::consts::TAU);
+            cairo_arc(
+                self.c,
+                x as f64,
+                y as f64,
+                r as f64,
+                0.,
+                std::f64::consts::TAU,
+            );
             cairo_fill(self.c)
         }
     }
@@ -321,7 +361,13 @@ impl Pen {
         }
         unsafe {
             // cairo only reads a source surface
-            let s = cairo_image_surface_create_for_data(pixels.as_ptr().cast_mut(), 0, r.2, r.3, r.2 * 4);
+            let s = cairo_image_surface_create_for_data(
+                pixels.as_ptr().cast_mut(),
+                0,
+                r.2,
+                r.3,
+                r.2 * 4,
+            );
             cairo_set_source_surface(self.c, s, r.0 as f64, r.1 as f64);
             cairo_new_path(self.c);
             cairo_rectangle(self.c, r.0 as f64, r.1 as f64, r.2 as f64, r.3 as f64);
@@ -350,8 +396,17 @@ impl Pen {
             } else {
                 // During client startup and on systems without Steam, use Holo's
                 // named weights. Never approximate heavier strokes by drawing twice.
-                let family = if face == Face::Medium { c"Noto Sans Medium" } else { c"Noto Sans" };
-                cairo_select_font_face(self.c, family.as_ptr(), i32::from(face == Face::Italic), i32::from(face == Face::Bold));
+                let family = if face == Face::Medium {
+                    c"Noto Sans Medium"
+                } else {
+                    c"Noto Sans"
+                };
+                cairo_select_font_face(
+                    self.c,
+                    family.as_ptr(),
+                    i32::from(face == Face::Italic),
+                    i32::from(face == Face::Bold),
+                );
             }
             cairo_set_font_size(self.c, size as f64);
         }
@@ -376,7 +431,9 @@ impl Pen {
         self.color(n);
         let y = r.1 + r.3 / 2 + (size as f64 * 0.36) as i32;
         for ch in s.chars() {
-            let Ok(one) = CString::new(ch.to_string()) else { continue };
+            let Ok(one) = CString::new(ch.to_string()) else {
+                continue;
+            };
             unsafe {
                 cairo_move_to(self.c, x, y as f64);
                 cairo_show_text(self.c, one.as_ptr());
@@ -416,7 +473,11 @@ impl Pen {
         let (mut lo, mut hi) = (0, chars.len());
         while lo < hi {
             let mid = (lo + hi).div_ceil(2);
-            if self.advance(&cut(mid)) <= room { lo = mid } else { hi = mid - 1 }
+            if self.advance(&cut(mid)) <= room {
+                lo = mid
+            } else {
+                hi = mid - 1
+            }
         }
         let out = cut(lo);
         let w = self.advance(&out);
@@ -440,10 +501,16 @@ impl Pen {
             Align::Center => r.0 + (r.2 - w) / 2,
             Align::Right => r.0 + r.2 - w,
         };
-        let Ok(text) = CString::new(text) else { return 0 };
+        let Ok(text) = CString::new(text) else {
+            return 0;
+        };
         self.color(n);
         unsafe {
-            cairo_move_to(self.c, x as f64, (r.1 + r.3 / 2) as f64 + size as f64 * 0.36);
+            cairo_move_to(
+                self.c,
+                x as f64,
+                (r.1 + r.3 / 2) as f64 + size as f64 * 0.36,
+            );
             cairo_show_text(self.c, text.as_ptr())
         }
         w
@@ -462,7 +529,11 @@ impl Pen {
         for line in 0..lines {
             row.clear();
             while let Some(word) = words.peek() {
-                let next = if row.is_empty() { (*word).to_owned() } else { format!("{row} {word}") };
+                let next = if row.is_empty() {
+                    (*word).to_owned()
+                } else {
+                    format!("{row} {word}")
+                };
                 if !row.is_empty() && self.width(size, false, &next) > r.2 {
                     break;
                 }
@@ -511,10 +582,30 @@ impl Pen {
         let w = metres as f64 * 6.;
         let bend = curve as f64 * 14.;
         self.color(colour);
-        self.path_ops(&[
-            M(x - w, y - 9.), B(x - w / 3., y - 9. + bend, x + w / 3., y - 9. + bend, x + w, y - 9.),
-            L(x + w, y + 7.), B(x + w / 3., y + 7. + bend, x - w / 3., y + 7. + bend, x - w, y + 7.), Z,
-        ], false);
+        self.path_ops(
+            &[
+                M(x - w, y - 9.),
+                B(
+                    x - w / 3.,
+                    y - 9. + bend,
+                    x + w / 3.,
+                    y - 9. + bend,
+                    x + w,
+                    y - 9.,
+                ),
+                L(x + w, y + 7.),
+                B(
+                    x + w / 3.,
+                    y + 7. + bend,
+                    x - w / 3.,
+                    y + 7. + bend,
+                    x - w,
+                    y + 7.,
+                ),
+                Z,
+            ],
+            false,
+        );
     }
     fn path_ops(&self, ops: &[Op], even_odd: bool) {
         unsafe {
@@ -533,7 +624,11 @@ impl Pen {
     }
     fn glyph(&self, x: i32, y: i32, size: i32, icon: Icon, glyph: &super::icons::Glyph) {
         let (w, h) = glyph.size;
-        let turns = match icon { Icon::Prev | Icon::Dots => 1, Icon::Next => -1, _ => 0 };
+        let turns = match icon {
+            Icon::Prev | Icon::Dots => 1,
+            Icon::Next => -1,
+            _ => 0,
+        };
         let scale = size as f64 * if w == 36. { 1.16 } else { 1. } / w.max(h);
         unsafe {
             cairo_save(self.c);
@@ -559,7 +654,9 @@ impl Pen {
     pub fn icon_sized(&self, x: i32, y: i32, size: i32, icon: Icon, n: u32, cut: u32) {
         self.color(n);
         if let Some(glyph) = super::icons::get(icon) {
-            if icon == Icon::Project && let Some(caret) = super::icons::get(Icon::Prev) {
+            if icon == Icon::Project
+                && let Some(caret) = super::icons::get(Icon::Prev)
+            {
                 self.glyph(x, y - 2, size + 2, icon, glyph);
                 unsafe {
                     cairo_save(self.c);
@@ -606,11 +703,65 @@ impl Pen {
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Icon {
-    Home, Library, Store, Friends, Media, Downloads, Settings, Screen, Power, Menu, Filter, Sound, Steam, Bell, Wifi, Search,
-    Close, Back, Prev, Next, Plus, Minus, Refresh, Sort, Play, Headset, Bluetooth, Chart, News,
-    Down, Sun, Pointer, Help, Globe,
-    Card, Hidden, Pencil, Leave, Pad, Cart, Keyboard, Share, Dots, Person, Project, Recenter, LeftHand, RightHand,
-    Cloud, Mic, Rss, Drive, Access, Alert, Overlay, Family, Remote, Rec, Bolt,
+    Home,
+    Library,
+    Store,
+    Friends,
+    Media,
+    Downloads,
+    Settings,
+    Screen,
+    Power,
+    Menu,
+    Filter,
+    Sound,
+    Steam,
+    Bell,
+    Wifi,
+    Search,
+    Close,
+    Back,
+    Prev,
+    Next,
+    Plus,
+    Minus,
+    Refresh,
+    Sort,
+    Play,
+    Headset,
+    Bluetooth,
+    Chart,
+    News,
+    Down,
+    Sun,
+    Pointer,
+    Help,
+    Globe,
+    Card,
+    Hidden,
+    Pencil,
+    Leave,
+    Pad,
+    Cart,
+    Keyboard,
+    Share,
+    Dots,
+    Person,
+    Project,
+    Recenter,
+    LeftHand,
+    RightHand,
+    Cloud,
+    Mic,
+    Rss,
+    Drive,
+    Access,
+    Alert,
+    Overlay,
+    Family,
+    Remote,
+    Rec,
+    Bolt,
 }
 
 #[derive(Clone, Copy)]

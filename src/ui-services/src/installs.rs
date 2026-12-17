@@ -23,23 +23,42 @@ const NO_ROOM: u8 = 60;
 const LICENCE: u8 = 61;
 const REFUSED: u8 = 62;
 
+/// Polling interval while waiting for Steam's install dialog to change state.
+const POLL_INTERVAL: Duration = Duration::from_millis(250);
+/// How long the install dialog may take to reach a known page.
+const DIALOG_TIMEOUT_SECS: u64 = 20;
+/// How long an uninstall may take to disappear from the installed list.
+const UNINSTALL_TIMEOUT_SECS: u64 = 25;
+/// The client id Steam uses when the request comes from this side.
+const CLIENT_ID: &str = "0";
+
+/// Snapshot of Steam's install manager: current dialog state and disk space figures.
 struct Wizard {
     state: u64,
     need: u64,
     free: u64,
 }
+
+/// Reads the install manager state from Steam's page. `eAppError` overrides the state as FAILED.
 fn wizard() -> Option<Wizard> {
-    let v = call(
+    let values = call(
         "const i = await SteamClient.Installs.GetInstallManagerInfo();
          return [i.eInstallState, i.nDiskSpaceRequired, i.nDiskSpaceAvailable, i.eAppError];",
     )
     .ok()?;
-    let n = |i: usize| v[i].as_f64().map_or(0, |v| v as u64);
-    Some(Wizard { state: if n(3) > 0 { FAILED } else { n(0) }, need: n(1), free: n(2) })
+    let number = |i: usize| values[i].as_f64().map_or(0, |v| v as u64);
+    Some(Wizard {
+        state: if number(3) > 0 { FAILED } else { number(0) },
+        need: number(1),
+        free: number(2),
+    })
 }
+
+/// Asks Steam to cancel the install dialog; errors are ignored.
 fn cancel() {
     let _ = call("await SteamClient.Installs.CancelInstall(); return true;");
 }
+
 /// Waits until Steam's dialog is in a state `done` knows.
 fn until(seconds: u64, done: impl Fn(u64) -> bool) -> Option<Wizard> {
     let end = Instant::now() + Duration::from_secs(seconds);
@@ -47,24 +66,30 @@ fn until(seconds: u64, done: impl Fn(u64) -> bool) -> Option<Wizard> {
         if let Some(w) = wizard().filter(|w| done(w.state)) {
             return Some(w);
         }
-        sleep(Duration::from_millis(250));
+        sleep(POLL_INTERVAL);
     }
     None
 }
+
 /// Opens the dialog for a game and brings it to the page with the folder and the size.
 fn open(id: u32) -> std::result::Result<Wizard, u8> {
     let owned = call(&format!(
         "const a = appStore.GetAppOverviewByAppID({id});
          if (!a || a.app_type !== 1 || a.local_per_client_data?.installed) return false;
          await SteamClient.Installs.CancelInstall();
-         SteamClient.Installs.OpenInstallWizard([{id}], '0');
+         SteamClient.Installs.OpenInstallWizard([{id}], '{CLIENT_ID}');
          return true;"
     ));
     if !owned.is_ok_and(|v| v == true) {
         return Err(REFUSED);
     }
-    let ends = |s| matches!(s, SHOW_CONFIG | SHOW_EULAS | 4 | 6 | 11 | 13 | COMPLETE | FAILED | CANCELED);
-    match until(20, ends) {
+    let is_known_page = |state| {
+        matches!(
+            state,
+            SHOW_CONFIG | SHOW_EULAS | 4 | 6 | 11 | 13 | COMPLETE | FAILED | CANCELED
+        )
+    };
+    match until(DIALOG_TIMEOUT_SECS, is_known_page) {
         Some(w) if w.state == SHOW_CONFIG => Ok(w),
         Some(w) if w.state == SHOW_EULAS => {
             cancel();
@@ -76,12 +101,16 @@ fn open(id: u32) -> std::result::Result<Wizard, u8> {
         }
     }
 }
+
+/// `install-check`: opens the install dialog, reports needed/free space as JSON, and cancels.
 pub fn check(id: u32) -> std::result::Result<(), u8> {
     let w = open(id)?;
     cancel();
     println!("{{\"need\":{},\"free\":{}}}", w.need, w.free);
     Ok(())
 }
+
+/// Starts installing `id`, refusing when there is not enough disk space.
 pub fn install(id: u32) -> std::result::Result<(), u8> {
     let w = open(id)?;
     if w.need > w.free {
@@ -94,7 +123,9 @@ pub fn install(id: u32) -> std::result::Result<(), u8> {
         cancel();
         return Err(REFUSED);
     }
-    match until(20, |s| s == NONE || s >= COMPLETE || s == SHOW_EULAS || s == 4 || s == 6) {
+    match until(DIALOG_TIMEOUT_SECS, |state| {
+        state == NONE || state >= COMPLETE || state == SHOW_EULAS || state == 4 || state == 6
+    }) {
         Some(w) if matches!(w.state, NONE | COMPLETE) => Ok(()),
         Some(w) if w.state == SHOW_EULAS => {
             cancel();
@@ -106,14 +137,17 @@ pub fn install(id: u32) -> std::result::Result<(), u8> {
         }
     }
 }
+
+/// Opens Steam's uninstall confirmation (already confirmed by the panel) and waits until the
+/// game is no longer listed as installed.
 pub fn uninstall(id: u32) -> std::result::Result<(), u8> {
     let here = format!("appStore.GetAppOverviewByAppID({id})?.local_per_client_data?.installed");
     // the last argument: already confirmed, by the panel
-    let ask = format!("if (!{here}) return false; SteamClient.Installs.OpenUninstallWizard([{id}], '0', true); return true;");
+    let ask = format!("if (!{here}) return false; SteamClient.Installs.OpenUninstallWizard([{id}], '{CLIENT_ID}', true); return true;");
     if !call(&ask).is_ok_and(|v| v == true) {
         return Err(REFUSED);
     }
-    let end = Instant::now() + Duration::from_secs(25);
+    let end = Instant::now() + Duration::from_secs(UNINSTALL_TIMEOUT_SECS);
     while Instant::now() < end {
         if call(&format!("return !!{here};")).is_ok_and(|v| v == false) {
             return Ok(());
@@ -122,22 +156,31 @@ pub fn uninstall(id: u32) -> std::result::Result<(), u8> {
     }
     Err(REFUSED)
 }
+
+/// Maps a download verb to the JavaScript call that performs it. `id` is only used by the
+/// per-game verbs.
 fn verb(what: &str, id: u32) -> Option<String> {
-    let d = "SteamClient.Downloads.";
+    let downloads = "SteamClient.Downloads.";
     Some(match what {
-        "pause" => format!("{d}EnableAllDownloads(false, '0'); return true;"),
-        "resume" => format!("{d}EnableAllDownloads(true, '0'); return true;"),
-        "now" if id > 0 => format!("{d}ResumeAppUpdate({id}, '0'); return true;"),
-        "remove" if id > 0 => format!("{d}RemoveFromDownloadList({id}, '0'); return true;"),
+        "pause" => format!("{downloads}EnableAllDownloads(false, '{CLIENT_ID}'); return true;"),
+        "resume" => format!("{downloads}EnableAllDownloads(true, '{CLIENT_ID}'); return true;"),
+        "now" if id > 0 => format!("{downloads}ResumeAppUpdate({id}, '{CLIENT_ID}'); return true;"),
+        "remove" if id > 0 => {
+            format!("{downloads}RemoveFromDownloadList({id}, '{CLIENT_ID}'); return true;")
+        }
         // the Completed list's "Clear All": each finished game off the list, as its own X does
         "clear" => format!(
-            "for (const x of downloadsStore.RecentlyCompleted ?? []) {d}RemoveFromDownloadList(x.appid, '0'); return true;"
+            "for (const x of downloadsStore.RecentlyCompleted ?? []) {downloads}RemoveFromDownloadList(x.appid, '{CLIENT_ID}'); return true;"
         ),
         _ => return None,
     })
 }
+
+/// Runs a download-list command (pause, resume, clear, now, remove).
 pub fn download(what: &str, id: u32) -> Result<()> {
-    if call(&verb(what, id).ok_or("expected pause, resume, clear, now <game> or remove <game>")?)? != true {
+    if call(&verb(what, id).ok_or("expected pause, resume, clear, now <game> or remove <game>")?)?
+        != true
+    {
         return Err("Steam did not take it".into());
     }
     Ok(())
@@ -145,8 +188,12 @@ pub fn download(what: &str, id: u32) -> Result<()> {
 
 #[test]
 fn only_known_verbs() {
-    assert!(verb("pause", 0).unwrap().contains("EnableAllDownloads(false, '0')"));
-    assert!(verb("remove", 42).unwrap().contains("RemoveFromDownloadList(42, '0')"));
+    assert!(verb("pause", 0)
+        .unwrap()
+        .contains("EnableAllDownloads(false, '0')"));
+    assert!(verb("remove", 42)
+        .unwrap()
+        .contains("RemoveFromDownloadList(42, '0')"));
     assert!(verb("remove", 0).is_none());
     assert!(verb("other", 42).is_none());
 }

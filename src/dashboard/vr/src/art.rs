@@ -83,7 +83,9 @@ fn path_id(path: &Path) -> u64 {
     path.as_os_str()
         .as_encoded_bytes()
         .iter()
-        .fold(0xcbf29ce484222325u64, |h, &b| (h ^ b as u64).wrapping_mul(0x100000001b3))
+        .fold(0xcbf29ce484222325u64, |h, &b| {
+            (h ^ b as u64).wrapping_mul(0x100000001b3)
+        })
         | 1 << 63
 }
 /// About 90 library covers: several screens of scrolling both ways.
@@ -106,7 +108,12 @@ pub struct Cache {
 }
 impl Default for Cache {
     fn default() -> Self {
-        Self { items: VecDeque::new(), bytes: 0, shared: Default::default(), done: None }
+        Self {
+            items: VecDeque::new(),
+            bytes: 0,
+            shared: Default::default(),
+            done: None,
+        }
     }
 }
 impl Drop for Cache {
@@ -137,7 +144,15 @@ fn jpeg(data: &[u8], size: (i32, i32)) -> Option<Bitmap> {
         }
         let out = (|| {
             let (mut w, mut h, mut sub, mut colours, len) = (0, 0, 0, 0, data.len() as c_ulong);
-            if tjDecompressHeader3(t, data.as_ptr(), len, &mut w, &mut h, &mut sub, &mut colours) != 0
+            if tjDecompressHeader3(
+                t,
+                data.as_ptr(),
+                len,
+                &mut w,
+                &mut h,
+                &mut sub,
+                &mut colours,
+            ) != 0
                 || !(1..=8192).contains(&w)
                 || !(1..=8192).contains(&h)
             {
@@ -146,7 +161,11 @@ fn jpeg(data: &[u8], size: (i32, i32)) -> Option<Bitmap> {
             // The smallest size the decoder gives that still covers the picture asked for.
             let mut n = 0;
             let list = tjGetScalingFactors(&mut n);
-            let list = if list.is_null() { &[] } else { std::slice::from_raw_parts(list, n.max(0) as usize) };
+            let list = if list.is_null() {
+                &[]
+            } else {
+                std::slice::from_raw_parts(list, n.max(0) as usize)
+            };
             let f = list
                 .iter()
                 .filter(|f| f.num > 0 && f.num <= f.denom && covers((w, h), size, f.num, f.denom))
@@ -159,7 +178,17 @@ fn jpeg(data: &[u8], size: (i32, i32)) -> Option<Bitmap> {
                 return None;
             }
             let mut px = vec![0; (w * h * 4) as usize];
-            (tjDecompress2(t, data.as_ptr(), len, px.as_mut_ptr(), w, w * 4, h, TJPF_BGRA, 0) == 0)
+            (tjDecompress2(
+                t,
+                data.as_ptr(),
+                len,
+                px.as_mut_ptr(),
+                w,
+                w * 4,
+                h,
+                TJPF_BGRA,
+                0,
+            ) == 0)
                 .then_some(Bitmap { px, w, h })
         })();
         tjDestroy(t);
@@ -171,8 +200,14 @@ fn png(path: &Path) -> Option<Bitmap> {
     unsafe {
         let s = cairo_image_surface_create_from_png(path.as_ptr());
         let out = (|| {
-            let (w, h) = (cairo_image_surface_get_width(s), cairo_image_surface_get_height(s));
-            let (data, stride) = (cairo_image_surface_get_data(s), cairo_image_surface_get_stride(s));
+            let (w, h) = (
+                cairo_image_surface_get_width(s),
+                cairo_image_surface_get_height(s),
+            );
+            let (data, stride) = (
+                cairo_image_surface_get_data(s),
+                cairo_image_surface_get_stride(s),
+            );
             // 0 and 1: ARGB32 and RGB24
             if cairo_surface_status(s) != 0
                 || data.is_null()
@@ -185,7 +220,10 @@ fn png(path: &Path) -> Option<Bitmap> {
             }
             let mut px = Vec::with_capacity((w * h * 4) as usize);
             for y in 0..h as usize {
-                px.extend_from_slice(std::slice::from_raw_parts(data.add(y * stride as usize), w as usize * 4));
+                px.extend_from_slice(std::slice::from_raw_parts(
+                    data.add(y * stride as usize),
+                    w as usize * 4,
+                ));
             }
             Some(Bitmap { px, w, h })
         })();
@@ -202,14 +240,21 @@ fn fit(b: &Bitmap, w: i32, h: i32) -> Vec<u8> {
             .map(|i| {
                 let at = (from + (i as f32 + 0.5) * step - 0.5).clamp(0., (of - 1) as f32);
                 let low = at as usize;
-                (low, (low + 1).min(of as usize - 1), ((at - low as f32) * 256.) as u32)
+                (
+                    low,
+                    (low + 1).min(of as usize - 1),
+                    ((at - low as f32) * 256.) as u32,
+                )
             })
             .collect()
     };
     let (xs, ys) = (spots(w, b.w), spots(h, b.h));
     let mut out = Vec::with_capacity((w * h * 4) as usize);
     for (y0, y1, fy) in ys {
-        let (top, low) = (&b.px[y0 * b.w as usize * 4..], &b.px[y1 * b.w as usize * 4..]);
+        let (top, low) = (
+            &b.px[y0 * b.w as usize * 4..],
+            &b.px[y1 * b.w as usize * 4..],
+        );
         for &(x0, x1, fx) in &xs {
             for c in 0..3 {
                 let line = |p: &[u8]| p[x0 * 4 + c] as u32 * (256 - fx) + p[x1 * 4 + c] as u32 * fx;
@@ -257,7 +302,12 @@ fn corners(px: &mut [u8], w: i32, h: i32) {
             if cover >= 1. {
                 continue;
             }
-            for (x, y) in [(x, y), (w - 1 - x, y), (x, h - 1 - y), (w - 1 - x, h - 1 - y)] {
+            for (x, y) in [
+                (x, y),
+                (w - 1 - x, y),
+                (x, h - 1 - y),
+                (w - 1 - x, h - 1 - y),
+            ] {
                 let at = ((y * w + x) * 4) as usize;
                 for v in &mut px[at..at + 4] {
                     *v = (*v as f32 * cover).round() as u8; // premultiplied: the colour fades with the alpha
@@ -344,7 +394,10 @@ impl Cache {
     }
     #[cfg(test)]
     pub fn loading(&self) -> bool {
-        self.shared.0.lock().is_ok_and(|q| !q.jobs.is_empty() || !q.busy.is_empty())
+        self.shared
+            .0
+            .lock()
+            .is_ok_and(|q| !q.jobs.is_empty() || !q.busy.is_empty())
     }
     /// Pictures that were not there may have been downloaded since: look again.
     pub fn retry_missing(&mut self) {
@@ -356,7 +409,9 @@ impl Cache {
     }
     fn trim(&mut self, limit: usize) {
         while self.bytes > limit || self.items.len() > 512 {
-            let Some((_, old)) = self.items.pop_back() else { break };
+            let Some((_, old)) = self.items.pop_back() else {
+                break;
+            };
             self.bytes -= old.map_or(0, |p| p.px.len());
         }
     }
@@ -395,7 +450,13 @@ pub fn wait(cache: &mut Cache) {
 #[cfg(test)]
 pub fn test_png(name: &str, colour: u32) -> PathBuf {
     unsafe extern "C" {
-        fn cairo_image_surface_create_for_data(p: *mut u8, f: i32, w: i32, h: i32, stride: i32) -> Ptr;
+        fn cairo_image_surface_create_for_data(
+            p: *mut u8,
+            f: i32,
+            w: i32,
+            h: i32,
+            stride: i32,
+        ) -> Ptr;
         fn cairo_surface_write_to_png(s: Ptr, path: *const c_char) -> i32;
     }
     let path = std::env::temp_dir().join(format!("q1-{name}-{}.png", std::process::id()));
@@ -414,7 +475,9 @@ fn png_decode() {
     let mut cache = Cache::default();
     assert!(matches!(cache.file(&path, 20, 30), Art::Loading));
     wait(&mut cache);
-    let Art::Ready(p) = cache.file(&path, 20, 30) else { panic!("not decoded") };
+    let Art::Ready(p) = cache.file(&path, 20, 30) else {
+        panic!("not decoded")
+    };
     assert_eq!((p.px.len(), p.tint), (20 * 30 * 4, 0x204060));
     assert_eq!(p.px[..4], [0, 0, 0, 0]); // the corner is cut
     assert_eq!(p.px[(15 * 20 + 10) * 4..][..4], [0x60, 0x40, 0x20, 255]);
@@ -440,10 +503,33 @@ fn jpeg_decode() {
         fn tjFree(p: *mut u8);
     }
     // 600x900: red on the left half, blue on the right
-    let px: Vec<u8> = (0..600 * 900).flat_map(|i| if i % 600 < 300 { [0, 0, 255, 255] } else { [255, 0, 0, 255] }).collect();
+    let px: Vec<u8> = (0..600 * 900)
+        .flat_map(|i| {
+            if i % 600 < 300 {
+                [0, 0, 255, 255]
+            } else {
+                [255, 0, 0, 255]
+            }
+        })
+        .collect();
     let data = unsafe {
         let (t, mut out, mut size) = (tjInitCompress(), std::ptr::null_mut(), 0);
-        assert_eq!(tjCompress2(t, px.as_ptr(), 600, 2400, 900, TJPF_BGRA, &mut out, &mut size, 0, 90, 0), 0);
+        assert_eq!(
+            tjCompress2(
+                t,
+                px.as_ptr(),
+                600,
+                2400,
+                900,
+                TJPF_BGRA,
+                &mut out,
+                &mut size,
+                0,
+                90,
+                0
+            ),
+            0
+        );
         let data = std::slice::from_raw_parts(out, size as usize).to_vec();
         tjFree(out);
         tjDestroy(t);
@@ -461,7 +547,12 @@ fn jpeg_decode() {
 fn cache_limit() {
     let mut cache = Cache::default();
     assert!(matches!(cache.game(0, 961, 320), Art::Missing));
-    let picture = || Some(Arc::new(Picture { px: vec![0; 1 << 20], tint: 0 }));
+    let picture = || {
+        Some(Arc::new(Picture {
+            px: vec![0; 1 << 20],
+            tint: 0,
+        }))
+    };
     for i in 0..40 {
         cache.trim(LIMIT - (1 << 20));
         cache.bytes += 1 << 20;

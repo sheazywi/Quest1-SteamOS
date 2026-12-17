@@ -1,3 +1,10 @@
+//! q1-logd: small replacement for Android's logd socket (`/dev/socket/logdw`).
+//!
+//! The tracking engine logs to Android's log socket. This daemon binds `/dev/socket/logdw`,
+//! publishes controller battery levels and link state under `/run/q1track/`, appends map and
+//! tracking lines to `/var/log/quest1-map.log`, and forwards other messages to stderr with a
+//! per-tag rate limit.
+
 use regex::Regex;
 use std::{
     collections::BTreeMap,
@@ -8,19 +15,24 @@ use std::{
     sync::LazyLock,
     time::{Duration, Instant},
 };
+
 const RUN: &str = "/run/q1track";
 const LOG: &str = "/var/log/quest1-map.log";
+/// Android log priority letters by numeric priority minus 2 (VERBOSE..FATAL).
 const PRIO: &str = "VDIWEF";
+/// Tracking messages counted into a periodic summary: needle in the message, its label.
 const SUMMARY: [(&str, &str); 3] = [
     ("Map tracking did not run", "map tracking did not run"),
     ("Performing big search", "big searches"),
     ("Perceptual HM", "3DoF fallback delays"),
 ];
+
 macro_rules! pattern {
     ($s:literal) => {
         LazyLock::new(|| Regex::new($s).unwrap())
     };
 }
+
 static MAP: LazyLock<Regex> = pattern!(
     r"Map Context|map context|[Mm]ap tracking|promoted|demoted|[Rr]elocaliz|MapDB|placeAnchor|persistAnchor|loadMap|removeAllMaps|Anchor(Import|Export)|[Mm]ap ?[Ss]aver|Rejecting map|Skipping map building|Evicting|Submaps in Vio|[Pp]ose difference|Localization took|isRelocalizing|NoTracking|All submaps|Active map exists|no longer in the map|Cannot find .* anchor|Removing LRU|Saving current active map|Map valid|map building"
 );
@@ -36,6 +48,8 @@ static CHANGE: LazyLock<Regex> =
 static DEAD: LazyLock<Regex> =
     pattern!(r"\[[lr]con \(\s*\w+\) ([0-9a-f]{8})\w*\].*-> paired_dead_battery");
 static COUNT: LazyLock<Regex> = pattern!(r"\[Throttled count=(\d+)\]");
+
+/// Current local time as "YYYY-MM-DD HH:MM:SS".
 fn stamp() -> String {
     let mut tm = std::mem::MaybeUninit::uninit();
     let now = std::time::SystemTime::now()
@@ -58,8 +72,12 @@ fn stamp() -> String {
         t.tm_sec
     )
 }
+
+/// Maximum log file size before it is rotated to `.log.1`.
+const LOG_ROTATE_BYTES: u64 = 4 * 1024 * 1024;
+
 fn append(path: &Path, line: &str) -> io::Result<()> {
-    if fs::metadata(path).is_ok_and(|s| s.len() > 4 * 1024 * 1024) {
+    if fs::metadata(path).is_ok_and(|s| s.len() > LOG_ROTATE_BYTES) {
         let _ = fs::rename(path, path.with_extension("log.1"));
     }
     let mut f = fs::OpenOptions::new()
@@ -68,7 +86,10 @@ fn append(path: &Path, line: &str) -> io::Result<()> {
         .open(path)?;
     f.write_all(format!("{} {line}\n", stamp()).as_bytes())
 }
+
 type Table = BTreeMap<String, String>;
+
+/// Writes `id val` into the `name` table file atomically, if the value changed.
 fn publish(root: &Path, name: &str, table: &mut Table, id: &str, val: String) -> io::Result<()> {
     if table.get(id) == Some(&val) {
         return Ok(());
@@ -87,18 +108,32 @@ fn publish(root: &Path, name: &str, table: &mut Table, id: &str, val: String) ->
     table.insert(id.into(), val);
     Ok(())
 }
+
+/// Minimum seconds of one tag's message that are forwarded before repeats are dropped.
+const WINDOW_SECS: u64 = 10;
+/// Maximum messages forwarded per tag per window.
+const WINDOW_MAX_LINES: u32 = 20;
+/// Maximum number of tags tracked at once.
+const MAX_TAGS: usize = 512;
+/// Period after which the summary counters are written to the log and reset.
+const SUMMARY_PERIOD_SECS: u64 = 60;
+
 #[derive(Default)]
 struct State {
     levels: Table,
     controls: Table,
     summary: BTreeMap<&'static str, u64>,
     since: Option<Instant>,
+    /// Per tag: (window start, messages forwarded, messages dropped).
     windows: BTreeMap<String, (Instant, u32, u64)>,
     minimum: u8,
 }
+
 impl State {
     fn handle(&mut self, d: &[u8], now: Instant, root: &Path, log: &Path) {
-        let Some((&pr, rest)) = d.get(11..).and_then(|d| d.split_first()) else {
+        // Android logd datagram: 11 bytes of header, then priority, NUL-terminated tag,
+        // NUL-terminated message.
+        let Some((&priority, rest)) = d.get(11..).and_then(|d| d.split_first()) else {
             return;
         };
         if rest.is_empty() {
@@ -107,21 +142,27 @@ impl State {
         let mut fields = rest.split(|b| *b == 0);
         let tag = String::from_utf8_lossy(fields.next().unwrap_or_default());
         let msg = String::from_utf8_lossy(fields.next().unwrap_or_default());
-        let m = msg.as_ref();
-        if tag.starts_with("SyncBoss") && m.contains("batter") {
+        let message = msg.as_ref();
+        if tag.starts_with("SyncBoss") && message.contains("batter") {
             if let Some(c) = CACHE
-                .captures(m)
-                .or_else(|| CHANGE.captures(m))
-                .or_else(|| DEAD.captures(m))
+                .captures(message)
+                .or_else(|| CHANGE.captures(message))
+                .or_else(|| DEAD.captures(message))
             {
                 let pct = c.get(2).map_or("0", |x| x.as_str());
-                if let Ok(n @ 0..=100) = pct.parse::<u8>() {
-                    let _ = publish(root, "ctlbattery", &mut self.levels, &c[1], n.to_string());
+                if let Ok(level @ 0..=100) = pct.parse::<u8>() {
+                    let _ = publish(
+                        root,
+                        "ctlbattery",
+                        &mut self.levels,
+                        &c[1],
+                        level.to_string(),
+                    );
                 }
             }
         }
-        if m.contains("Syncboss input") {
-            if let Some(c) = INPUT.captures(m) {
+        if message.contains("Syncboss input") {
+            if let Some(c) = INPUT.captures(message) {
                 let _ = publish(
                     root,
                     "controllers",
@@ -131,13 +172,13 @@ impl State {
                 );
             }
         }
-        if let Some(event) = CONTROL.find(m) {
+        if let Some(event) = CONTROL.find(message) {
             eprintln!("controller event: {}", event.as_str());
             return;
         }
         if self
             .since
-            .is_some_and(|s| now.duration_since(s).as_secs() >= 60)
+            .is_some_and(|s| now.duration_since(s).as_secs() >= SUMMARY_PERIOD_SECS)
         {
             let text = self
                 .summary
@@ -154,53 +195,54 @@ impl State {
             );
             self.summary.clear();
         }
-        if let Some((_, label)) = SUMMARY.iter().find(|(k, _)| m.contains(k)) {
+        if let Some((_, label)) = SUMMARY.iter().find(|(k, _)| message.contains(k)) {
             self.since.get_or_insert(now);
             let n = COUNT
-                .captures(m)
+                .captures(message)
                 .and_then(|c| c[1].parse::<u64>().ok())
                 .unwrap_or(0);
             let v = self.summary.entry(label).or_default();
             *v = v.saturating_add(n.saturating_add(1));
             return;
         }
-        let p = pr
+        let level_char = priority
             .checked_sub(2)
             .and_then(|i| PRIO.as_bytes().get(i as usize))
             .copied()
             .unwrap_or(b'?') as char;
-        if MAP.is_match(m) {
-            let _ = append(log, &format!("{p}/{tag}: {}", m.trim_end()));
+        if MAP.is_match(message) {
+            let _ = append(log, &format!("{level_char}/{tag}: {}", message.trim_end()));
             return;
         }
-        if pr < self.minimum {
+        if priority < self.minimum {
             return;
         }
-        if self.windows.len() >= 512 {
+        if self.windows.len() >= MAX_TAGS {
             self.windows
-                .retain(|_, w| now.duration_since(w.0).as_secs() < 10);
+                .retain(|_, w| now.duration_since(w.0).as_secs() < WINDOW_SECS);
         }
-        if self.windows.len() >= 512 && !self.windows.contains_key(tag.as_ref()) {
+        if self.windows.len() >= MAX_TAGS && !self.windows.contains_key(tag.as_ref()) {
             return;
         }
         if !self.windows.contains_key(tag.as_ref()) {
             self.windows.insert(tag.to_string(), (now, 0, 0));
         }
-        let w = self.windows.get_mut(tag.as_ref()).unwrap();
-        if now.duration_since(w.0).as_secs() >= 10 {
-            if w.2 > 0 {
-                eprintln!("fakelogd: {} lines dropped", w.2);
+        let window = self.windows.get_mut(tag.as_ref()).unwrap();
+        if now.duration_since(window.0).as_secs() >= WINDOW_SECS {
+            if window.2 > 0 {
+                eprintln!("fakelogd: {} lines dropped", window.2);
             }
-            *w = (now, 0, 0);
+            *window = (now, 0, 0);
         }
-        if w.1 >= 20 {
-            w.2 += 1;
+        if window.1 >= WINDOW_MAX_LINES {
+            window.2 += 1;
             return;
         }
-        w.1 += 1;
-        eprintln!("{p}/{tag}: {}", m.trim_end());
+        window.1 += 1;
+        eprintln!("{level_char}/{tag}: {}", message.trim_end());
     }
 }
+
 fn load_table(name: &str, width: usize) -> Table {
     fs::read_to_string(Path::new(RUN).join(name))
         .unwrap_or_default()
@@ -210,6 +252,10 @@ fn load_table(name: &str, width: usize) -> Table {
         .map(|(id, value)| (id.to_string(), value.to_string()))
         .collect()
 }
+
+/// Maximum datagrams drained between sleeps.
+const MAX_DATAGRAMS_PER_TICK: usize = 512;
+
 fn main() -> io::Result<()> {
     let dir = Path::new("/dev/socket");
     fs::create_dir_all(dir)?;
@@ -220,6 +266,8 @@ fn main() -> io::Result<()> {
     let sock = UnixDatagram::bind(&path)?;
     fs::set_permissions(&path, fs::Permissions::from_mode(0o666))?;
     fs::rename(path, dir.join("logdw"))?;
+    // FAKELOGD_LEVEL names the lowest priority forwarded (V..F); Android numeric priority
+    // starts two higher (V=2).
     let minimum = std::env::var("FAKELOGD_LEVEL")
         .ok()
         .and_then(|s| s.chars().next())
@@ -237,7 +285,7 @@ fn main() -> io::Result<()> {
         let n = sock.recv(&mut buf)?;
         let now = Instant::now();
         state.handle(&buf[..n], now, Path::new(RUN), Path::new(LOG));
-        for _ in 1..512 {
+        for _ in 1..MAX_DATAGRAMS_PER_TICK {
             let n = unsafe {
                 libc::recv(
                     std::os::fd::AsRawFd::as_raw_fd(&sock),
@@ -254,6 +302,7 @@ fn main() -> io::Result<()> {
         std::thread::sleep(Duration::from_millis(200))
     }
 }
+
 #[test]
 fn datagrams() {
     let dir = std::env::temp_dir().join(format!("test-log-{}", std::process::id()));
