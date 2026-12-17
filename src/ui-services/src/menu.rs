@@ -128,7 +128,8 @@ fn handle(mut s: TcpStream, token: &str, cfg: &mut Settings) -> Result<()> {
         (Some("GET"), Some("/state")) => (200, cfg.state()),
         (Some("GET"), Some("/led")) => (200, led::state()),
         (Some("GET"), Some("/led/color")) => (200, led::color()),
-        (Some("POST"), Some(path @ ("/hands" | "/led"))) => {
+        (Some("GET"), Some("/remote")) => (200, remote::state()),
+        (Some("POST"), Some(path @ ("/hands" | "/led" | "/remote"))) => {
             let len = header("Content-Length")
                 .and_then(|v| std::str::from_utf8(v).ok())
                 .and_then(|v| v.parse::<usize>().ok())
@@ -145,6 +146,11 @@ fn handle(mut s: TcpStream, token: &str, cfg: &mut Settings) -> Result<()> {
             };
             if path == "/led" {
                 (200, json!({"ok":led::set(&body)}))
+            } else if path == "/remote" {
+                let ok = body["on"].as_bool().is_some_and(remote::set);
+                let mut now = remote::state();
+                now["ok"] = json!(ok);
+                (200, now)
             } else {
                 let mode = body["mode"].as_str().unwrap_or("");
                 let ok = allowed(mode, &cfg.state())

@@ -5,6 +5,7 @@ mod installs;
 mod led;
 mod menu;
 mod quality;
+mod remote;
 mod stream;
 use serde_json::{json, Value};
 use std::{
