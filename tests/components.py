@@ -153,7 +153,7 @@ COMPONENTS = {
     "controller": dict(owns=["src/controller/"], build="cargo", tests=["tests/test_q1_control.py"],
                        headset="the SSH calls: status polling, service restarts, updates, wireless pairing"),
     # --- system setup and tools --------------------------------------------------------------------------------
-    "device": dict(owns=["device/"], build=None, tests=["tests/test_sleep.py", "tests/test_holo_audio.py", "tests/test_steam_update.py", "tests/test_holo_wifi.py"], headset="every script runs on the headset only"),
+    "device": dict(owns=["device/"], build=None, tests=["tests/test_sleep.py", "tests/test_holo_audio.py", "tests/test_steam_update.py", "tests/test_holo_wifi.py", "tests/test_boot_units.py"], headset="every script runs on the headset only"),
     "boot": dict(owns=["initrd/", "kernel/", "recon/"], build="holo", tests=["tests/test_charger_mode.py"],
                  headset="booting it (fastboot boot)"),
     "q1boot": dict(owns=["src/q1boot/"], build="cargo", tests=["src/q1boot/tests/handoff.rs", "tests/test_q1boot.py"],

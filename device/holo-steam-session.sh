@@ -527,7 +527,9 @@ cat > /etc/systemd/system/steam.service <<'EOF'
 Description=Steam client (arm64, Big Picture)
 Requires=xvfb.service
 Wants=user@1000.service
-After=xvfb.service network-online.target user@1000.service
+# No network-online.target: it gated boot when a wait-online unit stalled on wireless boots, and Steam starts
+# offline anyway (the Wi-Fi comes up while Steam loads; q1-fixed-name and q1-update wait for it themselves).
+After=xvfb.service user@1000.service
 
 [Service]
 User=steamos
