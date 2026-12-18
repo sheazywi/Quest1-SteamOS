@@ -1755,11 +1755,11 @@ longer calls `udevadm trigger`: as root it waits for the two char devices (bound
 `root:video` and mode 0660 and creates both aliases itself, then checks access as steamos. The unit
 keeps only the 60 s `timeout` ceiling. `tools/test-video-nodes.py` covers the rules ordering and
 the helper scenarios (already ready, aliases missing, wrong alias, delayed node, missing/non-device
-timeout). Headset verification is still pending: reboot with the new files and compare
-`systemd-analyze critical-chain steam.service`, service timestamps, `systemd-analyze blame` and a
-real Steam Link decode / Remote Play encode.
+timeout). Checked on the headset the same day (boot of 2026-12-18): `quest1-video-nodes` took
+0.11–0.16 s, boot finished with 0 failed units and no 60 s hang; wlan0, audio and tracking came up.
+A real Steam Link decode / Remote Play encode was not re-run for it.
 
-## 2026-12-18: modem stages, readiness polls and boot dependencies (host-checked, headset verification pending)
+## 2026-12-18: modem stages, readiness polls and boot dependencies (verified on the headset)
 
 Boot trace on the headset earlier that day (after the video-node fix): kernel 3.415 s,
 `multi-user.target` at 18.743 s, critical chain `multi-user.target` ← `quest1-steamvr` 18.539 s ←
@@ -1787,12 +1787,23 @@ sleeps, `wait_proc` polling by exact name and its bound, and the unit dependenci
 NetworkManager, Steam, tracking setup/boot and audio. `python3 -m pytest tests/test_boot_units.py`
 and `tools/ci/pr_checks.py origin/main` pass on the PC.
 
-Not yet measured on the headset (USB link was down when this landed): expected saving is ~5 s
-before `holo-audio` and therefore before the splash/Monado chain, plus the earlier tracking setup
-and NetworkManager. Check on the next boot with `systemd-analyze critical-chain multi-user.target`
-and `blame`, confirm `android-modem.service` and `android-modem-wifi.service` reach
-`active (exited)` and that holo-audio still brings up the ADSP and NetworkManager manages wlan0.
+Measured on the headset after installing the new units and rebooting (2026-12-18): 0 failed units,
+`android-modem-prep` 532 ms, `android-modem` 854 ms and `android-modem-wifi` 1.572 s (was 6.531 s in
+one unit); `holo-audio` started at 7.982 s and was active at 9.852 s (before: started 9.754, took
+3.166 s); `android-tracking-setup` 8.035→9.708 s; `android-tracking-boot` 4.398 s; `NetworkManager`
+9.574→10.124 s; `user@1000` 10.170→11.627 s; Steam started at 11.816 s (before 16.621 s);
+`quest1-bootsplash` 11.643→17.101 s; `monado` at 17.104 s; `quest1-steamvr` at 17.255 s;
+`multi-user.target` at 13.855 s (before 18.535 s, and 18.743 s in the early trace). Kernel 3.401 s.
+The critical chain is now `multi-user.target` ← `quest1-steamvr` ← `monado` ← `quest1-bootsplash`
+(+5.453 s, the movie) ← `user@1000` (+1.455 s) ← `network.target` ← `wpa_supplicant` (which starts
+at 12.476 s after `basic.target` at 3.173 s). `systemd-analyze time` reports 1 min 26.786 s of
+userspace only because `quest1-apps.service` waits for the headset to be worn. Wlan0 connected, the `msm8998-cm710x` sound card registered, `q1trackd` and the tracking HAL active,
+`q1splash` drew 270 frames with 0 failed commits.
+
 Kernel-side candidates not changed here (needs a boot image rebuild): the 1.36 s gap before
 `QPNP SMB2 probed` (qpnp-smb2/smb-lib probe sleeps), and config items (`KALLSYMS_ALL`, `DEBUG_FS`,
 `FTRACE`, `SCHED_DEBUG`, `PM_DEBUG`, `DM_VERITY_FEC`). The splash movie still blocks Monado
 (`quest1-bootsplash` notifies ready only at its end); moving that handoff is a separate change.
+Smaller items still open on the userland side: `upower` (2.859 s), `android-tracking-boot`
+(4.398 s) and the `wpa_supplicant` dependency that pulls `network.target` into the chain (Steam
+starts before both).
