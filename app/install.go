@@ -94,6 +94,14 @@ func (a *App) Install() error {
 	if err := a.follow(ag, "/prepare", "dl:"); err != nil {
 		return err
 	}
+	// 2026-12-17: trust this PC's key in the image while it builds (native-setup.sh's pc.pub hook),
+	// so a flashed headset connects to the controller over Wi-Fi with no USB pairing first. No key on
+	// this PC (never paired): skipped, USB stays the first-connect fallback; a failed upload only logs.
+	if pub, err := pcPublicKey(); err == nil {
+		if err := ag.Put("/stage/pc.pub", pub); err != nil {
+			a.log("pc.pub upload failed (%v): the headset will need USB pairing", err)
+		}
+	}
 	if err := a.follow(ag, "/build", "build:"); err != nil {
 		return err
 	}
@@ -153,6 +161,24 @@ func (a *App) Install() error {
 
 func (a *App) progress(step string, done, total int64) {
 	a.emit(map[string]any{"type": "progress", "step": step, "done": done, "total": total})
+}
+
+// pcPublicKey reads this PC's Quest pairing public key (~/.ssh/quest1/id_ed25519.pub), the identity
+// qsh.py and the controller authenticate with (2026-12-17). An error (no key, never paired) makes
+// the image build skip the trust hook: USB pairing stays the first connect's fallback.
+func pcPublicKey() ([]byte, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	b, err := os.ReadFile(filepath.Join(home, ".ssh", "quest1", "id_ed25519.pub"))
+	if err != nil {
+		return nil, err
+	}
+	if len(bytes.TrimSpace(b)) == 0 {
+		return nil, errors.New("empty public key")
+	}
+	return b, nil
 }
 
 // follow starts a job on the headset and turns its "@step"/"@progress" lines into the page's bars.
@@ -229,6 +255,27 @@ func (g *Agent) Post(path string, body, v any) error {
 	}
 	if v != nil {
 		return json.NewDecoder(r.Body).Decode(v)
+	}
+	return nil
+}
+
+// Put uploads a file to the agent's stage (installer/agent.py PUT /stage/<path>, the X-Sha256 header
+// is checked there). Used for this PC's public key, which the image build trusts (2026-12-17).
+func (g *Agent) Put(path string, data []byte) error {
+	h := sha256.Sum256(data)
+	req, err := http.NewRequest(http.MethodPut, g.base+path, bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("X-Sha256", hex.EncodeToString(h[:]))
+	r, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer r.Body.Close()
+	if r.StatusCode >= 300 {
+		b, _ := io.ReadAll(r.Body)
+		return fmt.Errorf("agent %s: %s %s", path, r.Status, b)
 	}
 	return nil
 }

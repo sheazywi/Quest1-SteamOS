@@ -108,3 +108,63 @@ def test_gpt_find():
     head = gpt([("boot_a", 100, 199), ("userdata", 1000, 4999)])
     assert build_image.gpt_find(head, "userdata") == (1000 * 512, 5000 * 512)
     assert build_image.gpt_find(head, "boot_a") == (100 * 512, 200 * 512)
+
+
+class _Prog:
+    total = 1
+
+    def add(self, n):
+        pass
+
+
+def make_build(tmp_path, monkeypatch):
+    """A Build over a minimal stage (report, repo/device) and scratch; the chroot is recorded, not run."""
+    stage = tmp_path / "stage"
+    scratch = tmp_path / "scratch"
+    (stage / "repo" / "device").mkdir(parents=True)
+    (stage / "repo" / "device" / "native-setup.sh").write_text("#!/bin/sh\n")
+    (stage / "report.json").write_text("{}")
+    scratch.mkdir()
+
+    class Args:
+        pass
+
+    a = Args()
+    a.stage, a.scratch = str(stage), str(scratch)
+    build = build_image.Build(a)
+    ran = []
+    monkeypatch.setattr(build, "chroot", lambda *cmd, on_line=None: ran.append(cmd))
+    return build, ran
+
+
+# 2026-12-17: setup stages this PC's public key into the image (/root/pc.pub) so native-setup.sh's
+# hook trusts it: a flashed headset connects to the controller over Wi-Fi with no USB pairing first.
+def test_setup_stages_the_pc_key_from_the_stage(tmp_path, monkeypatch):
+    build, ran = make_build(tmp_path, monkeypatch)
+    key = b"ssh-ed25519 AAAATEST stage key\n"
+    (tmp_path / "stage" / "pc.pub").write_bytes(key)
+    build.setup(_Prog())
+    assert (tmp_path / "scratch" / "root" / "root" / "pc.pub").read_bytes() == key
+    assert ran and ran[0][0] == "/bin/sh"
+
+
+def test_setup_falls_back_to_the_home_key(tmp_path, monkeypatch):
+    build, ran = make_build(tmp_path, monkeypatch)
+    home = tmp_path / "home"
+    (home / ".ssh" / "quest1").mkdir(parents=True)
+    key = b"ssh-ed25519 AAAATEST home key\n"
+    (home / ".ssh" / "quest1" / "id_ed25519.pub").write_bytes(key)
+    monkeypatch.setattr(build_image.os.path, "expanduser", lambda _: str(home))
+    build.setup(_Prog())
+    assert (tmp_path / "scratch" / "root" / "root" / "pc.pub").read_bytes() == key
+    assert ran
+
+
+def test_setup_skips_the_key_when_no_pairing_exists(tmp_path, monkeypatch):
+    build, ran = make_build(tmp_path, monkeypatch)
+    home = tmp_path / "empty-home"
+    home.mkdir()
+    monkeypatch.setattr(build_image.os.path, "expanduser", lambda _: str(home))
+    build.setup(_Prog())
+    assert not (tmp_path / "scratch" / "root" / "root" / "pc.pub").exists()
+    assert ran  # the setup itself still runs: USB pairing stays the fallback

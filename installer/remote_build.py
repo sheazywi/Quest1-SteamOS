@@ -144,6 +144,21 @@ def upload_one(ag, rel, p, size, h, prog):
         c.close()
 
 
+def stage_pc_pub(ag):
+    """Upload this PC's pairing public key as stage/pc.pub before the build (2026-12-17): native-setup.sh's
+    hook trusts it in the image, so a flashed headset connects to the controller over Wi-Fi with no USB
+    pairing first. No key on this PC (never paired): nothing is uploaded and USB stays the fallback. A
+    failed upload does not stop the build; the headset simply needs USB pairing later."""
+    pub = os.path.join(os.path.expanduser("~"), ".ssh", "quest1", "id_ed25519.pub")
+    if not os.path.exists(pub):
+        return
+    size = os.path.getsize(pub)
+    try:
+        upload_one(ag, "pc.pub", pub, size, sha256(pub), Progress("upload", size))
+    except OSError as e:
+        print("(pc.pub upload: %s, the headset will need USB pairing)" % e, flush=True)
+
+
 def splice(a, b):
     def pump(src, dst):
         try:
@@ -358,6 +373,7 @@ def main():
         upload(ag, a.stage, a.only)
     else:  # the app's way: the headset downloads everything itself, through the tunnels
         follow(ag, "/prepare", {"only": a.prepare_only})
+    stage_pc_pub(ag)  # trust this PC's key in the image being built (2026-12-17)
     follow(ag, "/build", {"only": a.only} if a.only else {})
     download(ag, a.out)
     print("image:", a.out, os.path.getsize(a.out), "bytes", flush=True)

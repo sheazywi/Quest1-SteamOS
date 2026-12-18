@@ -252,6 +252,15 @@ class Build:
         repo = self.repo
         tmp = os.path.join(self.mnt, "root", "q1setup")
         shutil.copytree(os.path.join(repo, "device"), tmp, dirs_exist_ok=True)
+        # 2026-12-17: trust this PC's key while the image is built (native-setup.sh's pc.pub hook), so a
+        # flashed headset connects to the controller over Wi-Fi with no USB pairing first. The key comes
+        # from the stage (remote_build.py uploads it as pc.pub) or from this PC's pairing state; without
+        # either the hook is skipped and USB stays the first-connect fallback.
+        pub = os.path.join(self.stage, "pc.pub")
+        if not os.path.exists(pub):
+            pub = os.path.join(os.path.expanduser("~"), ".ssh", "quest1", "id_ed25519.pub")
+        if os.path.exists(pub):
+            shutil.copyfile(pub, os.path.join(self.mnt, "root", "pc.pub"))
         self.chroot("/bin/sh", "-e", "/root/q1setup/native-setup.sh")
         shutil.rmtree(tmp)
         prog.add(prog.total)
