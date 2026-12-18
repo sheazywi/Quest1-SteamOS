@@ -156,6 +156,8 @@ COMPONENTS = {
     "device": dict(owns=["device/"], build=None, tests=["tests/test_sleep.py", "tests/test_holo_audio.py", "tests/test_steam_update.py", "tests/test_holo_wifi.py"], headset="every script runs on the headset only"),
     "boot": dict(owns=["initrd/", "kernel/", "recon/"], build="holo", tests=["tests/test_charger_mode.py"],
                  headset="booting it (fastboot boot)"),
+    "q1boot": dict(owns=["src/q1boot/"], build="cargo", tests=["src/q1boot/tests/handoff.rs", "tests/test_q1boot.py"],
+                   headset="ABL placement, selected device tree and the SteamOS kernel handoff"),
     "tools": dict(owns=["tools/"], build=None, tests=["tests/test_roomview_watch.py", "tests/test_qsh.py"], headset=None),
 }
 

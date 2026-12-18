@@ -16,6 +16,8 @@
 # usage: build-boot.sh kernel <workdir> <kernel-out dir>      (Image.gz-dtb + gen_init_cpio)
 #        build-boot.sh image <workdir> <kernel-out dir> <output.img>
 #        (CHARGER_TEST_OUT=<file> in the environment also writes the test image with androidboot.mode=charger forced)
+#        build-boot.sh image-rust <workdir> <kernel-out dir> <output.img>
+#        (experimental post-ABL loader, see src/q1boot/README.md for the extra tools and limitations)
 #        build-boot.sh installer <workdir> <kernel-out dir> <output.img>   (the installer's micro Linux:
 #            Alpine aarch64 + installer/agent.py, see installer/README.md; needs no arm64 machine)
 set -eo pipefail
@@ -193,14 +195,20 @@ busybox_static() { # Debian stable's static busybox (arm64) into ./bb/usr/bin/bu
 }
 
 mkboot() { # ramdisk.gz output.img: the kernel and a ramdisk into a signed boot image
-	local RD=$1 OUT=$2
+	local RD=$1 OUT=$2 LOADER=
+	if [ "$STEP" = image-rust ]; then LOADER=$W/q1boot; fi
 	# boot image v0 with the stock header values (base 0, 4 KiB pages, Android 10 / 2024-07)
-	python3 - "$KO/Image.gz-dtb" "$RD" new.img "$CMDLINE" <<-'PY'
-	import gzip, hashlib, struct, sys, zlib
-	src, rd, out, cmdline = sys.argv[1:5]
+	python3 - "$KO/Image.gz-dtb" "$RD" new.img "$CMDLINE" "$LOADER" <<-'PY'
+	import gzip, hashlib, struct, subprocess, sys, zlib
+	src, rd, out, cmdline, loader = sys.argv[1:]
 	d = zlib.decompressobj(31); kernel = d.decompress(open(src, 'rb').read()); dtb = d.unused_data
 	# abl always passes skip_initramfs on this legacy-SAR device: neutralise it
 	kernel = kernel.replace(b'skip_initramfs\0', b'want_initramfs\0')
+	if loader:
+	    if not d.eof or not dtb.startswith(b'\xd0\x0d\xfe\xed'):
+	        sys.exit('image-rust requires Image.gz with appended device trees')
+	    kernel = subprocess.run([loader + '/release/q1pack', loader + '/q1boot.bin'],
+	                            input=kernel, stdout=subprocess.PIPE, check=True).stdout
 	kernel = gzip.compress(kernel, 9, mtime=0) + dtb
 	ramdisk = open(rd, 'rb').read()
 	sha = hashlib.sha1()
@@ -227,6 +235,9 @@ mkboot() { # ramdisk.gz output.img: the kernel and a ramdisk into a signed boot 
 case "$STEP" in
 kernel) kernel ;;
 image) image "$(realpath -m "$4")" ;;
+image-rust)
+	"$P/src/q1boot/build.sh" "$W/q1boot"
+	image "$(realpath -m "$4")" ;;
 installer) installer "$(realpath -m "$4")" ;;
-*) echo "usage: $0 kernel|image|installer <workdir> <kernel-out dir> [output.img]" >&2; exit 2 ;;
+*) echo "usage: $0 kernel|image|image-rust|installer <workdir> <kernel-out dir> [output.img]" >&2; exit 2 ;;
 esac

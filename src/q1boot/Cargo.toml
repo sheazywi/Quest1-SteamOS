@@ -1,0 +1,26 @@
+[package]
+name = "q1boot"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[features]
+bare = []
+
+[[bin]]
+name = "q1boot"
+path = "src/boot.rs"
+required-features = ["bare"]
+test = false
+bench = false
+
+[[bin]]
+name = "q1pack"
+path = "src/pack.rs"
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+lto = true
+codegen-units = 1
+overflow-checks = true
