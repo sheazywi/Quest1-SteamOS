@@ -1758,3 +1758,41 @@ the helper scenarios (already ready, aliases missing, wrong alias, delayed node,
 timeout). Headset verification is still pending: reboot with the new files and compare
 `systemd-analyze critical-chain steam.service`, service timestamps, `systemd-analyze blame` and a
 real Steam Link decode / Remote Play encode.
+
+## 2026-12-18: modem stages, readiness polls and boot dependencies (host-checked, headset verification pending)
+
+Boot trace on the headset earlier that day (after the video-node fix): kernel 3.415 s,
+`multi-user.target` at 18.743 s, critical chain `multi-user.target` ← `quest1-steamvr` 18.539 s ←
+`monado` 18.537 s ← `quest1-bootsplash` 13.124 s +5.410 s ← `holo-audio` 9.855 s +3.259 s ←
+`android-modem` 3.298 s +6.528 s. `android-tracking-boot` took 4.199 s, `android-tracking-setup`
+1.667 s, `NetworkManager` 13.251→14.838 s, `network.target` 14.895 s, `user@1000` 14.988→16.412 s,
+Steam 16.621 s; `quest1-video-nodes` 0.11–0.16 s.
+
+`device/holo-android-modem.sh` spent 2+1+1+2 = 6 s in fixed `sleep`s. It is split into three
+stages, so only what the ADSP/tracking/audio need is on the critical path:
+
+- `android-modem-prep.service`: by-name links, `/persist`, RFS dirs, `restart_level`
+  (`android-tracking-setup.service` now waits for this, not for the whole modem);
+- `android-modem.service`: `qrtr-ns` → `pd-mapper` → `rmt_storage`/`tftp_server` → subsystem reference
+  → `servicemanager`/`vndservicemanager`; each daemon is polled with `wait_proc` (`pgrep -x`, exact
+  name, up to 3 s) and only 0.2–0.3 s registration pauses remain. `holo-audio.service` and
+  `android-tracking-boot.service` still wait for this core unit;
+- `android-modem-wifi.service`: `cnss-daemon` → 0.5 s → `boot_wlan` (wlan0). `NetworkManager.service`
+  starts after this unit (it must see wlan0; 2026-12-11), not after the core stage.
+
+`steam.service` no longer has `network-online.target` in `After=` (the wait-online units are already
+disabled, 2026-12-18 wireless section; Steam starts offline and its consumers wait for Wi-Fi).
+`tests/test_boot_units.py` checks the three units and their ordering, the absence of multi-second
+sleeps, `wait_proc` polling by exact name and its bound, and the unit dependencies of
+NetworkManager, Steam, tracking setup/boot and audio. `python3 -m pytest tests/test_boot_units.py`
+and `tools/ci/pr_checks.py origin/main` pass on the PC.
+
+Not yet measured on the headset (USB link was down when this landed): expected saving is ~5 s
+before `holo-audio` and therefore before the splash/Monado chain, plus the earlier tracking setup
+and NetworkManager. Check on the next boot with `systemd-analyze critical-chain multi-user.target`
+and `blame`, confirm `android-modem.service` and `android-modem-wifi.service` reach
+`active (exited)` and that holo-audio still brings up the ADSP and NetworkManager manages wlan0.
+Kernel-side candidates not changed here (needs a boot image rebuild): the 1.36 s gap before
+`QPNP SMB2 probed` (qpnp-smb2/smb-lib probe sleeps), and config items (`KALLSYMS_ALL`, `DEBUG_FS`,
+`FTRACE`, `SCHED_DEBUG`, `PM_DEBUG`, `DM_VERITY_FEC`). The splash movie still blocks Monado
+(`quest1-bootsplash` notifies ready only at its end); moving that handoff is a separate change.
