@@ -103,3 +103,28 @@ def test_app_builds(tmp_path):
     for cmd in (["vet", "./..."], ["build", "-o", str(tmp_path / "app.exe"), "."]):
         r = subprocess.run([go, *cmd], cwd=str(app), capture_output=True, text=True, timeout=900, env=env)
         assert r.returncode == 0, r.stderr[-3000:]
+
+
+def rust_crates():
+    """The components whose owned folder holds a Cargo.toml: their Rust code is checked with cargo on the PC."""
+    out = []
+    for name, c in sorted(COMPONENTS.items()):
+        for o in c["owns"]:
+            if o.endswith("/") and os.path.isfile(os.path.join(ROOT, o, "Cargo.toml")):
+                out.append((name, o))
+                break
+    return out
+
+
+def test_rust_crates(tmp_path):
+    """Every Rust crate compiles and runs its unit tests with cargo (skipped, never failed, without cargo).
+    One shared target folder for all of them: the crates reuse each other's compiled dependencies."""
+    cargo = shutil.which("cargo")
+    if not cargo:
+        pytest.skip("no cargo")
+    env = dict(os.environ, CARGO_TARGET_DIR=str(tmp_path / "target"))
+    for name, folder in rust_crates():
+        r = subprocess.run([cargo, "test", "--locked", "--quiet",
+                            "--manifest-path", os.path.join(ROOT, folder, "Cargo.toml")],
+                           capture_output=True, text=True, timeout=600, env=env)
+        assert r.returncode == 0, "%s: %s" % (name, (r.stdout + r.stderr)[-2000:])

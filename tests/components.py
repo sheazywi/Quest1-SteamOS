@@ -3,8 +3,10 @@
 Each component says which files it owns and, at each level, how it is checked:
   build   how it compiles on a PC: "host" (the C library and Linux headers only, checked by tests/test_components.py
           with the host's compiler), "sdk" (also the public OpenVR / OpenXR / Vulkan headers, checked when
-          Q1_SDK_DIR points at them; CI clones them), "holo" (needs a Holo or Android root: libhybris, bionic, Qt,
-          PipeWire, ...; checked by prebuilt.yml only), None (nothing to build: scripts, data).
+          Q1_SDK_DIR points at them; CI clones them), "cargo" (a Rust crate: cargo compiles it and runs its unit
+          tests, checked by tests/test_components.py, skipped when the PC has no cargo; the headset-side crates
+          are built for arm64 by tools/build-native.sh), "holo" (needs a Holo or Android root: libhybris, bionic,
+          Qt, PipeWire, ...; checked by prebuilt.yml only), None (nothing to build: scripts, data).
   entries the files compiled (with build "host"/"sdk"), each with the flags build-native.sh or the build.sh gives it.
   tests   the unit tests that check it (paths relative to the root; a native test is also listed in
           tests/test_native.py). Empty: no unit test yet, the gap `python3 tests/components.py` reports.
@@ -30,7 +32,7 @@ COMPONENTS = {
                             tests=["tests/test_build_image.py"], headset="a flashed image that boots"),
     "installer-prepare": dict(owns=["installer/prepare.py", "installer/frame_ota.py", "installer/sources.json"],
                               build=None, tests=["tests/test_prepare.py"], headset=None),
-    "installer-remote": dict(owns=["installer/remote_build.py"], build=None, tests=[],
+    "installer-remote": dict(owns=["installer/remote_build.py"], build=None, tests=["tests/test_remote_build.py"],
                              headset="the build over the USB network"),
     "app": dict(owns=["app/"], build="go", tests=[], headset="the flash, on a real Quest 1"),
     # --- native code: the driver, the layer, Monado ------------------------------------------------------------
@@ -68,8 +70,12 @@ COMPONENTS = {
     "xscreen": dict(owns=["src/xscreen/"], build="sdk", tests=[], headset="the desktop screen in VR"),
     "q1handviz": dict(owns=["src/q1handviz/"], build="sdk", tests=[], headset="hand tracking"),
     "q1pairing": dict(owns=["src/q1pairing/"], build="sdk", tests=[], headset="controllers (never pair from a test)"),
-    "q1perfhud": dict(owns=["src/q1perfhud/"], build="sdk", tests=[], headset="the HUD in VR"),
+    # src/overlay_wait.h is the shared flag-file wait (inotify) used by the HUD and by q1handviz
+    "q1perfhud": dict(owns=["src/q1perfhud/", "src/overlay_wait.h"], build="sdk", tests=[], headset="the HUD in VR"),
     "q1desktop": dict(owns=["src/q1desktop/"], build="sdk", tests=[], headset="the desktop in VR"),
+    "cinema": dict(owns=["src/cinema/"], build="sdk", lang=CXX,
+                   entries=[("src/cinema/q1-cinema.cpp", ["-std=c++17"])],
+                   tests=[], headset="the 72 fps scene on the panels (Theater Mode)"),
     "q1screencast": dict(owns=["src/q1screencast/"], build="holo", tests=[], headset="screen capture"),
     "ksysgpu": dict(owns=["src/ksysgpu/"], build="holo", tests=[], headset="KDE's system monitor"),
     "rpspectator": dict(owns=["src/rpspectator/"], build="holo", tests=["src/rpspectator/test_wrap_list.c"],
@@ -118,11 +124,39 @@ COMPONENTS = {
                          entries=[("src/lsetest/lsetest.c", [])], tests=[],
                          headset="they are device tests themselves"),
     "q1qam": dict(owns=["src/q1qam/", "src/chromium-hwvideo/"], build=None, tests=[], headset="Steam's UI"),
+    # --- Rust crates: cargo compiles them and runs their unit tests on any PC (tests/test_components.py),
+    # and tools/build-native.sh builds the headset-side ones for arm64 inside prebuilt.yml's Holo root -------
+    "anchor": dict(owns=["src/anchor/"], build="cargo", tests=[],
+                   headset="the tracking map surviving a tracking-engine restart"),
+    "hangwatch": dict(owns=["src/hangwatch/"], build="cargo", tests=["src/hangwatch/src/main.rs"],
+                      headset="the hang diagnostics on the running system (stalls, reclaim)"),
+    "logd": dict(owns=["src/logd/"], build="cargo", tests=[],
+                headset="what writes to Android's log socket (Steam's logs)"),
+    "manager": dict(owns=["src/manager/"], build="cargo",
+                    tests=["src/manager/src/main.rs", "src/manager/src/policy.rs"],
+                    headset="the GPU clock changes Steam's manager reads and writes"),
+    "small-services": dict(owns=["src/small-services/"], build="cargo",
+                           tests=["src/small-services/src/echo.rs", "src/small-services/src/keys.rs",
+                                  "src/small-services/src/audioring.rs", "src/small-services/src/power.rs",
+                                  "src/small-services/src/throttle.rs"],
+                           headset="each helper's UID, groups and restart policy on the system"),
+    "ui-services": dict(owns=["src/ui-services/"], build="cargo", tests=[],
+                        headset="the running Steam client (its remote-debugging port)"),
+    "dashboard": dict(owns=["src/dashboard/"], build="cargo", tests=[],
+                      headset="the headset's status over SSH and its actions"),
+    # the C++ bridge needs the SDK headers; the Rust library's unit tests run with cargo (its folder holds a
+    # Cargo.toml, so tests/test_components.py checks it whatever the build level says)
+    "dashboard-vr": dict(owns=["src/dashboard/vr/"], build="sdk", lang=CXX,
+                         entries=[("src/dashboard/vr/bridge.cpp", ["-std=c++17"])], tests=[],
+                         headset="the OpenVR overlays in SteamVR"),
+    # the PC-side controller: one gpui window driving tools/qsh.py as a subprocess (no SSH library, no daemon)
+    "controller": dict(owns=["src/controller/"], build="cargo", tests=["tests/test_q1_control.py"],
+                       headset="the SSH calls: status polling, service restarts, updates, wireless pairing"),
     # --- system setup and tools --------------------------------------------------------------------------------
     "device": dict(owns=["device/"], build=None, tests=["tests/test_sleep.py", "tests/test_holo_audio.py", "tests/test_steam_update.py"], headset="every script runs on the headset only"),
     "boot": dict(owns=["initrd/", "kernel/", "recon/"], build="holo", tests=[],
                  headset="booting it (fastboot boot)"),
-    "tools": dict(owns=["tools/"], build=None, tests=["tests/test_roomview_watch.py"], headset=None),
+    "tools": dict(owns=["tools/"], build=None, tests=["tests/test_roomview_watch.py", "tests/test_qsh.py"], headset=None),
 }
 
 # Files at the root and folders that are not code (docs, the tests themselves, CI), never a component's.
@@ -142,7 +176,7 @@ def owner(path):
 
 
 def gap_report():
-    rows, levels = [], {"host": 0, "sdk": 0, "holo": 0, "go": 0, None: 0}
+    rows, levels = [], {"host": 0, "sdk": 0, "holo": 0, "cargo": 0, "go": 0, None: 0}
     for name, c in sorted(COMPONENTS.items()):
         levels[c["build"]] += 1
         rows.append((name, c["build"] or "-", len(c["tests"]), c.get("headset") or ""))
@@ -152,8 +186,9 @@ def gap_report():
     tested = sum(1 for c in COMPONENTS.values() if c["tests"])
     out.append("")
     out.append("%d components: %d with a unit test, %d without" % (len(COMPONENTS), tested, len(COMPONENTS) - tested))
-    out.append("compile check on a PC: %d host, %d with the public SDKs, %d Go; %d only in prebuilt.yml (Holo root);"
-               " %d nothing to build" % (levels["host"], levels["sdk"], levels["go"], levels["holo"], levels[None]))
+    out.append("compile check on a PC: %d host, %d with the public SDKs, %d cargo, %d Go; %d only in prebuilt.yml"
+               " (Holo root); %d nothing to build" % (levels["host"], levels["sdk"], levels["cargo"],
+                                                     levels["go"], levels["holo"], levels[None]))
     return "\n".join(out)
 
 

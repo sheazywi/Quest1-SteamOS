@@ -12,7 +12,8 @@ come in addition to the measurement on the headset that AGENTS.md section 6 asks
 
 - **build**: `host` (compiles with the C library and Linux headers only), `sdk` (also the public OpenVR, OpenXR and
   Vulkan headers: set `Q1_SDK_DIR` to a folder with `openvr/`, `OpenXR-SDK/` and `Vulkan-Headers/`, as CI does),
-  `go`, `holo` (needs a Holo or Android root: only `prebuilt.yml` builds it), or none;
+  `cargo` (a Rust crate: cargo compiles it and runs its unit tests), `go`, `holo` (needs a Holo or Android root:
+  only `prebuilt.yml` builds it), or none;
 - **tests**: its unit tests; **headset**: what only the headset can check, in one line.
 
 `tests/test_components.py` checks it: every code file belongs to a component (a new folder fails until it has an
@@ -42,7 +43,8 @@ The suite is meant to run on anything: Linux, macOS and Windows (the jobs in `.g
 Python 3.9 and later. A test never fails for what the PC lacks; it is skipped, and `pytest -rs` says why:
 
 - no C or C++ compiler (`g++`/`c++`/`clang++`): the native tests and compile checks; not Linux: the compile checks
-  (the headset's code needs Linux headers); no `Q1_SDK_DIR`: the `sdk` compile checks; no Go: `app/`;
+  (the headset's code needs Linux headers); no `Q1_SDK_DIR`: the `sdk` compile checks; no cargo: the Rust crates'
+  tests (`cargo test`); no Go: `app/`;
 - no `fcntl` (Windows): the installer agent's tests; no POSIX `sh`, `timeout`, `tail`, `grep`, `cut`, `date`: the
   shell script tests (macOS has no `timeout` unless coreutils is installed);
 - no `SEEK_DATA`, or a filesystem that keeps no holes: only what depends on the sparse file's holes.

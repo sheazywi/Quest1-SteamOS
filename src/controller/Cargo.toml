@@ -1,0 +1,19 @@
+[package]
+name = "q1-control"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# No SSH library: every request is one tools/qsh.py invocation (pinned key, USB rescue,
+# mDNS address cache), so the binary carries no crypto and no daemon.
+[dependencies]
+gpui = { version = "=0.3.0", default-features = false, features = ["x11"] }
+gpui_platform = { version = "=0.3.0", default-features = false, features = ["x11"] }
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+strip = true
+opt-level = "s"
+panic = "abort"
