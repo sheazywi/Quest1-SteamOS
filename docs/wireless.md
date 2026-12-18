@@ -58,16 +58,52 @@ still apply.
 ## Automatic address recovery (2026-12-17)
 
 Avahi publishes a Wi-Fi-only IPv4 name derived from the pinned SSH host public
-key. Other devices on the LAN can resolve that name. The installer keeps the
-vendor configuration intact, adds an Avahi service drop-in and links startup
-to sshd. The Quest kernel requires the avahi account to have the aid_inet group
-for IP sockets. No change to the system hostname or DNS resolver is needed.
-An independently active or enabled Avahi installation is left alone.
+key (`q1-<suffix>.local`, the suffix the first 16 hex digits of the key's
+SHA-256): unique per headset, and the daemon tracks its address. Other devices
+on the LAN can resolve that name. The installer keeps the vendor configuration
+intact, adds an Avahi service drop-in and links startup to sshd. The Quest
+kernel requires the avahi account to have the aid_inet group for IP sockets.
+No change to the system hostname or DNS resolver is needed. An independently
+active or enabled Avahi installation is left alone.
+
+A second, fixed name `quest1.local` is published beside it (2026-12-17), known
+to the PC before any pairing: a standing publisher (`/usr/local/bin/q1-fixed-name.sh`,
+its systemd unit, installed by `device/q1-discovery.sh`) runs
+`avahi-publish -a -R quest1.local <ip>` and re-publishes when the Wi-Fi address
+changes or the publisher exits. Two findings, measured on the headset, shape
+this: the daemon's host-name is one opaque label (a comma does not publish a
+second name; the value truncates at the first dot), and a second name for one
+address collides on the reverse entry ("Local name collision", the daemon's
+record conflict check) unless the publisher skips the reverse record with `-R`.
+A static `/etc/avahi/hosts` entry publishes the A record but hits the same
+collision. With `avahi-publish -a -R`, both names resolve to the headset's
+address at once (verified live: `quest1.local` and the key-derived name).
 
 Each invocation first runs a read-only SSH probe. A missing or rejected address
-triggers a .local lookup. Only a candidate that passes the pinned SSH key,
-root and wireless interface checks replaces the saved address. The actual
-command or file transfer runs once. A running session cannot migrate mid-command.
+triggers a name lookup: the multicast group asked directly, since this PC may
+have no mDNS daemon (2026-12-17: this PC's avahi-daemon is inactive, so
+`gethostbyname` never resolved the name and recovery fell back to the cached
+address until a DHCP change broke it). If no name answers, a rate-limited SSH
+sweep of the local /24 finds the headset. Only a candidate that passes the
+pinned SSH key, root and wireless interface checks replaces the saved address.
+The actual command or file transfer runs once. A running session cannot migrate
+mid-command.
+
+## First connect over Wi-Fi, no cable (2026-12-17)
+
+A headset flashed from this PC already trusts this PC's key: the image build
+installs it at setup time (`device/native-setup.sh` reads `/root/pc.pub`;
+`installer/build_image.py` stages the key from the stage — `installer/remote_build.py`
+uploads it, the app uploads it too — or from the local pairing state). Flashing
+then needs no cable for pairing.
+
+With no pairing state, `tools/qsh.py` tries a first connect before falling back
+to USB: it sweeps ssh on this PC's /24 (rate-limited, so a missing headset is
+not re-scanned on every poll), probes only the addresses whose sshd answers with
+a wireless interface, pins the host key on first use, verifies root, saves the
+address and enables discovery. The pin is permanent: a different headset key
+later stops the connect, as with USB pairing. USB `--pair` remains the fallback
+for RAM boots, bootloader access and a LAN without multicast.
 
 On the Quest, Avahi used 548,864 bytes in its service cgroup at one sample.
 With a temporary cache pointing at the excluded USB address, the PC found
@@ -80,4 +116,8 @@ On a running Quest, the PC verified that the SSH server address belonged to the
 wireless interface and that the remote UID was zero. A piped script returned 37,
 a 2,097,408-byte binary survived a round trip through a path containing a space
 and an apostrophe, and a missing remote file left the existing PC copy intact.
-Run `python -B tools/test-qsh.py` for the offline failure and routing tests.
+Run `python -B tools/test-qsh.py` for the offline failure and routing tests, and
+`python3 -m pytest tests/test_qsh.py` for the auto-connect path (mDNS packet
+parsing, the resolution order, the scan rate limit and the first-use flow, all
+with fake sockets and probes; `tests/test_build_image.py` and
+`tests/test_remote_build.py` cover the key staging at image build).
