@@ -1717,5 +1717,6 @@ environment, and stops quietly when there is no sound server or player.
 
 Verification: `cargo test --lib` in `src/dashboard/vr` (77 passed, 2 ignored), `cargo test` in
 `src/ui-services` (9 passed, 1 ignored) and `python3 tools/ci/pr_checks.py origin/main` (0 errors).
-Headset audio playback was not tested: no sound has been played on the headset, and audibility, latency
-and volume need a short worn session with the user's approval first.
+Installed on the development headset on 2026-12-18 (both binaries atomically, backups in
+`/var/tmp/q1dash-1218`; only `quest1-home.service` restarted through the shared lock; `q1-ui settings`
+reported `enable_ui_sounds` = 1). The user confirmed the sounds work on the headset while wearing it.
