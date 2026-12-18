@@ -1732,3 +1732,29 @@ on the headset, then
 `sh /root/q1restart.sh perf "restore Wi-Fi helper" systemctl restart q1-wifipower`.
 Use `install` to reselect Rust. The modes in table order are battery, wifi,
 volume, power, jack and echo. Only the ExecStart drop-in changes.
+
+## 2026-12-18: video nodes without udev's v4l_id block (boot trace)
+
+Boot trace on the headset: kernel 3.4 s, initramfs and systemd to `Startup finished` at 15.0 s,
+splash and Monado at 20.4 s; `quest1-video-nodes` started at 5.3 s and exited at 65.3 s (its full
+60 s `timeout`); SteamVR at 65.5 s, Steam at 85.4 s. `systemd-analyze blame` had
+`quest1-video-nodes.service` at 60.06 s.
+
+Cause: `/usr/lib/udev/rules.d/60-persistent-v4l.rules` runs `IMPORT{program}="v4l_id $devnode"`
+on every video node. On `/dev/video32` and `/dev/video33` that open waits for the venus firmware,
+which is only reachable ~60 s into boot; udev logged "taking longer than 59s" at 66-67 s and killed
+the workers at 186-187 s. Our `70-quest1-video.rules` (aliases and video group) came after it in
+the same event and never ran, so `video-dec0`/`video-enc0` only existed from the old setup at
+13.0 s (before the event was processed) or were missing, and the helper polled until the 60 s
+ceiling. The 60 s itself was a safety timeout from 2026-11-11 for `udevadm trigger --settle`
+hanging on zombie `v4l_id` processes.
+
+The image now installs `/etc/udev/rules.d/60-persistent-v4l.rules` (same name, wins over
+`/usr/lib`) copying the system rule and skipping `v4l_id` for `video32|video33`. The helper no
+longer calls `udevadm trigger`: as root it waits for the two char devices (bounded loop), sets
+`root:video` and mode 0660 and creates both aliases itself, then checks access as steamos. The unit
+keeps only the 60 s `timeout` ceiling. `tools/test-video-nodes.py` covers the rules ordering and
+the helper scenarios (already ready, aliases missing, wrong alias, delayed node, missing/non-device
+timeout). Headset verification is still pending: reboot with the new files and compare
+`systemd-analyze critical-chain steam.service`, service timestamps, `systemd-analyze blame` and a
+real Steam Link decode / Remote Play encode.
