@@ -560,7 +560,9 @@ EOF
 	# the priorities: point a remembered quest1-mic at the processed source (only effective while
 	# WirePlumber is stopped, e.g. when the image is built; a running one rewrites the file)
 	for f in /home/steamos/.local/state/wireplumber/default-nodes; do
-		[ -f "$f" ] && sed -i 's/^default.configured.audio.source=quest1-mic$/default.configured.audio.source=quest1-mic-aec/' "$f"
+		if [ -f "$f" ]; then
+			sed -i 's/^default.configured.audio.source=quest1-mic$/default.configured.audio.source=quest1-mic-aec/' "$f"
+		fi
 	done
 	install_denoise
 	# no rtkit on Holo: let the user's PipeWire raise its own data threads to real time
@@ -624,8 +626,14 @@ context.modules = [
   }
 ]
 EOF
+	# Best-effort: default-nodes is absent when WirePlumber is not running (an image build, or the update
+	# with the stack down). This loop is install_denoise's last command, so a missing file must not leave a
+	# non-zero status: called bare under set -e it aborted the whole install (2026-12-17, the update to main
+	# rolled back here). The if keeps the status 0 when the file is missing.
 	for f in /home/steamos/.local/state/wireplumber/default-nodes; do
-		[ -f "$f" ] && sed -i 's/^default.configured.audio.source=quest1-mic\(-aec\)\?$/default.configured.audio.source=quest1-mic-clean/' "$f"
+		if [ -f "$f" ]; then
+			sed -i 's/^default.configured.audio.source=quest1-mic\(-aec\)\?$/default.configured.audio.source=quest1-mic-clean/' "$f"
+		fi
 	done
 }
 
