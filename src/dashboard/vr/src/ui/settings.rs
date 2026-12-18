@@ -208,6 +208,9 @@ impl Panel {
         self.side.target = self.side.target.clamp(0.0, self.side.max);
         self.side.pos = self.side.pos.clamp(0.0, self.side.max);
         let scroll = self.side.pos.round() as i32;
+        let previous = self
+            .sound_scope
+            .replace(crate::sound::Sound::PagedSettingsNavigation);
         self.with_clip(p, list, |this| {
             for (at, page) in places {
                 let y = list.1 + at - scroll;
@@ -240,6 +243,7 @@ impl Panel {
                 );
             }
         });
+        self.sound_scope = previous;
         // the list scrolls with the laser over it: its bar says how far
         if self.side.max > 0. {
             p.scrollbar(

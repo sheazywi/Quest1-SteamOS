@@ -330,7 +330,7 @@ impl Panel {
         close: Command,
         mark: impl Fn(&Self, usize, i32, i32) -> bool,
     ) {
-        self.targets.clear();
+        self.clear_targets();
         self.hint = None;
         p.shade(Rect(MAIN_X, 0, MAIN_W, SURFACE), 0x05080c, 0.65, 2);
         let columns = if list.len() > 12 { 3 } else { 2 };
@@ -385,12 +385,12 @@ impl Panel {
                 name,
             );
         }
-        self.push_target(Rect(0, 0, W as i32, SURFACE), close);
+        self.push_silent(Rect(0, 0, W as i32, SURFACE), close);
     }
     /// A question over the page (SteamOS sharp dark dialog with 1 px border).
     pub(super) fn ask_popup(&mut self, p: &Pen) {
         let Some(ask) = self.ask.clone() else { return };
-        self.targets.clear();
+        self.clear_targets();
         self.hint = None;
         p.shade(Rect(MAIN_X, 0, MAIN_W, SURFACE), 0x05080c, 0.72, 2);
         let r = Rect(262, 152, 540, 224);

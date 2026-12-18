@@ -119,7 +119,7 @@ pub fn page(kind: &str) -> Result<()> {
         "settings" => {
             r#"const c = settingsStore.m_ClientSettings ?? {}, f = settingsStore.m_FriendSettings ?? {};
         const p = settingsStore.communityPreferences ?? {};
-        const mine = ['voice_mic_device_name','voice_mic_input_gain','voice_speaker_output_gain','voice_push_to_talk_setting',
+        const mine = ['enable_ui_sounds','voice_mic_device_name','voice_mic_input_gain','voice_speaker_output_gain','voice_push_to_talk_setting',
           ...[0,1,2,3,4,5,6,7].map(i => 'controller_chat_radial_menu_option_' + i),
           'accessibility_desktop_ui_scale','accessibility_minimum_font_size','accessibility_high_contrast_mode',
           'accessibility_reduce_motion','accessibility_mono_audio','accessibility_screen_reader_enabled',

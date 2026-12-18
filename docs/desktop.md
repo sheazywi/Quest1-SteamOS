@@ -1689,3 +1689,33 @@ Verification on 2026-12-16
   panels off, proportional memory was 31,673 KiB before and 21,691 KiB shortly after restart. The cache
   ages differ, so this does not establish a memory saving. The new process used 14 ticks at 100 Hz in
   10 s asleep. Live PC streaming, lens appearance and display frame timing still need a worn session.
+
+## Native UI sounds in Orbit (2026-12-18)
+
+Orbit now plays SteamVR's dashboard UI sounds itself rather than relying on SteamVR's web UI. The sounds
+are read at run time from the installed SteamVR, as the fonts and icons are: `/opt/steamvr/resources/webinterface/dashboard/sounds/`,
+falling back to `<steam root>/steamapps/common/SteamVR/...`. No Valve asset is in the repository or written
+to disk. `src/dashboard/vr/src/sound.rs` holds the mapping from SteamVR's `SoundEffects.Sources`:
+`ControlBarButtonClick`, `ButtonClick` and `GrabRelease` use `deck_ui_misc_10.wav`; `VolumePreview` uses
+`volume_change.wav`; `PagedSettingsNavigation` uses `deck_ui_navigation.wav`. SteamVR's silent dashboard
+sounds (open, close, surface click, grab) play nothing.
+
+Steam's `enable_ui_sounds` client setting gates every sound and defaults to on when the row is absent. The
+setting is included in `q1-ui settings` (`src/ui-services/src/stream.rs`, checked by a targeted test), is
+read from the Steam Settings page rows and cached in the panel, and is updated immediately by
+`steam_set_row`.
+
+Sound targets are kept in parallel with hit targets in `ui.rs` (`target_sounds`, `bar_sounds` and the
+`sound_scope` category). Ordinary accepted buttons, toggles, choices, pickers, menu items and text-field
+actions play `ButtonClick`; dock and quick-panel controls play `ControlBarButtonClick`; settings sidebar
+entries and VR settings-page navigation play `PagedSettingsNavigation`. Sliders are silent while dragged;
+on release a volume slider (`Store::Level`, including Steam's voice gain keys) plays `VolumePreview` and
+any other slider plays `GrabRelease`. Popup backdrops are silent, and only one sound plays per accepted
+click: rejected, busy or disabled targets and backdrop dismissals make none. Playback runs off the UI
+thread through the first available of `paplay`, `pw-play` or `aplay` with a timeout and a clean
+environment, and stops quietly when there is no sound server or player.
+
+Verification: `cargo test --lib` in `src/dashboard/vr` (77 passed, 2 ignored), `cargo test` in
+`src/ui-services` (9 passed, 1 ignored) and `python3 tools/ci/pr_checks.py origin/main` (0 errors).
+Headset audio playback was not tested: no sound has been played on the headset, and audibility, latency
+and volume need a short worn session with the user's approval first.

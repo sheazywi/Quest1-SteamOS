@@ -450,24 +450,26 @@ impl Panel {
         } else {
             self.vr_page
         };
-        for (i, name) in PAGES.into_iter().enumerate() {
-            let r = Rect(MAIN_X, 14 + i as i32 * 38, w, 38);
-            let on = self.zone(r, VrPage(i as u8));
-            if i == here {
-                p.block(r, 0x3d4450);
-            } else if on {
-                p.shade(r, 0xffffff, 0.1, 0);
+        self.with_sound(crate::sound::Sound::PagedSettingsNavigation, |this| {
+            for (i, name) in PAGES.into_iter().enumerate() {
+                let r = Rect(MAIN_X, 14 + i as i32 * 38, w, 38);
+                let on = this.zone(r, VrPage(i as u8));
+                if i == here {
+                    p.block(r, 0x3d4450);
+                } else if on {
+                    p.shade(r, 0xffffff, 0.1, 0);
+                }
+                let ink = if i == here || on { LIGHT } else { 0xb8bcbf };
+                p.put(
+                    Rect(r.0 + 20, r.1, w - 26, r.3),
+                    13,
+                    ink,
+                    i == here,
+                    Align::Left,
+                    name,
+                );
             }
-            let ink = if i == here || on { LIGHT } else { 0xb8bcbf };
-            p.put(
-                Rect(r.0 + 20, r.1, w - 26, r.3),
-                13,
-                ink,
-                i == here,
-                Align::Left,
-                name,
-            );
-        }
+        });
         let r = Rect(MAIN_X + 18, SURFACE - 52, w - 36, 32);
         p.medium(Rect(r.0, r.1 - 26, r.2, 22), 12, LIGHT, "Advanced Settings");
         self.vr_pair(
@@ -746,7 +748,11 @@ impl Panel {
                 if at >= TOP - PITCH && at < SURFACE {
                     let (name, n) = (this.vr[i].name.clone(), this.vr[i].keys.len());
                     let r = Rect(X, at, WIDE, ROW);
-                    let on = this.zone(r, Command::Go(View::VrSection(i as u8)));
+                    let on = this.zone_with_sound(
+                        r,
+                        Command::Go(View::VrSection(i as u8)),
+                        crate::sound::Sound::PagedSettingsNavigation,
+                    );
                     p.round(r, if on { FOCUS } else { RAISED }, 2);
                     let ink = if on { INK } else { 0xffffff };
                     p.label(Rect(X + 12, at + 12, 340, 20), 15, ink, &name);

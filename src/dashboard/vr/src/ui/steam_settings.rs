@@ -1092,6 +1092,9 @@ impl Panel {
                 ..Default::default()
             });
         }
+        if key == "enable_ui_sounds" {
+            self.ui_sounds = Some(crate::sound::setting_value(value));
+        }
     }
     /// The laser is at `x` on a Steam slider's track.
     pub(crate) fn steam_slide_to(&mut self, x: f32) {

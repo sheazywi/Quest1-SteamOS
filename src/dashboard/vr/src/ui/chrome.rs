@@ -1,6 +1,6 @@
 //! What surrounds the pages: the rail, the header, the dock, the menu and the messages.
 use super::*;
-use crate::device::Action;
+use crate::{device::Action, sound::Sound};
 use kit::Look;
 
 const RAIL: u32 = 0x10151b;
@@ -328,6 +328,7 @@ impl Panel {
         if self.vr_stream_active && !bar_only {
             return self.link_dock(p);
         }
+        let previous = self.sound_scope.replace(Sound::ControlBarButtonClick);
         let Rect(x, y, w, h) = LAYOUT.dock;
         let mid = x + w / 2;
         let right = x + w;
@@ -469,10 +470,12 @@ impl Panel {
         if bar_only {
             p.round(Rect(mid - w / 8, y + h + 5, w / 4, 3), MUTED, 2);
         }
+        self.sound_scope = previous;
     }
 
     /// The compact four-icon dock used during a Steam Link VR session.
     fn link_dock(&mut self, p: &Pen) {
+        let previous = self.sound_scope.replace(Sound::ControlBarButtonClick);
         let Rect(x, y, _, h) = LINK_DOCK;
         for (offset, width) in [(0, 36), (46, 70), (126, 30)] {
             p.shade(Rect(x + offset, y, width, h), 0x191e2a, 0.94, 5);
@@ -492,6 +495,7 @@ impl Panel {
             }
             p.icon_sized(button.0 + width / 2, button.1 + h / 2, 18, icon, ink, base);
         }
+        self.sound_scope = previous;
     }
     /// The name of the icon pointed at, beside it; or what the last action did, at the bottom of the page.
     pub(super) fn messages(&mut self, p: &Pen) {
@@ -519,15 +523,13 @@ impl Panel {
     }
     pub(super) fn menu_popup(&mut self, p: &Pen) {
         // A pinned rail uses the same rows and hit regions as a hover.
-        self.targets
-            .retain(|(rect, _)| rect.right() == RAIL_X + RAIL_W);
+        self.retain_targets(|(rect, _)| rect.right() == RAIL_X + RAIL_W);
         p.shade(LAYOUT.page, 0x05080c, 0.55, CORNER);
-        self.push_target(Rect(0, 0, W as i32, H as i32), MenuDismiss);
+        self.push_silent(Rect(0, 0, W as i32, H as i32), MenuDismiss);
     }
     pub(super) fn store_notice(&mut self, p: &Pen) {
         // The disconnected menu and dock stay usable during a Steam Link warning.
-        self.targets
-            .retain(|(rect, _)| rect.right() <= MAIN_X || rect.1 >= SURFACE);
+        self.retain_targets(|(rect, _)| rect.right() <= MAIN_X || rect.1 >= SURFACE);
         p.shade(
             Rect(MAIN_X, TOPBAR_H, MAIN_W, SURFACE - TOPBAR_H),
             0,
@@ -559,7 +561,7 @@ impl Panel {
             "OK",
             DismissStore,
         );
-        self.push_target(LAYOUT.page, DismissStore);
+        self.push_silent(LAYOUT.page, DismissStore);
     }
     /// The compact dock leaves account and hardware controls in Quick settings.
     fn quick_shortcuts(&mut self, p: &Pen, r: Rect) {
@@ -617,7 +619,8 @@ impl Panel {
     /// The quick settings, over the page: what is changed often, one tap away from anywhere.
     pub(super) fn glance_popup(&mut self, p: &Pen) {
         use crate::options::{BRIGHTNESS, Store, VOLUME, index};
-        self.targets.clear();
+        let previous = self.sound_scope.replace(Sound::ControlBarButtonClick);
+        self.clear_targets();
         self.hint = None;
         p.shade(Rect(MAIN_X, 0, MAIN_W, SURFACE), 0x05080c, 0.58, 2);
         let r = Rect(608, 92, 400, 430);
@@ -755,8 +758,9 @@ impl Panel {
             Go(View::Performance),
         );
         // nothing beside it is pressed, a press there closes it
-        self.push_target(r, Glance);
-        self.push_target(Rect(0, 0, W as i32, H as i32), CloseGlance);
+        self.push_silent(r, Glance);
+        self.push_silent(Rect(0, 0, W as i32, H as i32), CloseGlance);
+        self.sound_scope = previous;
     }
     /// The question shown before handing over to Steam's own (heavier) dashboard.
     pub(super) fn warning_page(&mut self, p: &Pen) {

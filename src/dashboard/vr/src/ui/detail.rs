@@ -362,8 +362,7 @@ impl Panel {
         let actions = deeds(g);
         let menu = Rect(LEFT, y, 226, (actions.len() as i32 - 1) * 46 + 6);
         // over the page: what is under it cannot be hit
-        self.targets
-            .retain(|target| target.0.intersect(menu).is_none());
+        self.retain_targets(|target| target.0.intersect(menu).is_none());
         p.round(menu, 0x3d4450, 3);
         for (index, (_, icon, label, cmd)) in actions.into_iter().skip(1).enumerate() {
             self.button(

@@ -14,6 +14,7 @@ mod options;
 mod pages_cache;
 #[cfg(test)]
 mod preview;
+mod sound;
 mod tasks;
 mod ui;
 mod vrsettings;
@@ -201,6 +202,18 @@ fn quiet_press(command: Command) -> bool {
 /// Actions that need no answer and can be repeated quickly.
 fn quiet(action: Action) -> bool {
     matches!(action, Action::Volume(_) | Action::Mute)
+}
+/// The sound an accepted click plays, or none when Steam's UI sounds are off. A sound is never played twice for one
+/// click: each target has one sound and one press is handled once.
+fn click_sound(ui: &Panel, sound: Option<sound::Sound>, accepted: bool) -> Option<sound::Sound> {
+    (accepted && ui.ui_sounds != Some(false))
+        .then_some(sound)
+        .flatten()
+}
+fn play_click(ui: &Panel, sound: Option<sound::Sound>, accepted: bool) {
+    if let Some(sound) = click_sound(ui, sound, accepted) {
+        sound::play(sound);
+    }
 }
 /// Why a game did not start on the PC: Steam's k_ERemoteClientLaunch codes.
 fn refusal(code: u8) -> &'static str {
@@ -660,10 +673,22 @@ fn activate(ui: &mut Panel, command: Command) -> Option<Action> {
 }
 /// What a press starts that takes a while, or the question to ask first. What only changes the panel is `activate`'s.
 fn begin(ui: &mut Panel, command: Command) -> Option<Task> {
+    begin_tracked(ui, command).0
+}
+/// Like [`begin`], plus whether the press did anything (but was not rejected and is not busy): the UI click sound
+/// plays only for an accepted press. A question, a confirmation or a direct page change is accepted even when it
+/// spawns no task; a missing row, an invalid password or an unavailable action is not.
+fn begin_tracked(ui: &mut Panel, command: Command) -> (Option<Task>, bool) {
     use Command::*;
     // the volume is not one of them: it answers at once, outside
     if let Command::Run(a) = command {
-        return activate(ui, command).filter(|_| !quiet(a)).map(Task::Act);
+        // Starting a flat stream during a Steam Link VR session only explains why it cannot start.
+        let blocked = ui.vr_stream_active && matches!(a, Action::Stream(_) | Action::Desktop);
+        let task = activate(ui, command).filter(|_| !quiet(a)).map(Task::Act);
+        // Sleep/Restart/Shutdown ask to be pressed twice: the first press opens the confirmation.
+        let confirm = !blocked && matches!(a, Action::Sleep | Action::Restart | Action::Shutdown);
+        let accepted = !blocked && (task.is_some() || confirm || quiet(a));
+        return (task, accepted);
     }
     if let SteamPick(n) = command {
         let picked = ui.steam_sheet.take().and_then(|s| {
@@ -672,22 +697,29 @@ fn begin(ui: &mut Panel, command: Command) -> Option<Task> {
         });
         ui.hover = None;
         ui.status = "";
-        let (key, kind, value) = picked?;
+        let Some((key, kind, value)) = picked else {
+            return (None, false);
+        };
         ui.steam_set_row(key, &value);
-        return Some(Task::Setting {
-            key: key.into(),
-            value,
-            kind: kind.name(),
-        });
+        return (
+            Some(Task::Setting {
+                key: key.into(),
+                value,
+                kind: kind.name(),
+            }),
+            true,
+        );
     }
     if command == SteamSave {
-        let t = ui.steam_text.take()?;
+        let Some(t) = ui.steam_text.take() else {
+            return (None, false);
+        };
         ui.hover = None;
         ui.status = "";
         if t.numeric && (t.value.is_empty() || !t.value.bytes().all(|b| b.is_ascii_digit())) {
             ui.steam_text = Some(t);
             ui.status = "Type a number";
-            return None;
+            return (None, false);
         }
         // Steam keeps the limit in kbit/s: the field shows KB/s when rates are not shown in bits
         let value = if t.key == "download_throttle_rate"
@@ -698,11 +730,14 @@ fn begin(ui: &mut Panel, command: Command) -> Option<Task> {
             t.value.clone()
         };
         ui.steam_set_row(t.key, &value);
-        return Some(Task::Setting {
-            key: t.key.into(),
-            value,
-            kind: t.kind.name(),
-        });
+        return (
+            Some(Task::Setting {
+                key: t.key.into(),
+                value,
+                kind: t.kind.name(),
+            }),
+            true,
+        );
     }
     activate(ui, command);
     let ask = |ui: &mut Panel, title: String, text: &str, yes, task| {
@@ -714,31 +749,38 @@ fn begin(ui: &mut Panel, command: Command) -> Option<Task> {
             task,
         });
         ui.hover = None;
-        None
+        (None, true)
     };
     match command {
         RowAction(i) => {
-            let row = ui.rows.get(i).filter(|r| !r.key.is_empty())?.clone();
+            let Some(row) = ui.rows.get(i).filter(|r| !r.key.is_empty()).cloned() else {
+                return (None, false);
+            };
             let known = !row.saved.is_empty();
             if ui.view == View::Blue {
-                return Some(Task::Blue {
-                    mac: row.key,
-                    known,
-                    on: !row.active,
-                });
+                return (
+                    Some(Task::Blue {
+                        mac: row.key,
+                        known,
+                        on: !row.active,
+                    }),
+                    true,
+                );
             }
             if ui.view != View::Wifi {
-                return None;
+                return (None, false);
             }
             if known || row.detail.starts_with("Open") {
-                return (!row.active).then_some(Task::Wifi {
+                let connect = !row.active;
+                let task = connect.then_some(Task::Wifi {
                     ssid: row.key,
                     saved: row.saved,
                 });
+                return (task, connect);
             }
             if row.detail.contains("802.1X") {
                 ui.status = "This network asks for a user name: set it up on your PC first";
-                return None;
+                return (None, false);
             }
             // WPA3 alone needs its own way of using the password
             let sae = row.detail.contains("WPA3") && !row.detail.contains("WPA2");
@@ -749,10 +791,12 @@ fn begin(ui: &mut Panel, command: Command) -> Option<Task> {
                 shown: false,
             });
             ui.hover = None;
-            None
+            (None, true)
         }
         Forget(i) => {
-            let row = ui.rows.get(i).filter(|r| !r.saved.is_empty())?.clone();
+            let Some(row) = ui.rows.get(i).filter(|r| !r.saved.is_empty()).cloned() else {
+                return (None, false);
+            };
             let title = format!("Forget {}?", row.title);
             let (text, task) = match ui.view {
                 View::Blue => (
@@ -771,27 +815,32 @@ fn begin(ui: &mut Panel, command: Command) -> Option<Task> {
             ask(ui, title, text, "Forget", task)
         }
         JoinNow => {
-            let join = ui.join.as_ref().filter(|j| tasks::fits(&j.secret.0))?;
+            let Some(join) = ui.join.as_ref().filter(|j| tasks::fits(&j.secret.0)) else {
+                return (None, false);
+            };
             let task = Task::Join {
                 ssid: join.ssid.clone(),
                 secret: join.secret.clone(),
                 sae: join.sae,
             };
             ui.close_popups();
-            Some(task)
+            (Some(task), true)
         }
-        Install(id) => Some(Task::Check(
-            id,
-            ui.catalog.iter().find(|g| g.id == id)?.title.clone(),
-        )),
+        Install(id) => {
+            let Some(title) = ui.catalog.iter().find(|g| g.id == id).map(|g| g.title.clone())
+            else {
+                return (None, false);
+            };
+            (Some(Task::Check(id, title)), true)
+        }
         Uninstall(id) => {
-            let title = format!(
-                "Uninstall {}?",
-                ui.catalog.iter().find(|g| g.id == id)?.title
-            );
+            let Some(title) = ui.catalog.iter().find(|g| g.id == id).map(|g| g.title.clone())
+            else {
+                return (None, false);
+            };
             ask(
                 ui,
-                title,
+                format!("Uninstall {title}?"),
                 "Its files leave the headset. Your saves in the cloud stay.",
                 "Uninstall",
                 Task::Uninstall(id),
@@ -813,10 +862,12 @@ fn begin(ui: &mut Panel, command: Command) -> Option<Task> {
                 Task::Transfer("remove", id),
             )
         }
-        Transfer(what, id) => Some(Task::Transfer(what, id)),
-        ReadAll => Some(Task::ReadAll),
+        Transfer(what, id) => (Some(Task::Transfer(what, id)), true),
+        ReadAll => (Some(Task::ReadAll), true),
         Revoke(i) => {
-            let key = ui.rows.get(i)?.key.clone();
+            let Some(key) = ui.rows.get(i).map(|r| r.key.clone()) else {
+                return (None, false);
+            };
             ask(
                 ui,
                 "Revoke this PC?".into(),
@@ -827,11 +878,14 @@ fn begin(ui: &mut Panel, command: Command) -> Option<Task> {
         }
         SteamPut(key, value, code) => {
             ui.steam_set_row(key, value);
-            Some(Task::Setting {
-                key: key.into(),
-                value: value.into(),
-                kind: ui::steam_settings::Kind::of(code).name(),
-            })
+            (
+                Some(Task::Setting {
+                    key: key.into(),
+                    value: value.into(),
+                    kind: ui::steam_settings::Kind::of(code).name(),
+                }),
+                true,
+            )
         }
         SteamAct("_clear_download_cache") => {
             let title = "Clear Download Cache?".to_string();
@@ -843,8 +897,12 @@ fn begin(ui: &mut Panel, command: Command) -> Option<Task> {
             };
             ask(ui, title, text, "Clear Cache", task)
         }
-        Yes => ui.ask.take().map(|a| a.task),
-        _ => None,
+        SteamAct(_) => (None, false),
+        Yes => match ui.ask.take() {
+            Some(a) => (Some(a.task), true),
+            None => (None, false),
+        },
+        _ => (None, true),
     }
 }
 /// A setting to write, or a page to read: done one after the other on the settings' own thread.
@@ -1123,6 +1181,11 @@ fn run() -> Result<()> {
                 } else {
                     cache.put(view, &rows);
                 }
+                if matches!(view, View::SteamSettings(_))
+                    && let Some(on) = sound::enabled(&rows)
+                {
+                    ui.ui_sounds = Some(on);
+                }
                 if ui.view == view && ui.rows.is_empty() && !idle {
                     ui.rows = rows;
                     dirty = true;
@@ -1201,7 +1264,14 @@ fn run() -> Result<()> {
                 if event == 10 {
                     dirty |= ui.hover.take().is_some();
                 }
-                dirty |= ui.drag.take().is_some();
+                if let Some((i, _)) = ui.drag.take() {
+                    dirty = true;
+                    play_click(
+                        &ui,
+                        Some(sound::slider_sound(options::OPTIONS[i].store)),
+                        true,
+                    );
+                }
                 if let Some(d) = ui.steam_drag.take() {
                     if let Some(r) = ui.rows.iter().find(|r| r.key == d.key) {
                         ui.steam_commit = Some(Task::Setting {
@@ -1210,6 +1280,7 @@ fn run() -> Result<()> {
                             kind: ui::steam_settings::Kind::of(d.code).name(),
                         });
                     }
+                    play_click(&ui, Some(sound::slider_key_sound(d.key)), true);
                     dirty = true;
                 }
                 continue;
@@ -1234,8 +1305,8 @@ fn run() -> Result<()> {
             }
             // 1/2/3 are the main panel, 4/5/6 the bar overlay, 7/8 the quick panel.
             let hit = match event {
-                4 | 5 => ui.hit_bar(x, y),
-                1 | 2 | 7 | 8 => ui.hit(x, y),
+                4 | 5 => ui.hit_bar_sound(x, y),
+                1 | 2 | 7 | 8 => ui.hit_sound(x, y),
                 _ => None,
             };
             if matches!(event, 7 | 8) {
@@ -1250,7 +1321,7 @@ fn run() -> Result<()> {
             }
             // Open the full panel on trigger down. A hover over the bar only lights the target.
             if event == 5
-                && let Some((_, cmd)) = hit
+                && let Some((_, cmd, _)) = hit
                 && matches!(
                     cmd,
                     Command::Go(_) | Command::Menu | Command::Glance | Command::Steam
@@ -1259,7 +1330,7 @@ fn run() -> Result<()> {
                 unsafe { quick_show() };
             }
             if matches!(event, 2 | 5 | 8)
-                && let Some((rect, cmd)) = hit
+                && let Some((rect, cmd, sound)) = hit
             {
                 if let Command::Slide(i) = cmd {
                     ui.drag = Some((i, rect));
@@ -1303,6 +1374,7 @@ fn run() -> Result<()> {
                     break;
                 }
                 if cmd == Command::Close {
+                    play_click(&ui, sound, true);
                     ui.close_popups();
                     unsafe {
                         dashboard_action(false);
@@ -1313,6 +1385,7 @@ fn run() -> Result<()> {
                     break;
                 }
                 if cmd == Command::AcceptSteam {
+                    play_click(&ui, sound, true);
                     if std::mem::take(&mut ui.warning) && !unsafe { dashboard_action(true) } {
                         ui.status = "Steam is unavailable"
                     }
@@ -1321,6 +1394,7 @@ fn run() -> Result<()> {
                     break;
                 }
                 if cmd == Command::RefreshPage {
+                    play_click(&ui, sound, true);
                     ui.wifi_rescan = matches!(ui.view, View::Wifi | View::Blue);
                     ui.status = "Refreshing…";
                     page_time = Instant::now() - Duration::from_secs(60);
@@ -1329,18 +1403,23 @@ fn run() -> Result<()> {
                 }
                 if quiet_press(cmd) {
                     // the volume answers every tap
-                } else if let Some(task) = begin(&mut ui, cmd) {
-                    unsafe { theater_pad(!ui.mouse) };
-                    ui.status = match task.saying() {
-                        "" => ui.status,
-                        text => text,
-                    };
-                    worker = thread::Builder::new()
-                        .stack_size(512 * 1024)
-                        .spawn(move || task.run())
-                        .ok();
-                    if worker.is_none() {
-                        ui.status = "That did not work"
+                    play_click(&ui, sound, true);
+                } else {
+                    let (task, accepted) = begin_tracked(&mut ui, cmd);
+                    play_click(&ui, sound, accepted);
+                    if let Some(task) = task {
+                        unsafe { theater_pad(!ui.mouse) };
+                        ui.status = match task.saying() {
+                            "" => ui.status,
+                            text => text,
+                        };
+                        worker = thread::Builder::new()
+                            .stack_size(512 * 1024)
+                            .spawn(move || task.run())
+                            .ok();
+                        if worker.is_none() {
+                            ui.status = "That did not work"
+                        }
                     }
                 }
                 match cmd {
@@ -1498,6 +1577,11 @@ fn run() -> Result<()> {
                     options::read_vr(tab, &mut ui.values);
                     ui.reading = jobs.is_some_and(|j| j.send(Job::Read(tab)).is_ok());
                 }
+                if matches!(ui.view, View::SteamSettings(_))
+                    && let Some(on) = sound::enabled(&ui.rows)
+                {
+                    ui.ui_sounds = Some(on);
+                }
                 requested = Some(ui.view);
                 page_time = Instant::now() - Duration::from_secs(60);
                 dirty = true;
@@ -1561,6 +1645,11 @@ fn run() -> Result<()> {
                 } else if view == View::Store {
                     ui.home_recommended = list.clone();
                     store_time = Some(Instant::now());
+                }
+                if matches!(view, View::SteamSettings(_))
+                    && let Some(on) = sound::enabled(list)
+                {
+                    ui.ui_sounds = Some(on);
                 }
                 ui.covers.retry_missing();
             }
@@ -1791,6 +1880,152 @@ fn controls() {
     }
     assert!(activate(&mut ui, Command::Run(Action::Mute)) == Some(Action::Mute));
 }
+#[test]
+fn interface_sounds_match_the_control_and_backdrops_are_silent() {
+    use crate::sound::Sound;
+    let mut px = vec![0; memory::BYTES];
+    let mut ui = Panel::default();
+    assert!(ui.paint(&mut px));
+    assert_eq!(ui.targets.len(), ui.target_sounds.len());
+    let sound_of = |ui: &Panel, cmd: Command| {
+        ui.targets
+            .iter()
+            .zip(&ui.target_sounds)
+            .find(|(target, _)| target.1 == cmd)
+            .map(|(_, sound)| *sound)
+    };
+    assert_eq!(
+        sound_of(&ui, Command::Glance),
+        Some(Some(Sound::ControlBarButtonClick))
+    );
+    assert_eq!(
+        sound_of(&ui, Command::Back),
+        Some(Some(Sound::ButtonClick))
+    );
+    // a slider is silent until it is let go
+    ui.values = vec![Some(0.5); options::OPTIONS.len()];
+    ui.view = View::Options(options::Tab::Sound);
+    assert!(ui.paint(&mut px));
+    assert!(
+        ui.targets
+            .iter()
+            .zip(&ui.target_sounds)
+            .any(|(target, sound)| matches!(target.1, Command::Slide(_)) && sound.is_none())
+    );
+    // the settings sidebar has the paged navigation sound
+    ui.view = View::Options(options::Tab::Display);
+    assert!(ui.paint(&mut px));
+    let nav = ui
+        .targets
+        .iter()
+        .zip(&ui.target_sounds)
+        .find(|(target, _)| target.1 == Command::Go(View::Options(options::Tab::Sound)))
+        .map(|(_, sound)| *sound);
+    assert_eq!(nav, Some(Some(Sound::PagedSettingsNavigation)));
+    // a Steam settings slider (voice gain) previews the volume; its press is silent too
+    ui.rows = vec![Row {
+        key: "voice_input_gain".into(),
+        detail: "1".into(),
+        ..Default::default()
+    }];
+    ui.view = View::SteamSettings(5);
+    assert!(ui.paint(&mut px));
+    assert!(
+        ui.targets.iter().zip(&ui.target_sounds).any(
+            |(target, sound)| matches!(target.1, Command::SteamSlide(..)) && sound.is_none()
+        )
+    );
+    // closing a popup by its backdrop does not click
+    ui.menu = true;
+    assert!(ui.paint(&mut px));
+    assert!(
+        ui.targets
+            .iter()
+            .zip(&ui.target_sounds)
+            .any(|(target, sound)| target.1 == Command::MenuDismiss && sound.is_none())
+    );
+    // the bar keeps its own target sounds
+    let mut bar = vec![0; (ui::BAR_W * ui::BAR_H * 4) as usize];
+    assert!(ui.paint_bar(&mut bar));
+    assert_eq!(ui.bar_targets.len(), ui.bar_sounds.len());
+    let home = ui
+        .bar_targets
+        .iter()
+        .zip(&ui.bar_sounds)
+        .find(|(target, _)| target.1 == Command::Go(View::Home))
+        .map(|(_, sound)| *sound);
+    assert_eq!(home, Some(Some(Sound::ControlBarButtonClick)));
+}
+
+#[test]
+fn clicks_only_sound_when_accepted_and_enabled() {
+    use crate::sound::Sound;
+    let mut ui = Panel::default();
+    assert_eq!(
+        click_sound(&ui, Some(Sound::ButtonClick), true),
+        Some(Sound::ButtonClick)
+    );
+    assert_eq!(click_sound(&ui, Some(Sound::ButtonClick), false), None);
+    assert_eq!(click_sound(&ui, None, true), None);
+    // volume sliders preview on release; other sliders and keys grab
+    assert_eq!(
+        click_sound(
+            &ui,
+            Some(sound::slider_sound(options::VOLUME)),
+            true
+        ),
+        Some(Sound::VolumePreview)
+    );
+    assert_eq!(
+        click_sound(
+            &ui,
+            Some(sound::slider_sound(options::BRIGHTNESS)),
+            true
+        ),
+        Some(Sound::GrabRelease)
+    );
+    assert_eq!(
+        click_sound(&ui, Some(sound::slider_key_sound("voice_input_gain")), true),
+        Some(Sound::VolumePreview)
+    );
+    assert_eq!(
+        click_sound(
+            &ui,
+            Some(sound::slider_key_sound("accessibility_minimum_font_size")),
+            true
+        ),
+        Some(Sound::GrabRelease)
+    );
+    // Steam's setting turns every click off, and an updated row flips it
+    ui.ui_sounds = Some(false);
+    assert_eq!(
+        click_sound(&ui, Some(Sound::ControlBarButtonClick), true),
+        None
+    );
+    ui.steam_set_row("enable_ui_sounds", "1");
+    assert_eq!(ui.ui_sounds, Some(true));
+    assert_eq!(
+        click_sound(&ui, Some(Sound::VolumePreview), true),
+        Some(Sound::VolumePreview)
+    );
+    ui.steam_set_row("enable_ui_sounds", "0");
+    assert_eq!(
+        click_sound(&ui, Some(Sound::VolumePreview), true),
+        None
+    );
+    // a direct page change is accepted; a missing field or confirmation target is not
+    assert!(begin_tracked(&mut ui, Command::Go(View::Library)).1);
+    assert!(!begin_tracked(&mut ui, Command::SteamSave).1);
+    assert!(!begin_tracked(&mut ui, Command::Yes).1);
+    // the first press on Sleep opens its confirmation and still clicks
+    let (task, accepted) = begin_tracked(&mut ui, Command::Run(Action::Sleep));
+    assert!(task.is_none() && accepted);
+    // a flat stream blocked during a Steam Link VR session explains itself and does not click
+    ui.vr_stream_active = true;
+    let (task, accepted) = begin_tracked(&mut ui, Command::Run(Action::Desktop));
+    assert!(task.is_none() && !accepted);
+}
+
 #[test]
 fn steam_setting_rows_write_and_update_at_once() {
     let mut ui = Panel::default();

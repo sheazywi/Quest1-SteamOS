@@ -3,6 +3,7 @@ use super::{
     H, W,
     device::{Action, Stats},
 };
+use crate::sound::Sound;
 use std::ffi::c_void;
 type C = *mut c_void;
 mod chrome;
@@ -355,6 +356,13 @@ pub struct Panel {
     pub hover: Option<Rect>,
     pub targets: Vec<(Rect, Command)>,
     pub bar_targets: Vec<(Rect, Command)>,
+    /// The sound each target makes, parallel to `targets` and `bar_targets`: None silent.
+    pub target_sounds: Vec<Option<Sound>>,
+    pub bar_sounds: Vec<Option<Sound>>,
+    /// The sound category being drawn (dock, settings sidebar); None: the command's default.
+    pub(super) sound_scope: Option<Sound>,
+    /// Steam's `enable_ui_sounds`; None until read from Steam (enabled).
+    pub ui_sounds: Option<bool>,
     pub menu: bool,
     pub library_tab: usize,
     /// All, Library, Friends, Store, Tools.
@@ -590,14 +598,59 @@ impl Panel {
         }
         moving
     }
+    fn target_sound(&self, cmd: Command) -> Option<Sound> {
+        if matches!(cmd, Command::Slide(_) | Command::SteamSlide(..)) {
+            return None;
+        }
+        Some(self.sound_scope.unwrap_or(Sound::ButtonClick))
+    }
     pub(super) fn push_target(&mut self, rect: Rect, cmd: Command) {
+        let sound = self.target_sound(cmd);
+        self.push_target_sound(rect, cmd, sound);
+    }
+    /// Adds a target with an explicit sound (`None` makes it silent, such as a backdrop).
+    pub(super) fn push_target_sound(&mut self, rect: Rect, cmd: Command, sound: Option<Sound>) {
         if let Some(clip) = self.clip_rect {
             if let Some(visible) = rect.intersect(clip) {
                 self.targets.push((visible, cmd));
+                self.target_sounds.push(sound);
             }
         } else {
             self.targets.push((rect, cmd));
+            self.target_sounds.push(sound);
         }
+    }
+    pub(super) fn push_silent(&mut self, rect: Rect, cmd: Command) {
+        self.push_target_sound(rect, cmd, None);
+    }
+    pub(super) fn clear_targets(&mut self) {
+        self.targets.clear();
+        self.target_sounds.clear();
+    }
+    /// Keeps only the targets `keep` accepts, with their sounds in step.
+    pub(super) fn retain_targets(&mut self, mut keep: impl FnMut(&(Rect, Command)) -> bool) {
+        let mut sounds = std::mem::take(&mut self.target_sounds).into_iter();
+        let mut kept = Vec::with_capacity(self.targets.len());
+        self.targets.retain(|target| {
+            let sound = sounds.next().flatten();
+            if keep(target) {
+                kept.push(sound);
+                true
+            } else {
+                false
+            }
+        });
+        self.target_sounds = kept;
+    }
+    /// Draws with a sound category for every target added in `draw`.
+    pub(super) fn with_sound<T>(&mut self, sound: Sound, draw: impl FnOnce(&mut Self) -> T) -> T {
+        let previous = self.sound_scope.replace(sound);
+        let out = draw(self);
+        self.sound_scope = previous;
+        out
+    }
+    pub(super) fn zone_with_sound(&mut self, rect: Rect, cmd: Command, sound: Sound) -> bool {
+        self.with_sound(sound, |this| this.zone(rect, cmd))
     }
     pub(super) fn is_hovered(&self, rect: Rect) -> bool {
         match (self.hover, self.clip_rect) {
@@ -615,24 +668,41 @@ impl Panel {
         p.clip(clip, || draw(self));
         self.clip_rect = previous;
     }
-    fn find(&self, x: f32, y: f32) -> Option<(Rect, Command)> {
+    fn find_index(&self, x: f32, y: f32) -> Option<usize> {
         self.targets
             .iter()
-            .copied()
-            .find(|(rect, _)| rect.contains(x, H as f32 - 1. - y))
+            .position(|(rect, _)| rect.contains(x, H as f32 - 1. - y))
     }
     /// The target at the panel point `(x, y)`, if any.
     pub fn hit(&self, x: f32, y: f32) -> Option<(Rect, Command)> {
-        self.find(x, y)
+        self.find_index(x, y).map(|i| self.targets[i])
+    }
+    /// The target at the point, with its sound (`None` silent).
+    pub fn hit_sound(&self, x: f32, y: f32) -> Option<(Rect, Command, Option<Sound>)> {
+        self.find_index(x, y).map(|i| {
+            let sound = self.target_sounds.get(i).copied().flatten();
+            let (rect, cmd) = self.targets[i];
+            (rect, cmd, sound)
+        })
     }
     // The bar surface is the dock's area of the panel: bring its coordinates back to the panel's.
-    pub fn hit_bar(&self, x: f32, y: f32) -> Option<(Rect, Command)> {
+    fn bar_index(&self, x: f32, y: f32) -> Option<usize> {
         let panel_x = x + DOCK_X as f32;
         let panel_y = y + (H as i32 - DOCK_Y - BAR_H as i32) as f32;
         self.bar_targets
             .iter()
-            .copied()
-            .find(|(rect, _)| rect.contains(panel_x, H as f32 - 1. - panel_y))
+            .position(|(rect, _)| rect.contains(panel_x, H as f32 - 1. - panel_y))
+    }
+    pub fn hit_bar(&self, x: f32, y: f32) -> Option<(Rect, Command)> {
+        self.bar_index(x, y).map(|i| self.bar_targets[i])
+    }
+    /// The bar target at the point, with its sound (`None` silent).
+    pub fn hit_bar_sound(&self, x: f32, y: f32) -> Option<(Rect, Command, Option<Sound>)> {
+        self.bar_index(x, y).map(|i| {
+            let sound = self.bar_sounds.get(i).copied().flatten();
+            let (rect, cmd) = self.bar_targets[i];
+            (rect, cmd, sound)
+        })
     }
     fn surface(pixels: &mut [u8], width: u32, height: u32, draw: impl FnOnce(&Pen)) -> bool {
         const CAIRO_FORMAT_ARGB32: i32 = 0;
@@ -670,7 +740,7 @@ impl Panel {
         ok
     }
     fn draw(&mut self, p: &Pen) {
-        self.targets.clear();
+        self.clear_targets();
         self.hint = None;
         self.page_buttons.clear();
         self.peek = false;
@@ -734,12 +804,14 @@ impl Panel {
     /// Paints only the dock into a `BAR_W x BAR_H` buffer, leaving the panel's own targets untouched.
     pub fn paint_bar(&mut self, pixels: &mut [u8]) -> bool {
         std::mem::swap(&mut self.targets, &mut self.bar_targets);
-        self.targets.clear();
+        std::mem::swap(&mut self.target_sounds, &mut self.bar_sounds);
+        self.clear_targets();
         let ok = Self::surface(pixels, BAR_W, BAR_H, |p| {
             p.translate(-DOCK_X, -DOCK_Y);
             self.dock(p, true);
         });
         std::mem::swap(&mut self.targets, &mut self.bar_targets);
+        std::mem::swap(&mut self.target_sounds, &mut self.bar_sounds);
         ok
     }
 }
