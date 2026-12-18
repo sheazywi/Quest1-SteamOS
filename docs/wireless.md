@@ -110,6 +110,30 @@ With a temporary cache pointing at the excluded USB address, the PC found
 and verified the Quest over Wi-Fi in 0.35 seconds. An empty cache also recovered
 and a command returned 37. Neither test changed the router's lease.
 
+## network-online does not gate boot (2026-12-18)
+
+systemd-networkd-wait-online timed out at boot and after updates (reported
+2026-12-18; repo-only investigation, the headset confirmation is queued). The
+manager split is intended and unchanged: NetworkManager runs wlan0,
+systemd-networkd runs usb0 — the static link to the PC (192.168.77.1), no DHCP
+client, no gateway (`device/holo-wifi.sh`). On a wireless boot (USB unplugged,
+the daily state since pairing) usb0 has no carrier, so networkd's wait-online
+never sees an online link and runs to its 120 s default timeout before
+network-online.target; `q1-fixed-name.service`'s `Wants=network-online.target`
+(2026-12-17) made the target a boot gate, and steam.service waits for it
+(`After=`). NetworkManager's wait-online was already disabled (no 30 s stall
+with no Wi-Fi around).
+
+Fix, one mechanism: `device/holo-wifi.sh` disables both wait-online units in
+one statement. The consumers wait for the Wi-Fi themselves — q1-fixed-name
+polls the address every 10 s, q1-update has need_net/wifi_watch — and Steam
+starts offline. `tests/test_holo_wifi.py` checks both units are disabled in one
+statement and the manager split is intact (it fails without the fix and passes
+with it; the suite is otherwise green except the pre-existing camtap GPU test).
+Only the headset can confirm: which wait-online unit the Holo base enables, the
+timeout duration, and usb0's wireless link state (`networkctl list` with USB
+unplugged).
+
 ## Verification
 
 On a running Quest, the PC verified that the SSH server address belonged to the
