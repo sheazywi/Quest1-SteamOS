@@ -173,6 +173,8 @@ rust_helper anchor q1-anchor bin/q1-anchor "${Q1_ANCHOR_BIN:-}"
 if [ -n "${Q1_DASHBOARD_BIN:-}" ]; then
 	install -D -m 755 "$Q1_DASHBOARD_BIN" "$D/usr/local/lib/q1-dashboard"
 fi
+# The shutdown environment runs in RAM after the root filesystem is gone.
+cc -std=gnu11 -static -O2 -Wall -Wextra -s -o "$D/usr/local/sbin/q1charger" "$R/initrd/q1charger.c"
 # The power LED and its effects (device/holo-battery.sh installs its unit)
 rust_helper q1led q1-led sbin/q1-led "${Q1_LED_BIN:-}"
 [ -x "$D/usr/local/sbin/q1-led" ] || cc -std=gnu11 -O2 -Wall -Wextra -o $D/usr/local/sbin/q1-led q1led/q1led.c -lm
