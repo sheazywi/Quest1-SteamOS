@@ -12,7 +12,7 @@ installer app (`app/`, back to the original installer) and from the headset's ow
 | The window (Rust, gpui) | `src/controller/src/main.rs` | the panels, the polling loop, the buttons and their confirms |
 | The headset side (Rust) | `src/controller/src/headset.rs` | one `tools/qsh.py` invocation per request, the pure parses, the unit tests |
 | The headset probes (shell) | `src/controller/scripts/` | `status.sh`, `health.sh`, `update-info.sh`: read-only, piped over SSH |
-| The bundled driver | `tools/qsh.py`, `device/q1-discovery.sh`, `device/orbit-recovery.sh` | embedded into the binary (`include_str!`) and unpacked into a temporary folder at startup, removed on exit |
+| The bundled driver | `tools/qsh.py`, `device/q1-discovery.sh`, `device/orbit-recovery.sh` | embedded into the binary (`include_str!`) and unpacked into a temporary folder at startup; the folder is removed when the last handle to it is dropped (2026-12-17, see below) |
 
 Resource-first, as everywhere else in this repository: the binary carries no SSH library, no daemon
 and no credentials of its own. Every request is one `tools/qsh.py` subprocess call (pinned Ed25519
@@ -36,6 +36,11 @@ The app handles every path through the same call, so it works before pairing and
   counters did not move. A failed poll leaves a message on the status line; when the headset answers
   again that stale message is cleared (2026-12-17).
 - The health and update panels refresh every 15th sample (`health.sh`, `update-info.sh`).
+- The bundle's temporary folder outlives every request (2026-12-17): it was removed by each clone's
+  drop, so the startup pairing probe's clone finished first and deleted `/tmp/q1-control-<pid>`,
+  and every later qsh.py call failed with "can't open file …/tools/qsh.py". The folder is now
+  reference-counted (`Arc`): it is removed only when the last clone is dropped. Verified on the
+  running window: the folder and its qsh.py survive the probe's completion.
 
 ## The panels
 
@@ -69,8 +74,9 @@ through the headset's own rules (AGENTS.md section 2).
 
 ## What is checked, and what is not
 
-Checked off the headset (2026-12-17): the crate builds and its six unit tests pass (the CPU-load
-semantics, the key-value parses, the stats/health/update parsers, all pure); `tests/test_q1_control.py`
+Checked off the headset (2026-12-17): the crate builds and its seven unit tests pass (the CPU-load
+semantics, the key-value parses, the stats/health/update parsers — all pure — and the bundle's
+folder surviving a clone's drop); `tests/test_q1_control.py`
 checks that every embedded file exists and parses (qsh.py compiles, the shell scripts pass `sh -n`);
 `tests/test_qsh.py` covers qsh.py's discovery and first-use auto-connect offline (mDNS packet
 parsing, the resolution order, the scan rate limit, the first-use flow, all with fake sockets and

@@ -77,7 +77,7 @@ impl Controller {
             let mut ticks = 0u64;
             loop {
                 // an owned copy per poll: Bundle implements Drop, so the poll must not borrow it
-                let path = bundle.0.clone();
+                let path = bundle.path().to_path_buf();
                 let (stats, units, update, prev) = cx
                     .background_spawn(async move {
                         let stats = headset::sample(&path, &mut previous).ok();
@@ -132,7 +132,7 @@ impl Controller {
         cx.spawn(async move |this, cx| {
             let bundle = this.update(cx, |t, _| t.bundle.clone()).ok().flatten();
             let Some(bundle) = bundle else { return };
-            let path = bundle.0.clone();
+            let path = bundle.path().to_path_buf();
             let reply = cx.background_spawn(async move { headset::connection(&path) }).await;
             let _ = this
                 .update(cx, |this, cx| {
@@ -189,7 +189,7 @@ fn act(this: &mut Controller, a: Action, cx: &mut Context<Controller>) {
     let bundle = this.bundle.clone();
     cx.spawn(async move |this, cx| {
         let reply = match bundle {
-            Some(b) => cx.background_spawn(async move { run(a, &b.0) }).await,
+            Some(b) => cx.background_spawn(async move { run(a, b.path()) }).await,
             None => Err(std::io::Error::other("no bundle")),
         };
         let _ = this.update(cx, |this, cx| {

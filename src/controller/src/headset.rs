@@ -31,14 +31,30 @@ pub struct Reply {
 }
 
 /// The unpacked bundle: `<dir>/tools/qsh.py` plus the `device/` scripts qsh.py reads beside it
-/// (its `--enable-discovery` resolves `parents[1]/device/q1-discovery.sh`). Removed on drop; the
-/// clones share the folder, and the second removal finds it already gone.
+/// (its `--enable-discovery` resolves `parents[1]/device/q1-discovery.sh`).
+///
+/// 2026-12-17: the folder is removed when the last clone is dropped, not when any one is. The
+/// window clones the bundle per request (the polling loop, the startup pairing probe, every
+/// action), and each clone used to remove the folder on its drop: the startup probe's clone
+/// finished first and deleted /tmp/q1-control-<pid>, so every later qsh.py call failed with
+/// "can't open file .../tools/qsh.py". The refcount keeps the folder while any handle lives.
 #[derive(Clone)]
-pub struct Bundle(pub PathBuf);
+pub struct Bundle(std::sync::Arc<Folder>);
 
-impl Drop for Bundle {
+struct Folder {
+    dir: PathBuf,
+}
+
+impl Drop for Folder {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+impl Bundle {
+    /// The folder's path; valid while this handle (or any clone) is alive.
+    pub fn path(&self) -> &Path {
+        &self.0.dir
     }
 }
 
@@ -50,7 +66,7 @@ pub fn prepare() -> std::io::Result<Bundle> {
     fs::write(dir.join("tools").join("qsh.py"), QSH_PY)?;
     fs::write(dir.join("device").join("q1-discovery.sh"), DISCOVERY_SH)?;
     fs::write(dir.join("device").join("orbit-recovery.sh"), RECOVERY_SH)?;
-    Ok(Bundle(dir))
+    Ok(Bundle(std::sync::Arc::new(Folder { dir })))
 }
 
 /// Runs `python3 -I -B <bundle>/tools/qsh.py` with the given arguments, feeding an optional stdin
@@ -430,5 +446,24 @@ battery=61\ncharging=1\ngpu=12.5\nsoc=352\nfps=72.0\npanels=off\n";
         assert!(u.backup);
         assert!(!u.pending);
         assert_eq!(u.job, "inactive");
+    }
+
+    // 2026-12-17: the bundle's folder was removed by every clone's drop, so the startup
+    // pairing probe's clone deleted /tmp/q1-control-<pid> and every later qsh.py call failed
+    // with "can't open file". The folder must survive while any clone lives and go only with
+    // the last one. Fails without the Arc fix: the first drop would remove the folder.
+    #[test]
+    fn bundle_keeps_the_folder_while_any_clone_holds_it() {
+        let bundle = prepare().unwrap();
+        let dir = bundle.path().to_path_buf();
+        assert!(dir.join("tools").join("qsh.py").is_file());
+        let clone = bundle.clone();
+        drop(clone);
+        assert!(
+            dir.join("tools").join("qsh.py").is_file(),
+            "the folder must survive one clone's drop"
+        );
+        drop(bundle);
+        assert!(!dir.exists(), "the folder goes when the last clone is dropped");
     }
 }
