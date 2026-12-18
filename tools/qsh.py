@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Quest shell. Pair once over USB, then use pinned SSH over Wi-Fi by default.
+"""Quest shell. Use pinned SSH over Wi-Fi; connect automatically when it can.
+
+A headset flashed by this PC already trusts its key (the flashing step installs it),
+so the first command connects on its own: the headset is found on the local LAN, its
+host key is pinned on first use and verified. A named mDNS lookup is asked directly
+of the multicast group, so no mDNS daemon is needed on this side. USB remains the
+one-time bootstrap (--pair) and the rescue path; neither is needed day to day.
 
   qsh.py --pair              install this PC's public key via USB and verify Wi-Fi
   qsh.py --status            check the paired Wi-Fi connection
@@ -13,12 +19,14 @@
   qsh.py --address IP        verify and remember a new Wi-Fi address
   qsh.py --unpair            revoke this PC's key via Wi-Fi
 """
+import concurrent.futures
 import hashlib
 import ipaddress
 import os
 import re
 import shlex
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -135,6 +143,154 @@ def save(path, value):
     os.replace(f.name, path)
 
 
+# --- discovery without a local mDNS daemon ------------------------------------
+# 2026-12-17: this PC's avahi-daemon is inactive, so socket.gethostbyname_ex never
+# resolved the headset's name and recovery fell back to the cached address until a
+# DHCP change broke it. Ask the multicast group directly instead: one DNS query to
+# 224.0.0.251:5353, answered by the headset's Avahi, no daemon or resolver config
+# needed on this side. Works on Windows and Linux alike.
+
+MDNS_GROUP = "224.0.0.251"
+MDNS_PORT = 5353
+
+
+def _encode_name(name):
+    out = bytearray()
+    for label in name.split("."):
+        if label:
+            out.append(len(label))
+            out.extend(label.encode("ascii"))
+    out.append(0)
+    return bytes(out)
+
+
+def _skip_name(data, pos):
+    while True:
+        length = data[pos]
+        if length & 0xC0 == 0xC0:  # a compression pointer: two bytes, done
+            return pos + 2
+        if length == 0:
+            return pos + 1
+        pos += 1 + length
+
+
+def _parse_answers(data):
+    """IPv4 addresses from an mDNS response's answer section (A records only)."""
+    ips = []
+    if len(data) < 12:
+        return ips
+    pos = 12
+    questions = struct.unpack(">H", data[4:6])[0]
+    for _ in range(questions):
+        pos = _skip_name(data, pos)
+        pos += 4  # question type and class
+    answers = struct.unpack(">H", data[6:8])[0]
+    for _ in range(answers):
+        if pos + 10 > len(data):
+            break
+        pos = _skip_name(data, pos)
+        rtype, _class, _ttl, rdlen = struct.unpack(">HHIH", data[pos:pos + 10])
+        pos += 10
+        if rtype == 1 and rdlen == 4 and pos + 4 <= len(data):
+            ips.append(".".join(str(b) for b in data[pos:pos + 4]))
+        pos += rdlen
+    return ips
+
+
+def mdns_query(name, timeout=3.0):
+    """Resolve a name against the multicast group ourselves. Returns candidate
+    addresses, possibly several while more than one Avahi answers."""
+    query = struct.pack(">HHHHHH", uuid.uuid4().int & 0xFFFF, 0x0100, 1, 0, 0, 0)
+    query += _encode_name(name) + struct.pack(">HH", 1, 1)
+    ips = []
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.settimeout(timeout)
+        s.sendto(query, (MDNS_GROUP, MDNS_PORT))
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            try:
+                data, _ = s.recvfrom(4096)
+            except socket.timeout:
+                continue
+            ips.extend(_parse_answers(data))
+    return list(dict.fromkeys(ips))
+
+
+def local_ip():
+    """This PC's address on the network the default route uses, without sending."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.connect(("223.5.5.5", 56))
+            return s.getsockname()[0]
+        except OSError:
+            return None
+
+
+def _ssh_probe(host, pair):
+    """One candidate: does its sshd answer with this PC's key, and is it root on a
+    wireless interface? Paired probes enforce the pinned key; a first connect
+    accepts it on first use and returns the key line to pin."""
+    args = ["ssh", "-F", "none", "-i", str(KEY), "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes",
+            "-o", "HostKeyAlias=quest1", "-o", "ConnectTimeout=3", "-o", "ServerAliveInterval=10",
+            "-o", "ServerAliveCountMax=3", "-T", "root@" + host, CHECK]
+    if pair and KNOWN.exists():
+        args += ["-o", "StrictHostKeyChecking=yes", "-o", "UpdateHostKeys=no", "-o", "GlobalKnownHostsFile=none",
+                 "-o", "UserKnownHostsFile=" + str(KNOWN)]
+        rc = subprocess.run(args, timeout=10, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL).returncode
+        return (host, None) if rc == 0 else None
+    STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=str(STATE), delete=False, suffix=".hosts") as uf:
+        tmp = uf.name
+    try:
+        args += ["-o", "StrictHostKeyChecking=accept-new", "-o", "GlobalKnownHostsFile=none",
+                 "-o", "UserKnownHostsFile=" + tmp]
+        rc = subprocess.run(args, timeout=10, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL).returncode
+        if rc != 0:
+            return None
+        line = Path(tmp).read_text().strip()
+        return (host, line) if line else None
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+
+
+def scan(pair, workers=24, rate=20.0):
+    """Find the headset on this PC's /24 by asking every address's ssh, then probing
+    the ones that answer. Only a headset that trusts this PC's key authenticates, so
+    the probe picks it out of ordinary LAN noise. Rate-limited so a missing headset
+    is not re-scanned on every poll. Returns (address, key line or None)."""
+    stamp = STATE / "last-scan"
+    now = time.time()
+    try:
+        if now - float(stamp.read_text().strip()) < rate:
+            return None
+    except (OSError, ValueError):
+        pass
+    STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    save(stamp, repr(now))
+    me = local_ip()
+    if me is None:
+        return None
+    prefix = me.rsplit(".", 1)[0]
+    hosts = ["%s.%d" % (prefix, i) for i in range(1, 255) if "%s.%d" % (prefix, i) != me]
+
+    def open_ssh(host):
+        try:
+            with socket.create_connection((host, 22), timeout=2.0):
+                return host
+        except OSError:
+            return None
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        answering = [h for h in pool.map(open_ssh, hosts) if h]
+    for host in answering:
+        found = _ssh_probe(host, pair)
+        if found:
+            return found
+    return None
+
+
 def ssh(host, command=None, **kwargs):
     # Only the USB-pinned host key and this PC's dedicated identity may authenticate.
     args = ["ssh", "-F", "none", "-i", str(KEY), "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes",
@@ -165,15 +321,48 @@ def resolve():
         return cached
     key = KNOWN.read_bytes().split()[2]
     name = "q1-" + hashlib.sha256(key).hexdigest()[:16] + ".local"
-    try:
-        candidates = socket.gethostbyname_ex(name)[2]
-    except socket.gaierror:
-        candidates = []
+    # Ask the multicast group ourselves first: this PC may have no mDNS daemon.
+    candidates = mdns_query(name)
+    if not candidates:
+        try:
+            candidates = socket.gethostbyname_ex(name)[2]
+        except socket.gaierror:
+            candidates = []
     for host in dict.fromkeys(candidates):
         if reachable(host):
             save(ADDRESS, host)
             return host
+    # The name did not answer (multicast blocked): find it by asking every ssh on
+    # the local /24; the pinned key rejects anything that is not this headset.
+    found = scan(pair=True)
+    if found:
+        save(ADDRESS, found[0])
+        return found[0]
     raise RuntimeError("Paired Quest unavailable. Check Remote Login, Wi-Fi and local multicast DNS.")
+
+
+def auto_connect():
+    """First Wi-Fi connect with no prior pairing: find the headset on the local LAN,
+    pin its key on first use and verify it, so a flashed headset connects on its own
+    (the flashing step already installed this PC's key). True once the state exists;
+    False when nothing on the LAN answers, leaving the USB rescue default."""
+    if not KEY.exists():
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "qsh", "-f", str(KEY)],
+                       check=True, stdin=subprocess.DEVNULL)
+    found = scan(pair=False)
+    if not found:
+        return False
+    host, line = found
+    STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    save(KNOWN, line)
+    verify(host)
+    save(ADDRESS, host)
+    print("Quest connected over Wi-Fi. Host key pinned on first use.")
+    try:
+        enable_discovery(host)
+    except RuntimeError:
+        pass  # mDNS may already be configured; the connection works either way
+    return True
 
 
 def enable_discovery(host):
@@ -285,6 +474,13 @@ def main(args):
         raise ValueError("missing command")
     override = os.getenv("QHOST")
     wireless = mode == "--wifi" or (mode is None and (KNOWN.exists() or ADDRESS.exists() or override))
+    if not wireless and mode is None and not override:
+        # No pairing state yet: try to connect on our own over Wi-Fi before falling
+        # back to the USB rescue. A headset flashed by this PC already trusts its
+        # key, so the first connect needs no cable; the scan is rate-limited, so a
+        # missing headset does not make every poll wait for the whole sweep.
+        if auto_connect():
+            wireless = True
     if args[0] in ("--put", "--get") and len(args) != 3:
         raise ValueError("expected two file paths")
     if args[0] == "--put" and not wireless:
