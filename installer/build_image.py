@@ -82,6 +82,13 @@ def feed(src_path, cmd, prog, decompress=None):
         sys.exit("%s failed (%d)" % (cmd[0], p.returncode))
 
 
+# the repository's folders copied into the image for its install scripts (/root/q1src, step "native"): device/ and
+# what its scripts read beside it (tools/, and src/ for the quick menu tab and SteamVR's render models and icons;
+# without src/ the full-image build stopped at holo-qam.sh, 2026-12-18). tests/test_build_image.py checks every
+# "../<folder>" the device scripts name is here.
+IMAGE_REPO_DIRS = ("device", "tools", "src")
+
+
 def copytree(src, dst, prog, uid=None):
     for root, dirs, files in os.walk(src):
         rel = os.path.relpath(root, src)
@@ -509,11 +516,12 @@ class Build:
         prog.add(prog.total // 2)
         tmp = os.path.join(self.mnt, "root", "q1src")
         shutil.rmtree(tmp, ignore_errors=True)
-        for sub in ("device", "tools"):
+        for sub in IMAGE_REPO_DIRS:
             copytree(os.path.join(self.repo, sub), os.path.join(tmp, sub), Progress("native", 1))
         # the install scripts read ../src/<area>/ too (holo-qam.sh: q1qam, holo-steamvr.sh: steamvr-quest1): without it
         # install-image.sh stopped there (2026-12-10)
         copytree(os.path.join(self.repo, "src"), os.path.join(tmp, "src"), Progress("native", 1))
+        write_log_conf(self.mnt, self.a.logs)  # before holo-logs.sh, which keeps a setting already there
         self.chroot("/bin/sh", "-e", "/root/q1src/device/install-image.sh")
         shutil.rmtree(tmp)
         prog.add(prog.total // 2)
@@ -725,6 +733,15 @@ def write_sparse(raw, out, prog):
     log("sparse image: %s, %.2f GB of data in %d chunks" % (out, data / GB, len(chunks)))
 
 
+def write_log_conf(root, state):
+    """Our logs as the install chose them (issue #116, device/q1-log.py): off for the normal install, on for a
+    closed-testing one, whose testers send their logs. quest1-log, or SteamVR's "Oculus Quest" page, changes it later."""
+    conf = os.path.join(root, "etc", "quest1", "log.conf")
+    os.makedirs(os.path.dirname(conf), exist_ok=True)
+    with open(conf, "w") as f:
+        f.write("# quest1-log on|off: our logs (device/q1-log.py, issue #116); set by the install\nlog=%s\n" % state)
+
+
 STEPS = ["format", "holo", "setup", "pkgs", "frame", "steam", "meta", "hands", "native", "ours", "finish", "sparse"]
 
 
@@ -736,6 +753,8 @@ def main():
     ap.add_argument("--size", type=int, default=USERDATA_BYTES)
     ap.add_argument("--only", help="comma-separated steps: " + ",".join(STEPS))
     ap.add_argument("--consume", action="store_true", help="delete each staged input once its step used it")
+    ap.add_argument("--logs", choices=("on", "off"), default="off",
+                    help="our logs in the installed system (default off; on for closed testing)")
     a = ap.parse_args()
     if os.geteuid() != 0:
         sys.exit("run as root")

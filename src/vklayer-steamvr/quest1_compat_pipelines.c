@@ -637,10 +637,6 @@ static void qd_insets_note(const VkGraphicsPipelineCreateInfo *ci, VkPipeline p)
 		LOG("stream: more than %d distortion pipelines: the insets are left out of the newer ones\n", QD_INSET_PIPES);
 }
 
-static void qb_note(VkDevice device, VkPipelineCache cache, const VkGraphicsPipelineCreateInfo *ci,
-                    const VkAllocationCallbacks *alloc, VkPipeline p); // quest1_bounds.c
-static void qb_forget(VkDevice device, VkPipeline p, const VkAllocationCallbacks *alloc);
-
 //! vkDestroyPipeline: a distortion pipeline is forgotten (its handle may come back as another pipeline's)
 static VKAPI_ATTR void VKAPI_CALL DestroyPipeline(VkDevice device, VkPipeline p, const VkAllocationCallbacks *alloc)
 {
@@ -658,7 +654,6 @@ static VKAPI_ATTR void VKAPI_CALL DestroyPipeline(VkDevice device, VkPipeline p,
 	if (plain)
 		device_of(device)->DestroyPipeline(device, plain, alloc);
 	qd_room_forget(device, p, alloc);
-	qb_forget(device, p, alloc);
 	device_of(device)->DestroyPipeline(device, p, alloc);
 }
 
@@ -754,16 +749,22 @@ static VkPipeline qd_plain_pipeline(VkPipeline p)
 	return r != p && !qcp_stream_keyed() ? r : p;
 }
 
+static _Atomic unsigned g_gfx_timing_seq, g_comp_timing_seq;
+
 static VKAPI_ATTR VkResult VKAPI_CALL CreateGraphicsPipelines(VkDevice device, VkPipelineCache cache, uint32_t n,
                                                               const VkGraphicsPipelineCreateInfo *ci,
                                                               const VkAllocationCallbacks *alloc, VkPipeline *out)
 {
+	uint64_t t0 = now_ns();
 	VkResult r = create_graphics_pipelines(device, cache, n, ci, alloc, out);
+	uint64_t us = (now_ns() - t0) / 1000;
+	unsigned seq = atomic_fetch_add(&g_gfx_timing_seq, 1) + 1;
+	LOG("timing: graphics pipeline #%u n=%u %llu us cache %zu KB\n", seq, n, (unsigned long long)us,
+	    pc_size_kb(device_of(device)));
 	for (uint32_t i = 0; i < n; i++) {
 		qd_insets_note(&ci[i], out[i]);
 		qd_room_note(device, cache, &ci[i], alloc, out[i]);
 		qd_plain_note(device, cache, &ci[i], alloc, out[i]);
-		qb_note(device, cache, &ci[i], alloc, out[i]);
 	}
 	return r;
 }
@@ -776,8 +777,12 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateComputePipelines(VkDevice device, Vk
 		for (uint32_t i = 0; i < n; i++)
 			log_stages("compute pipeline", &ci[i].stage, 1);
 	struct device *dev = device_of(device);
+	uint64_t t0 = now_ns();
 	VkResult r = dev->CreateComputePipelines(device, pc_cache(dev, cache), n, ci, alloc, out);
+	uint64_t us = (now_ns() - t0) / 1000;
 	pc_touch(dev);
+	unsigned seq = atomic_fetch_add(&g_comp_timing_seq, 1) + 1;
+	LOG("timing: compute pipeline #%u n=%u %llu us\n", seq, n, (unsigned long long)us);
 	if (spirv_debug())
 		LOG("  -> %d\n", r);
 	return r;

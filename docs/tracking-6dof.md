@@ -618,3 +618,93 @@ does not establish the cause. On the last boot, off-head, 100 stable reads at
 sample age was 22.3 ms. The pose and hand bridges published at 50 and 2 Hz.
 Check position and hand tracking while worn before attributing any improvement
 to the camera path.
+
+## 2026-12-18: the cameras' mains frequency (issue #104)
+
+**What.** Lamps on 50 Hz mains flicker at 100 Hz. The tracking cameras ran at 30 frames a second in every country,
+and at that rate a 100 Hz flicker shows as a 10 Hz pulse of the picture's brightness: in the room view, and in what the
+tracking sees. Measured on the table in the evening under the room's lamps (mean brightness of each frame, 12 s, numbers
+only): a 10 Hz part of 1.2 for a mean level of 82 (bottom-left camera), 50 times the other frequencies (0.025). At 50 Hz
+the cameras run at 25 frames a second, which is in step with a 100 Hz flicker: the 10 Hz part fell to 0.015-0.02, the
+noise. The exposure (7-7.6 ms) and the gain did not change.
+
+**How Meta's stack takes it** (read in trackingservice and libossdk, this system build). trackingservice reads the
+Oculus preference `electric_grid_line_frequency`. When that is not 50 or 60, it reads
+`detected_electric_grid_line_frequency`, and without either it takes 60. It reads them through libossdk's
+`createSettingsManager`, which wraps `createPreferencesManager`, so the settingsserver store we already run. It listens
+to both keys and passes the choice on to the sensors side. libsyncboss logs a "shutter framerate" of 50hz or 60hz. On
+this headset the store held -1 and a detected 60, written by nobody we know of; on Android a Meta service sets the
+detected value. The new value reaches trackingservice at once, but the cameras take it only when their stream starts:
+after a restart of the stack, or a SLEEP then RUNNING from ovrstub's vrpowermanager. A 0.5 s SLEEP was enough, and
+Monado saw no tracking loss. Coming back from SLEEP to STANDBY alone leaves the cameras off, the same as at the stack's
+start (meta_up's replay), so the way back goes through RUNNING.
+
+**The fix.**
+- A setting on SteamVR's "Oculus Quest" page, "Mains frequency (tracking cameras)": Auto, 50 Hz or 60 Hz
+  (`driver_quest1/mainsFrequency`, 0/50/60).
+- The driver writes it to `/tmp/quest1-mains`. `q1-mains.path` runs `device/q1-mains.py`, which sets the two
+  preferences with Meta's own `oculuspreferences`. Auto takes the time zone's country (zone.tab; the Steam setup asks
+  for the time zone). It writes `detected_...` and leaves `electric_...` at -1, as Meta's split between detected and
+  chosen. Japan is split between 50 and 60 and Auto picks Tokyo's 50; an unknown zone gives 60, as trackingservice does.
+- When the frequency the cameras get changes, q1-mains asks ovrstub for a camera restart (SIGWINCH): SLEEP, RUNNING
+  1-2 s later, then STANDBY if that is where it was. A power signal in the meantime (a standby starting) cancels the
+  way back.
+
+**Checked on the headset** (panels on at brightness 2, on the table, 2026-12-18):
+- SteamVR's start wrote "auto", and q1-mains set 50 Hz from the headset's time zone (a 50 Hz country).
+- The cameras ran at 25.00 frames a second with the 10 Hz part at 0.015. Back to 60 through the file: 30 frames a
+  second and the pulse again (0.6-1.2, depending on the lamps).
+- Head tracking stayed valid through every switch, at 5000 samples in 10 s, all position-tracked once settled.
+- `tests/test_mains.py` covers the time zone mapping, the preferences written and when the cameras are restarted.
+
+**Not checked yet.** The controllers at 25 frames a second (they slept on the table), the head tracking worn, and the
+select control on the settings page.
+
+## 2026-12-18: the telemetry HAL spun after an ovrstub restart (issue #26)
+
+After ovrstub restarted under it, Meta's telemetry HAL (`vendor.oculus.hardware.telemetry@1.0-service`) kept its
+`TelemetrySubCtx` thread running at 91 % of a core for good; every other unit of the stack stayed at 0 %. Seen
+2026-11-11, and again on 2026-12-18 after two ovrstub updates. Its unit is now `PartOf=android-ovrstub.service`, as on
+Android, where the HALs restart with system_server. Checked on the headset: ovrstub stopped and the stack started
+again (`holo-android-tracking restart`): the HAL got a new process at 0 %, with the head tracked and the cameras
+running.
+
+## 2026-12-18: overlap tracking services at boot (#127)
+
+The boot script waited for three batches of services. systemctl already started the names
+within each batch concurrently. The remaining barriers delayed the runtime broker until after
+the sensor HAL and held setup behind the entire modem core.
+
+Submit one blocking transaction. Keep the HAL as the sole SyncBoss owner, order its clients
+after it, and make trackingservice wait for adsprpcd. Queue setup after modem preparation.
+Each Android service still waits for the binder managers. Propagate a failed Meta start
+from the boot wrapper while continuing to skip this path outside Meta mode.
+
+In the first RAM boot with one transaction the broker and sensor HAL started at 8.671 and
+8.678 s. Setup still started at 6.222 s and tracking-boot finished at 11.090 s. With the earlier
+wrapper, setup started at 5.014 s while modem core ran from 4.932 to 7.025 s. Tracking-boot
+finished at 9.930 s. The wrapper's duration alone went from 4.917 to 4.981 s because it began
+earlier. The sensor HAL, broker, tracking service, hand and anchor bridges ran. The pose-valid
+flag was set. No motion data was recorded. This does not measure first valid pose time.
+
+## 2026-12-19 Tracking service CPU placement during startup (#127)
+
+On the running headset the last boot's tracking transaction ran from 5.009 to
+8.832 s. Setup started at 5.919 s and finished at 6.281 s. The sensors HAL
+started its main process at 7.068 s and became active at 7.410 s. The broker
+took 6.828 to 7.432 s for that same interval. Each was running a global
+`q1-cpuset quick` in ExecStartPost alongside the other starting services.
+
+The generated units now pass their service name with systemd's %n. The helper
+reads that unit's cgroup.procs, skips itself and applies the existing placement
+policy to each process and its threads. The pose and anchor bridges stay on
+CPUs 4-7. Ovrstub and q1handsd still do global passes to cover the modem,
+interrupts and Steam. The timer, old units and missing cgroup paths keep the
+global scan. The Meta transaction still blocks before Monado. Host tests
+inject a failed start and check that it reaches the caller in Meta mode
+and that IMU mode skips the transaction.
+
+The running headset's HAL and pose bridge were active. Two checks 200 ms apart
+found a valid head flag and a publication less than a second old. No service
+was changed or restarted. See [performance.md](performance.md) for the
+read-only comparison. First valid pose and cold-start timing need repeat boots.

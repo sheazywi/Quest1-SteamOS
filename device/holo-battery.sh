@@ -28,65 +28,61 @@ set -e
 [ "$1" = install ] || { echo "usage: $0 install" >&2; exit 2; }
 
 cat > /usr/local/sbin/q1-battery <<'EOF'
-#!/bin/bash
+#!/bin/sh
 # q1-battery: /run/vpower for Steam (device/holo-battery.sh); the power LED is q1-led's.
 P=/sys/class/power_supply
 V=/run/vpower
-put() {
-	local previous
-	if [[ -f $V/$1 ]] && read -r previous < "$V/$1" && [[ $previous == "$2" ]]; then return; fi
-	printf '%s\n' "$2" > "$V/.$1" && mv "$V/.$1" "$V/$1"
+U="org.freedesktop.UPower /org/freedesktop/UPower/devices/battery_battery org.freedesktop.UPower.Device"
+put() { # file value: written only when it changes, atomically
+	[ "$(cat $V/$1 2>/dev/null)" = "$2" ] && return
+	echo "$2" >$V/.$1 && mv $V/.$1 $V/$1
 }
-upower_secs() {
-	local type value
-	read -r type value < <(busctl --timeout=1s get-property org.freedesktop.UPower \
-		/org/freedesktop/UPower/devices/battery_battery org.freedesktop.UPower.Device "$1" 2>/dev/null)
-	[[ $type == x && $value =~ ^[1-9][0-9]*$ ]] || value=0
-	printf -v "$2" '%s' "$value"
-}
-online() {
-	local state
-	[[ -r $1 ]] && read -r state < "$1" && [[ $state == 1 ]]
-}
-publish() {
-	local level status ac=Disconnected st full=0 empty=0 cf cn
-	# Never turn a missing gauge sample into an empty battery.
-	read -r level < "$P/battery/capacity" && [[ $level =~ ^([0-9]|[1-9][0-9]|100)$ ]] || return 1
-	read -r status < "$P/battery/status" || return 1
-	if online "$P/usb/online" || online "$P/dc/online"; then ac=Connected; fi
+upower_secs() { busctl --timeout=1s get-property $U "$1" 2>/dev/null | awk '{print $2 + 0}'; }
+trap 'exit 0' TERM INT
+mkdir -p $V
+n=0
+while :; do
+	# The power-supply driver may still be probing. Never publish an
+	# empty reading as zero charge.
+	if ! read -r level < "$P/battery/capacity" || ! read -r status < "$P/battery/status"; then
+		sleep 1
+		continue
+	fi
+	case $level in '' | *[!0-9]*) sleep 1; continue ;; esac
+	ac=Disconnected
+	[ "$(cat $P/usb/online $P/dc/online 2>/dev/null | grep -c 1)" -gt 0 ] && ac=Connected
 	case $status in
-	Charging|Full) st=$status ;;
-	Discharging|"Not charging") st=Discharging; [[ $ac == Connected ]] && st=Charging ;;
-	*) return 1 ;;
+	Charging | Full) st=$status ;;
+	*) st=Discharging; [ $ac = Connected ] && st=Charging ;; # plugged but not charging: Steam's charge limit
 	esac
 
-	# 2026-12-11: only ask for the estimate that applies to this power source.
-	if [[ $st == Discharging ]]; then
-		upower_secs TimeToEmpty empty
-	elif [[ $st == Charging ]]; then
-		upower_secs TimeToFull full
+	if [ $((n % 5)) -eq 0 ]; then
+		put battery_percent "$level"
+		put ac_status $ac
+		put battery_status $st
+		# Publish a complete set immediately. Querying the bus name while
+		# upowerd enumerates devices would block the initial estimate.
+		# 2026-12-11: only ask for the estimate that applies to this power source.
+		full=0
+		empty=0
+		if [ "$n" -gt 0 ] && systemctl is-active --quiet upower.service; then
+			case $st in
+			Discharging) empty=$(upower_secs TimeToEmpty) ;;
+			Charging) full=$(upower_secs TimeToFull) ;;
+			esac
+		fi
+		if [ "${empty:-0}" -le 0 ]; then # µAh left / µA drawn (at least 0.5 A when charging)
+			read -r cf <$P/battery/charge_full
+			read -r cn <$P/battery/current_now
+			empty=$(awk -v f="$cf" -v l="$level" -v c="$cn" 'BEGIN { c = c < 0 ? -c : c; if (c < 500000) c = 500000;
+				print int(f * l / 100 / c * 3600) }')
+		fi
+		[ "${empty:-0}" -lt 60 ] && { [ "$level" -gt 0 ] || [ $st != Discharging ]; } && empty=60
+		put secs_until_battery_full "${full:-0}"
+		put secs_until_shutdown_request "$empty"
 	fi
-	if (( empty == 0 && level > 0 )); then
-		read -r cf < "$P/battery/charge_full" || cf=0
-		read -r cn < "$P/battery/current_now" || cn=0
-		[[ $cf =~ ^[1-9][0-9]*$ ]] || cf=0
-		[[ $cn =~ ^-?[1-9][0-9]*$ ]] || cn=0
-		(( cn < 0 )) && cn=$((-cn))
-		(( cn < 500000 )) && cn=500000
-		empty=$((cf * level * 36 / cn))
-	fi
-	if (( empty < 60 )) && [[ $level != 0 || $st != Discharging ]]; then empty=60; fi
-	put secs_until_shutdown_request "$empty"
-	put secs_until_battery_full "$full"
-	put battery_percent "$level"
-	put ac_status "$ac"
-	put battery_status "$st"
-}
-trap 'exit 0' TERM INT
-mkdir -p "$V"
-while :; do
-	publish
-	sleep 5 &
+	n=$((n + 1))
+	sleep 1 &
 	wait $!
 done
 EOF
@@ -95,7 +91,6 @@ chmod 755 /usr/local/sbin/q1-battery
 cat > /etc/systemd/system/quest1-battery.service <<'EOF'
 [Unit]
 Description=Quest 1 battery state for Steam (/run/vpower)
-After=upower.service
 Wants=upower.service
 
 [Service]

@@ -1,7 +1,8 @@
 # SteamOS on the Oculus Quest
 
 [![Device: Oculus Quest](https://img.shields.io/badge/device-Oculus%20Quest-1c1e20)](#what-works)
-[![SteamOS Holo arm64](https://img.shields.io/badge/SteamOS-Holo%20arm64-1a9fff?logo=steam&logoColor=white)](docs/rootfs-build.md)
+[![SteamOS Holo arm64](https://img.shields.io/badge/SteamOS-Holo%20arm64-1a5fff?logo=steam&logoColor=white)](docs/rootfs-build.md)
+[![SteamOS 0.5.9](https://img.shields.io/badge/SteamOS-0.5.9-1a9fff?logo=steam&logoColor=white)](installer/sources.json)
 [![SteamVR 2.19.3](https://img.shields.io/badge/SteamVR-2.19.3-1a9fff?logo=steam&logoColor=white)](docs/steamvr-port.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Last commit](https://img.shields.io/github/last-commit/nicolas-riera/Quest1-SteamOS)](https://github.com/nicolas-riera/Quest1-SteamOS/commits/main)
@@ -39,31 +40,47 @@ stays installed and untouched. Rebooting the headset brings it back.
 
 ## What works
 
+### Hardware
+
+| Part | State |
+| --- | --- |
+| Display | Both panels at 72 Hz with lens correction and re-projection ([direct-scanout](docs/direct-scanout.md)); SteamVR's brightness setting, both eyes matched |
+| Lenses | The physical IPD slider |
+| Head tracking | 6DoF, with Meta's tracking service ([tracking-6dof](docs/tracking-6dof.md)) |
+| Touch controllers | 6DoF, buttons, sticks, vibration |
+| Cameras | Head and controller tracking, hand tracking, the room view (passthrough); mains frequency 50/60 Hz |
+| Speakers and microphone | Speakers, microphone with echo cancellation and the fan's noise filtered out, volume buttons ([audio](docs/audio.md)) |
+| Proximity sensor | Panels off when the headset is taken off |
+| Battery and power | Sleep, shutdown, restart, battery level, power LED with Meta's battery colours |
+| Cooling | CPU scaling and fan curve |
+| Video decoder | Hardware H.264 and HEVC (FFmpeg, VLC, Chromium, Steam Link) |
+| Wi-Fi | Yes |
+| Bluetooth | Works; not tested in depth yet ([bluetooth](docs/bluetooth.md)) |
+| USB-C | Charging, network and serial console to a PC, USB drives |
+
+### Software
+
 | Part | State |
 | --- | --- |
 | Boot | SteamOS with systemd, no Android underneath; the Steam Frame's logo and boot animation ([frame-mode](docs/frame-mode.md)) |
 | Steam Frame mode | Steam sees the headset as a Steam Frame; its VR UI is the main panel ([frame-mode](docs/frame-mode.md)) |
-| Display | Both panels at 72 Hz with lens correction and re-projection ([direct-scanout](docs/direct-scanout.md)) |
-| Brightness | SteamVR's brightness setting, both eyes matched |
-| Head tracking | 6DoF, with Meta's tracking service ([tracking-6dof](docs/tracking-6dof.md)) |
-| Controllers | Touch controllers: 6DoF, buttons, sticks, vibration |
 | Hand tracking | Hands, pinch to click, laser, with the Quest 2's hand tracking: Meta's v72 engine and models from the Quest 2's public v72 OTA, plus a community port's models converted for the Quest 1 ([hand-tracking](docs/hand-tracking.md)) |
-| IPD | The physical slider |
-| Audio | Speakers, microphone with echo cancellation and the fan's noise filtered out, volume buttons ([audio](docs/audio.md)) |
 | Passthrough | The Steam Frame's room view, also during a stream ([passthrough](docs/passthrough.md)) |
 | Playspace | Floor height, boundary, SteamVR's room setup ([boundary](docs/boundary.md)) |
-| Proximity sensor | Panels off when the headset is taken off |
-| Power | Sleep, shutdown, restart, battery, power LED |
 | Quick menu | Performance tab and an Oculus Quest tab ([steam-quick-menu](docs/steam-quick-menu.md)) |
-| Heat | CPU scaling and fan curve |
 | Memory | Steam, SteamVR and a stream in 4 GB: idle GPU upload memory given back to the system, zram, kswapd working ahead, a budget for the apps, Chromium's media buffers capped and its Memory Saver on, a guard that ends the biggest app (or reloads Steam's UI) when memory runs out ([performance](docs/performance.md)) |
-| Wi-Fi | Yes |
-| Bluetooth | Works; not tested in depth yet ([bluetooth](docs/bluetooth.md)) |
-| Desktop mode | KDE Plasma in VR, apps in their own windows, USB drives ([desktop](docs/desktop.md)) |
-| Video decode | Hardware H.264 and HEVC (FFmpeg, VLC); H.264 in Chromium (YouTube up to 1080p60) |
 | Steam Link | PC games streamed in 2D and in VR, decoded in hardware ([streaming](docs/streaming.md)) |
+| Web browser | Chromium with hardware H.264 (YouTube up to 1080p60) |
+| Desktop mode | KDE Plasma in VR, apps in their own windows ([desktop](docs/desktop.md)) |
 | Spectator | Steam's "share your view" |
 | Access | [Wi-Fi management and USB pairing](docs/wireless.md), SSH, serial console over USB |
+
+### Bonus
+
+| Part | State |
+| --- | --- |
+| Power LED colours | Any colour and effects (breathing, blink, spectrum...), set from the quick menu's Oculus Quest tab ([power-led](docs/power-led.md)) |
+| Windows Mixed Reality controllers | Experimental: paired over Bluetooth, buttons, sticks, orientation and render models in SteamVR; position from the headset's cameras still being worked on ([wmr-controllers](docs/wmr-controllers.md), #76) |
 
 ## How it works
 
@@ -108,6 +125,8 @@ the headset they are used from its own partitions, mounted read-only.
 | `src/rpspectator/`, `src/q1screencast/` | Steam's "share your view" stream fed with the headset's view; the ScreenCast portal for Steam's X screen |
 | `src/ksysgpu/` | The Adreno 540 in KDE's System Monitor |
 | `src/memguard/`, `src/memtrim/` | Memory: ends the biggest app (Steam's UI renderer as the last resort) before the system freezes; Steam's UI gives freed heap back |
+| `src/q1wmr/` | q1wmrd: Windows Mixed Reality motion controllers over Bluetooth (inputs, IMU, haptics, battery) for the SteamVR driver |
+| `src/btsdpmtu/` | bluetoothd reads service records with a large MTU: WMR controllers work right after pairing |
 | `src/q1denoise/` | The fan's noise filtered out of the microphone (a LADSPA plugin for PipeWire) |
 | `src/q1led/`, `src/q1black/` | The power LED and its effects; a black frame on the panels while Monado is stopped |
 | `src/frameid/`, `src/gamescopeid/`, `src/bionictls/` | Shims: the Steam client's Steam Frame checks, its gamescope check (quick menu tabs), Android's bionic TLS for libhybris |
@@ -130,6 +149,7 @@ the headset they are used from its own partitions, mounted read-only.
 | [Headset IMU](docs/syncboss-imu.md) | Reading the IMU through SyncBoss, without Android |
 | [Controllers](docs/controllers-native.md) | The Touch controllers through SyncBoss |
 | [Controller pairing](docs/controller-pairing.md) | Steam's "Add controllers" page for the Touch controllers |
+| [WMR controllers](docs/wmr-controllers.md) | Windows Mixed Reality motion controllers over Bluetooth (in progress) |
 | [Hand tracking](docs/hand-tracking.md) | Meta's hand tracking in SteamVR: data path, the switch, the hands' look |
 | [Lens](docs/quest1-lens.md) | Lens distortion, field of view and geometry |
 | [Display path](docs/direct-scanout.md) | From SteamVR's frames to the panels, and the 72 Hz re-projection |

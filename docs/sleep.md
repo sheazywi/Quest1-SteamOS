@@ -43,7 +43,9 @@ The behaviour the user asked for (2026-12-16), after reading what a stock Quest 
    - the Wi-Fi's connected stage ends after `wifi=` seconds (600): its radio off;
    - the battery check: every `check=` seconds (1800), every 10 min under 15 %, every 2 min near the power-off level,
      every 5 min while charging (awake 1 s so that q1-led paints the charge's colour: red under 10 %, orange, green);
-     **power off at `lowbat=` % (5) or less when not charging**. Put to sleep at 5 % or less: at 2 %, or after 10 min.
+     **power off at `lowbat=` % (5) or less when not charging**. If sleep starts on
+     battery at or below the configured threshold, only 2 % or less can trigger shutdown during the first 10 min
+     (a lower configured threshold still wins).
    On return from a suspend: the RTC → the timers, suspend again; the power button or the headset put on (a press or
    a PROX_ON after the resume) → leave; anything else → counted, suspend again (the storm guard as before).
 5. Exit: the apps thawed and the flag gone first (Monado lights the panels), then the wake worker (audio beside
@@ -209,7 +211,77 @@ charge colours on a charger, the charging sound while asleep, the Wi-Fi's interr
 Left (the user chose not to run them for now):
 1. An overnight sleep unplugged, then `--report`: the mean current, the CPUs' awake share, the `other` resumes. The
    19 min run above gave -17.8 mA with its awake parts; the target is under ~10 mA.
-2. The low-battery power-off (`lowbat=100` unplugged: the headset powers off at the first check; set it back), and a
+2. The low-battery power-off (procedure below), and a
    sleep started at 5 % or less. It goes through the same kernel power-off as "Shut down" from Steam, which crashed
    the headset on 2026-11-21 (docs/frame-mode.md, Power): the headset may come back in Android instead.
 3. Open: a sleep animation, waking by a controller's button, the SoC's lowest modes (#102). Items 1 and 2: #103.
+
+### The first night (2026-12-18, issue #103)
+
+The user put the headset to sleep with the power button and woke it by putting it on 5 h 17 min later. It was on
+battery, with no ssh session. The sleep log line:
+
+`slept 18996 s, CPUs awake 73 s (0.4 %), resumes button 0 prox 1 rtc 0 other 4 {'Edge batt-temp-delta': 2,
+'Edge msoc-delta': 2}, battery 80 -> 78 %, charge -245.1 mAh = -46.5 mA mean, stack stopped, wifi off, deep=True`
+
+- The CPUs slept: 0.4 % awake, and the 4 other resumes were the fuel gauge's own events (a battery temperature step,
+  a state of charge step), each suspended again at once. The Wi-Fi was off, Meta's stack stopped.
+- The two battery readings disagree. The percentage lost 2 points (~70 mAh of the 3537 mAh `charge_full`, ~13 mA
+  mean, ~9 % a day), the charge counter 245 mAh (46.5 mA, ~32 % a day). They did not agree before either: just after
+  the wake, the counter read 72.3 % of `charge_full` and the percentage 78 %. Which one is right is not known yet; a
+  run from a full charge, read at the same percentage at both ends, would settle it.
+- Either way it is above the ~10 mA target. With the CPUs asleep, what is left is the SoC never going below XO on
+  (`rpm_stats` counts 0 since the first sleeps, #102) and the chips that stay powered (Wi-Fi, Bluetooth, modem).
+- The low-battery power-off was seen on 2026-12-19 (below); the sleep started at 5 % is still to be checked (#103).
+
+### Checking low-battery shutdown (2026-12-18, issue #103)
+
+Save any work first. Record the contents of `/etc/quest1-sleep` or that it was absent. Use the normal power button
+sleep with the headset off your head. Keep a timer and a charger handy. A reboot into Android counts as a failed
+shutdown. After each run, restore the original file (remove a temporary one if originally absent) as soon as
+SteamOS is accessible, before another sleep. Check `quest1-standby --report` for the starting and ending charge,
+elapsed time and `POWER OFF`. Confirm separately that the headset stayed off.
+
+1. **First check after unplugging.** With plenty of charge, set `lowbat=100` and start sleep **while charging**.
+   Wait about 30 s for standby to settle, then unplug without waking it. The first check is scheduled 5 min after
+   setup because the initial reading was charging. Expect shutdown at that check. If still asleep after 6 min,
+   wake it and inspect the report. Starting unplugged with this setting puts every valid charge level in the
+   10 min grace period, so it cannot test normal first-check shutdown above 2 %.
+2. **Starting at 5 %.** Use the default `lowbat=5` and unplug **before** starting sleep at 5 %. Checks run every
+   2 min. At 3–5 % the headset should stay asleep until the first check at or after 10 min. A reading of 2 % or
+   less should trigger shutdown at that check even during the grace period. If still asleep after 11 min, wake
+   and recharge it. Record which condition occurred.
+
+Host simulations in `tests/test_sleep.py` cover both plug timings and both ways the 5 % sleep ends. They check
+when standby requests shutdown from systemd. The kernel power-off itself was seen on 2026-12-19 (below); the
+sleep started at 5 % is still to be checked.
+
+### A night awake, and what it found (2026-12-19, issue #103)
+
+Put to sleep at 02:41 at 82 %, on battery; found off in the evening, 5 %. The sleep log:
+
+`slept 40653 s, CPUs awake 40653 s (100.0 %), resumes button 0 prox 0 rtc 0 other 0 , battery 82 -> 5 %, charge
+-2648.6 mAh = -234.5 mA mean, stack stopped, wifi off, POWER OFF (battery), deep=True`
+
+- **The low-battery power-off works**: off by itself at 5 %, 11 h 17 min in, the root file system clean at the next boot.
+- **It never suspended, and that night's cause is not proven.** Nothing said why: the journal is in RAM. Repeated on the
+  headset, 2 to 8 min each: a plain sleep suspends; with `quest1-frame restart` run in the middle (it was, that night)
+  it suspends too; with two WMR controllers turned off seconds before (what the user remembers doing that night) it
+  suspends too. The next sleep that stays awake will say what held it (the sleep log, below).
+- **One cause found on the way**: with the two controllers on and connected, none of 21 attempts goes through (-193 mA). The kernel names `c171000.uart`, the Bluetooth
+  chip's UART: -EBUSY in suspend_noirq. The sleep turned Bluetooth off by the adapter's rfkill alone. That closes the
+  adapter on the host without disconnecting its devices: the chip went on receiving from them and sending over the
+  UART. Any connected device should do it, not only these controllers (only they were tried).
+  Now the adapter is first turned off through BlueZ (`Powered`), which disconnects every device, then blocked; at the
+  wake it is unblocked and turned on again, unless it was off before the sleep (Steam's switch). Same test, both
+  controllers on: CPUs awake 18.8 % of 185 s with the Wi-Fi on (its traffic woke it 3 times), one attempt refused, the
+  others through, and Bluetooth back after the wake.
+- **Wi-Fi and Bluetooth stayed off at the next boot** (user). A sleep turns both off, NetworkManager and systemd-rfkill
+  keep that over a reboot, and a sleep that ends in a power-off never turns them back on. The radios a sleep turns off
+  are now noted in `/var/lib/quest1-sleep-radios`, and `quest1-radios.service` turns them on at the next boot when the
+  note is still there (a forced power-off or a crash in a sleep too). Checked by writing the note with both radios off
+  and starting the service; not yet by a real power-off.
+- The sleep log now says what kept it awake (`kept awake by {'refused c171000.uart -16': 21, ...}`), and
+  `suspend_stats()` reads the kernel's file (it is one file, the log said "? ?").
+- On a wall charger the PMIC wakes it every 10 to 60 s (`msoc-delta`, `qcom-step-chg`) and so does `wdog-bark`, about
+  every 65 s; neither on battery. Not looked into: on the charger it costs nothing.

@@ -20,6 +20,11 @@ import (
 	"unsafe"
 )
 
+// Our logs in the installed system (issue #116, device/q1-log.py): off for this, the normal install; a closed-testing
+// build of the app (issue #75) sets them on, so that testers can send them. The user can change it later on SteamVR's
+// "Oculus Quest" settings page.
+const installLogs = "off"
+
 // room needed on the PC: the headset's scratch disk (downloads, the image being built: ~20 GB at most, given
 // back as the build goes) and the sparse image that comes back (~9-10 GB)
 const needBytes = 30e9
@@ -91,7 +96,7 @@ func (a *App) Install() error {
 		return err
 	}
 	step("scratch", "done")
-	if err := a.follow(ag, "/prepare", "dl:"); err != nil {
+	if err := a.follow(ag, "/prepare", "dl:", map[string]any{}); err != nil {
 		return err
 	}
 	// 2026-12-17: trust this PC's key in the image while it builds (native-setup.sh's pc.pub hook),
@@ -102,7 +107,7 @@ func (a *App) Install() error {
 			a.log("pc.pub upload failed (%v): the headset will need USB pairing", err)
 		}
 	}
-	if err := a.follow(ag, "/build", "build:"); err != nil {
+	if err := a.follow(ag, "/build", "build:", map[string]any{"logs": installLogs}); err != nil {
 		return err
 	}
 
@@ -182,7 +187,7 @@ func pcPublicKey() ([]byte, error) {
 }
 
 // follow starts a job on the headset and turns its "@step"/"@progress" lines into the page's bars.
-func (a *App) follow(ag *Agent, path, prefix string) error {
+func (a *App) follow(ag *Agent, path, prefix string, body map[string]any) error {
 	var ev struct {
 		Next, Total int
 		Lines       []string
@@ -192,7 +197,7 @@ func (a *App) follow(ag *Agent, path, prefix string) error {
 		return err
 	}
 	n := ev.Total
-	if err := ag.Post(path, map[string]any{}, nil); err != nil {
+	if err := ag.Post(path, body, nil); err != nil {
 		return err
 	}
 	for {

@@ -3,12 +3,13 @@
 # then the qcacld host driver (wlan0). Same daemons Android's init.monterey.rc starts, run from
 # the read-only system_a mount: the modem writes only its usual EFS/RFS data (modemst1/2,
 # /persist/rfs), exactly as under Android.
-# Usage: holo-android-modem prep | core | wifi | start | stop
+# Usage: holo-android-modem prep | rpc | core | wifi | start | stop
 #
-# 2026-12-18: split in three stages so the boot critical chain does not wait for the Wi-Fi firmware.
+# 2026-12-18: split in stages so the boot critical chain does not wait for the Wi-Fi firmware.
 #   prep  by-name links, /persist and the RFS dirs: android-tracking-setup.service and the rest.
-#   core  QRTR, pd-mapper, remote file system and the binder managers: what holo-audio.service and the
-#         tracking stack need. Was 6.5 s at boot, of which 6 s were fixed sleeps; now each daemon is
+#   rpc   QRTR, pd-mapper and remote storage for the ADSP.
+#   core  Subsystem reference and the binder managers that the
+#         tracking stack needs. Was 6.5 s at boot, of which 6 s were fixed sleeps; now each daemon is
 #         polled for (wait_proc) with only short registration pauses.
 #   wifi  cnss-daemon and the WCN3990 firmware (wlan0): NetworkManager starts after this unit.
 # Never stop or restart the modem: stop() just reports that it stays up until reboot.
@@ -48,16 +49,44 @@ prep() {
 	touch $L/prep
 }
 
-# Polls until the process $1 exists (up to 3 s, 50 ms steps). Only -x (exact comm name): a -f pattern can match
-# the caller's own command line (AGENTS.md, section 2).
+# Polls until the exact process comm name $1 exists (up to 3 s, 50 ms steps). Reads /proc/<pid>/comm with the
+# shell's builtin read instead of spawning pgrep: at boot on 2026-12-18 the four daemons were running by 5.53 s
+# but the five cold pgrep spawns (each reloading procps through the I/O-saturated disk) kept the rpc unit from
+# completing until 7.05 s. Never matches a command line, so it cannot match the caller itself (AGENTS.md, 2).
 wait_proc() {
 	n=0
-	while ! pgrep -x "$1" >/dev/null 2>&1; do
+	while :; do
+		for c in /proc/[0-9]*/comm; do
+			[ -r "$c" ] || continue
+			IFS= read -r comm < "$c" || continue
+			[ "$comm" = "$1" ] && return 0
+		done
 		n=$((n + 1))
 		[ "$n" -ge 60 ] && return 1
 		sleep 0.05
 	done
-	return 0
+}
+
+rpc() {
+	[ ! -e "$L/started" ] && [ ! -e "$L/rpc" ] || return 0
+	[ ! -e "$L/rpc-starting" ] || return 1
+	touch "$L/rpc-starting"
+	# pd-mapper serves the protection-domain list (from the modem partition's *.jsn) that icnss
+	# looks up once per boot to follow the modem's Wi-Fi user PD and the ADSP its PDRs. qrtr-ns
+	# first, then pd-mapper, so pd-mapper can register with the IPC router.
+	setsid $E $V/qrtr-ns -f > $L/qrtr-ns.log 2>&1 &
+	wait_proc qrtr-ns || { echo "android-modem: qrtr-ns did not start" >&2; return 1; }
+	setsid $E $V/pd-mapper > $L/pd-mapper.log 2>&1 &
+	wait_proc pd-mapper || { echo "android-modem: pd-mapper did not start" >&2; return 1; }
+	sleep 0.3 # let pd-mapper register its QRTR service before the ADSP asks for its PDRs
+	# Both daemons start at once and are polled together: they are independent, and waiting for
+	# each in turn made the rpc stage pay two polls in series (2026-12-19).
+	for d in rmt_storage tftp_server; do
+		setsid $E $V/$d > $L/$d.log 2>&1 &
+	done
+	wait_proc rmt_storage || { echo "android-modem: rmt_storage did not start" >&2; return 1; }
+	wait_proc tftp_server || { echo "android-modem: tftp_server did not start" >&2; return 1; }
+	mv "$L/rpc-starting" "$L/rpc"
 }
 
 core() {
@@ -65,18 +94,6 @@ core() {
 	# (watchdog bite -> panic -> reboot into Android).
 	[ -e $L/started ] && { echo "modem core already started this boot"; return 0; }
 	touch $L/started
-	# pd-mapper serves the protection-domain list (from the modem partition's *.jsn) that icnss
-	# looks up once per boot to follow the modem's Wi-Fi user PD and the ADSP its PDRs. qrtr-ns
-	# first, then pd-mapper, so pd-mapper can register with the IPC router.
-	setsid $E $V/qrtr-ns -f > $L/qrtr-ns.log 2>&1 &
-	wait_proc qrtr-ns || echo "android-modem: qrtr-ns did not start" >&2
-	setsid $E $V/pd-mapper > $L/pd-mapper.log 2>&1 &
-	wait_proc pd-mapper || echo "android-modem: pd-mapper did not start" >&2
-	sleep 0.3 # let pd-mapper register its QRTR service before the ADSP asks for its PDRs
-	for d in rmt_storage tftp_server; do
-		setsid $E $V/$d > $L/$d.log 2>&1 &
-		wait_proc "$d" || echo "android-modem: $d did not start" >&2
-	done
 	# Hold a reference on the modem subsystem (pm-service does this on Android)
 	setsid sh -c 'exec 3</dev/subsys_modem; echo $$ > /run/android-modem/subsys.pid; exec sleep infinity' &
 	# The system and vendor binder managers (cnss-daemon and the tracking stack need them; the
@@ -104,6 +121,7 @@ wifi() {
 
 start() {
 	prep
+	rpc
 	core
 	wifi
 }
@@ -115,7 +133,7 @@ stop() {
 }
 
 case "$1" in
-prep | core | wifi | start | stop) "$1" ;;
+prep | rpc | core | wifi | start | stop) "$1" ;;
 install)
 	cat > /etc/systemd/system/android-modem-prep.service <<'EOF2'
 [Unit]
@@ -131,11 +149,25 @@ ExecStart=/usr/local/sbin/holo-android-modem prep
 [Install]
 WantedBy=multi-user.target
 EOF2
-	cat > /etc/systemd/system/android-modem.service <<'EOF2'
+	cat > /etc/systemd/system/android-modem-rpc.service <<'EOF2'
 [Unit]
-Description=Android modem subsystem: QRTR, pd-mapper, remote FS and binder managers
+Description=Android modem subsystem: QRTR, pd-mapper and remote storage for the ADSP
 Requires=android-modem-prep.service
 After=android-modem-prep.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/holo-android-modem rpc
+
+[Install]
+WantedBy=multi-user.target
+EOF2
+	cat > /etc/systemd/system/android-modem.service <<'EOF2'
+[Unit]
+Description=Android modem subsystem: subsystem reference and binder managers
+Requires=android-modem-rpc.service
+After=android-modem-rpc.service
 
 [Service]
 Type=oneshot
@@ -162,6 +194,6 @@ ExecStop=/usr/local/sbin/holo-android-modem stop
 WantedBy=multi-user.target
 EOF2
 	systemctl daemon-reload
-	systemctl enable android-modem-prep.service android-modem.service android-modem-wifi.service
+	systemctl enable android-modem-prep.service android-modem-rpc.service android-modem.service android-modem-wifi.service
 	;;
 esac

@@ -15,7 +15,7 @@
 #   /usr/local/lib     libVkLayer_quest1_steamvr_compat.so (src/vklayer-steamvr), libvncserver,
 #                      libquest1_v4l2.so and libquest1_vlcfix.so (src/v4l2shim), libquest1_rpspectator.so, libquest1_gamescopeid.so,
 #                      dri/quest1_drv_video.so and libquest1_gbm.so (src/vaapi),
-#                      libquest1_memtrim.so (src/memtrim), qt6/plugins/ksystemstats (src/ksysgpu),
+#                      libquest1_memtrim.so (src/memtrim), libquest1_sdpmtu.so (src/btsdpmtu), qt6/plugins/ksystemstats (src/ksysgpu),
 #                      ladspa/quest1_denoise.so (src/q1denoise)
 #   /usr/local/share/quest1/chromium-hwvideo   the Flatpak Chromium's extension (src/chromium-hwvideo)
 #   /usr/local/sbin/q1-memguard (src/memguard), /usr/local/sbin/q1-led (src/q1led)
@@ -25,7 +25,7 @@
 #   /usr/local/lib/q1track/q1trackd, /data/local/tmp/libq1camtap.so   bionic tools (src/q1track, src/camtap)
 #   /usr/local/lib/q1track/q1engines.so, q1hexagon.so                   the v72 hands (src/q1track)
 #   /usr/local/lib/q1splash/q1splash, /usr/local/bin/{ovrstub,q1black,xscreen,x11vnc,q1-camoverlay,q1screencast,
-#   q1-ptprovider,q1-perfhud,q1-pairing,vrdash,q1desktop,q1apps}
+#   q1-ptprovider,q1-perfhud,q1-pairing,vrdash,q1desktop,q1apps}, /usr/local/libexec/q1-pair-hal (src/q1pairing), /usr/local/libexec/q1wmrd (src/q1wmr)
 # To check against the development headset (built by hand there, recipe not recorded until now):
 #   the libhybris commit, Monado's CMake options, the vrcompositor shim (here the same build as Steam's).
 set -eo pipefail
@@ -48,19 +48,33 @@ NTFS3G_SHA256=f20e36ee68074b845e3629e6bced4706ad053804cbaf062fbae60738f854170c
 QBOOTCTL=https://github.com/linux-msm/qbootctl;          QBOOTCTL_COMMIT=39a6e6daaf029fb0a083777679a15ea2c18f72de
 
 step() { echo "@step {\"step\": \"$1\"}"; echo "== $1"; }
+# Five tries for each download: a fetch from github.com failed now and then on the CI runners (2026-12-18, twice for
+# OpenVR; the same run passed when started again).
 fetch() { # url ref dir: a shallow checkout of one commit or tag
 	[ -d "$3/.git" ] || { git init -q "$3"; git -C "$3" remote add origin "$1"; }
-	git -C "$3" fetch -q --depth 1 origin "$2" && git -C "$3" checkout -q -f FETCH_HEAD && git -C "$3" clean -qfdx
+	for try in 1 2 3 4 5; do
+		git -C "$3" fetch -q --depth 1 origin "$2" && break
+		[ $try = 5 ] && return 1
+		echo "fetch of $1 failed (try $try of 5)" >&2
+		sleep $((try * 10))
+	done
+	git -C "$3" checkout -q -f FETCH_HEAD && git -C "$3" clean -qfdx
 }
 fetch_tar() { # url sha256 dir: a release tarball (it has its configure script), checked against its hash
-	curl -fsSL -o "$3.tar.gz" "$1"
+	curl -fsSL --retry 5 --retry-delay 10 -o "$3.tar.gz" "$1"
 	echo "$2  $3.tar.gz" | sha256sum -c --quiet
 	rm -rf "$3"; mkdir -p "$3"; tar -xzf "$3.tar.gz" -C "$3" --strip-components=1
 }
 
 step deps
 grep -q '^DisableSandbox' /etc/pacman.conf || sed -i 's/^\[options\]/[options]\nDisableSandbox/' /etc/pacman.conf
-pacman -Sy --needed --noconfirm --disable-download-timeout $(sed 's/#.*//' "$R/tools/native-deps.txt")
+# Three tries: Valve's package server sometimes cuts a download short (2026-12-18, prebuilt run on 5aba9d1:
+# "end of response with 164 bytes missing", and pacman upgraded nothing); a new try resumes the partial file.
+n=0
+until pacman -Sy --needed --noconfirm --disable-download-timeout $(sed 's/#.*//' "$R/tools/native-deps.txt"); do
+	n=$((n + 1)); [ $n -lt 3 ] || exit 1
+	echo "build-native: pacman failed, try $((n + 1)) of 3 in 20 s"; sleep 20
+done
 rm -rf "$D"; mkdir -p "$D" "$S"
 export PKG_CONFIG_PATH=$D/opt/hybris/lib/pkgconfig
 # The builds below need libhybris at its final path, /opt/hybris, so this one replaces the root's for the build. On a
@@ -142,6 +156,9 @@ cc -O2 -fPIC -shared -fvisibility=hidden -Wextra -o $D/usr/local/lib/libquest1_r
 # Steam's UI renderers give the heap they freed back to the system (preloaded by steam-q1)
 cc -std=gnu11 -O2 -fPIC -shared -fvisibility=hidden -Wall -Wextra -o $D/usr/local/lib/libquest1_memtrim.so \
 	memtrim/quest1_memtrim.c -ldl -lpthread
+# bluetoothd's SDP channels with a large MTU: the WMR controllers' records in one answer (device/holo-bluetooth.sh)
+cc -std=gnu11 -O2 -fPIC -shared -fvisibility=hidden -Wall -Wextra -o $D/usr/local/lib/libquest1_sdpmtu.so \
+	btsdpmtu/quest1_sdpmtu.c -ldl
 # The fan's noise out of the microphone: a LADSPA plugin for PipeWire's filter-chain (device/holo-audio.sh)
 install -d $D/usr/local/lib/ladspa
 cc -std=gnu11 -O2 -fPIC -shared -fvisibility=hidden -Wall -Wextra -o $D/usr/local/lib/ladspa/quest1_denoise.so \
@@ -257,10 +274,19 @@ install -d $V/bin/linuxarm64 $V/resources/input $V/resources/settings
 cd "$R/src/steamvr-quest1"
 g++ -std=c++17 -O3 -fno-math-errno -fno-trapping-math -fPIC -shared -fvisibility=hidden -Wall -Wno-missing-field-initializers -I$S/openvr/headers \
 	-o $V/bin/linuxarm64/driver_quest1.so driver_quest1.cpp chaperone_frame.cpp controllers.cpp hands.cpp battery.cpp camera.cpp \
-	stereo_depth.cpp stereo_dense.cpp -ldl -lpthread -static-libstdc++ -static-libgcc -Wl,--no-undefined
+	stereo_depth.cpp stereo_dense.cpp wmr.cpp -ldl -lpthread -static-libstdc++ -static-libgcc -Wl,--no-undefined
 cp quest1/driver.vrdrivermanifest $V/; cp quest1/resources/input/*.json $V/resources/input/
 cp quest1/resources/settings/*.vrsettings quest1/resources/settings/*.json $V/resources/settings/
 install -d $V/resources/icons; cp quest1/resources/icons/*.svg $V/resources/icons/
+# the WMR controllers' render models, from the immersive-web WebXR input profiles (MIT): pinned files, converted
+while read -r url sha; do
+	case "$url" in ''|'#'*) continue ;; esac
+	f=$S/wmr-models/$(basename "$(dirname "$url")")-$(basename "$url")
+	case "$url" in *profile.json) f=$S/wmr-models/$(basename "$(dirname "$url")").profile.json ;; esac
+	mkdir -p $S/wmr-models; [ -f "$f" ] || curl -fsSL --retry 3 -o "$f" "$url"
+	echo "$sha  $f" | sha256sum -c --quiet
+done < wmr-models.txt
+install -d $V/resources/rendermodels; python3 mkwmrmodel.py $S/wmr-models $V/resources/rendermodels
 g++ -std=c++17 -O2 -o $D/usr/local/bin/vrdash vrdash.cpp $OVR
 cd "$R/src/camtap"
 g++ -std=c++17 -O2 -o $D/usr/local/bin/q1-camoverlay camoverlay.cpp $OVR
@@ -274,6 +300,12 @@ g++ -std=c++17 -O2 -Wall -o $D/usr/local/bin/q1-perfhud q1perfhud.cpp $OVR
 # Steam's Add controllers page for the Touch controllers (device/holo-pairing.sh)
 cd "$R/src/q1pairing"
 g++ -std=c++17 -O2 -Wall -o $D/usr/local/bin/q1-pairing q1pairing.cpp $OVR
+# its pairing step: the sensors HAL's IControllerManagementClient over /dev/hwbinder (plain C, no library)
+install -d $D/usr/local/libexec
+gcc -std=gnu11 -O2 -Wall -o $D/usr/local/libexec/q1-pair-hal q1pairhal.c
+# Windows Mixed Reality motion controllers over Bluetooth (device/holo-wmr.sh)
+cd "$R/src/q1wmr"
+g++ -std=c++17 -O2 -Wall -pthread -o $D/usr/local/libexec/q1wmrd q1wmrd.cpp
 # Meta hand tracking overlays: the hand meshes and the floating system button (device/holo-hands.sh)
 cd "$R/src/q1handviz"
 g++ -std=c++17 -O2 -Wall -o $D/usr/local/bin/q1-handviz q1handviz.cpp $OVR -ldl

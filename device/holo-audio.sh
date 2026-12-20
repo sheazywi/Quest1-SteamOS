@@ -71,25 +71,29 @@ start() {
 	# static setup = the "initial mixer settings" of Android's mixer_paths_cm710x_pvt_revB.xml:
 	# primary MI2S at 48 kHz, 24-bit, stereo; Meta's speaker EQ for the CM7104 DSP.
 	# Routing and the speaker/headphone switches are done per device by the UCM profile.
-	a() { amixer -q -c "$c" cset "name=$1" "$2" || echo "holo-audio: cannot set '$1'"; }
-	a 'PRIM_MI2S_RX Format' S24_3LE
-	a 'PRIM_MI2S_TX Format' S24_3LE
-	a 'PRIM_MI2S_RX Channels' Two
-	a 'PRIM_MI2S_TX Channels' Two
-	a 'EQ Pre Gain' 10
-	# The microphone's codec gain at -9 dB (11 of 0..31, -17.25..+6 dB in 0.75 dB steps): the codec's default, 2
-	# (-15.75 dB), made the voice far too quiet (user, 2026-11-17). Louder, a voice worn hits a ceiling after this
-	# volume, 0.86 of full scale, and the echo canceller's output goes over full scale from there (its filters
-	# overshoot the flattened peaks by up to x1.16). Worn in VRChat, 2026-12-14 (docs/audio.md): at 0 dB (23) 243
-	# clipped samples a second, the voice -14 dBFS RMS; at -4.5 dB (17) 54; at -9 dB 1.7, the voice -20.5 dBFS.
-	a 'MIC Volume' 11,11
-	b=1
-	for g in 25 25 25 24 22 21 18 17 13 14 20 24 24 22 25 26 27 28 28; do
-		a "EQ Band $b" $g; b=$((b + 1))
-	done
+	# One amixer process for the whole setup: 25 separate forks took ~1 s at boot (2026-12-18, card
+	# ready 1.18 s after the ADSP was ONLINE); amixer -s reads cset lines from stdin. It exits 0
+	# even for a control that does not exist, so this trusts the card's fixed control names.
+	{
+		echo "cset name='PRIM_MI2S_RX Format' S24_3LE"
+		echo "cset name='PRIM_MI2S_TX Format' S24_3LE"
+		echo "cset name='PRIM_MI2S_RX Channels' Two"
+		echo "cset name='PRIM_MI2S_TX Channels' Two"
+		echo "cset name='EQ Pre Gain' 10"
+		# The microphone's codec gain at -9 dB (11 of 0..31, -17.25..+6 dB in 0.75 dB steps): the codec's default, 2
+		# (-15.75 dB), made the voice far too quiet (user, 2026-11-17). Louder, a voice worn hits a ceiling after this
+		# volume, 0.86 of full scale, and the echo canceller's output goes over full scale from there (its filters
+		# overshoot the flattened peaks by up to x1.16). Worn in VRChat, 2026-12-14 (docs/audio.md): at 0 dB (23) 243
+		# clipped samples a second, the voice -14 dBFS RMS; at -4.5 dB (17) 54; at -9 dB 1.7, the voice -20.5 dBFS.
+		echo "cset name='MIC Volume' 11,11"
+		b=1
+		for g in 25 25 25 24 22 21 18 17 13 14 20 24 24 22 25 26 27 28 28; do
+			echo "cset name='EQ Band $b' $g"; b=$((b + 1))
+		done
+	} | amixer -q -c "$c" -s >/dev/null || echo "holo-audio: cannot set the static mixer"
 	# routing: WirePlumber does not drive the card (install_pipewire_nodes), so the UCM verb and
 	# devices are applied here; the mixer keeps them after alsaucm exits
-	output speaker || echo "holo-audio: quest1-jack will retry the route" >&2
+	output speaker
 	# The ADSP's messages (q6asm write done -> period elapsed, which PipeWire waits for) arrive in the LPASS glink
 	# receive thread, which the kernel makes SCHED_FIFO 1: below Meta's tracking (FIFO 48-49), SteamVR (50) and
 	# Monado. Just below PipeWire's data loop (88); it works < 1 ms at a time.
@@ -116,7 +120,7 @@ output() {
 	*) echo "usage: holo-audio output speaker|headphones"; exit 1 ;;
 	esac
 	alsaucm -c "hw:$c" set _verb HiFi set _disdev "$off" set _enadev "$on" set _enadev Mic ||
-		{ echo "holo-audio: alsaucm failed" >&2; return 1; }
+		echo "holo-audio: alsaucm failed"
 }
 
 status() {
@@ -366,10 +370,7 @@ def find_device():
 
 def apply(plugged, why):
     out = "headphones" if plugged else "speaker"
-    # A failed route must be retried even when the switch stays in the same position.
-    # systemd reopens the device and samples its current state on failure.
-    r = subprocess.run(["/usr/local/sbin/holo-audio", "output", out], stdout=subprocess.PIPE,
-                       text=True, timeout=10, check=True)
+    r = subprocess.run(["/usr/local/sbin/holo-audio", "output", out], capture_output=True, text=True, timeout=10)
     print(f"quest1-jack: {why}: {out}{' (' + r.stdout.strip() + ')' if r.stdout.strip() else ''}", flush=True)
 
 
@@ -379,28 +380,15 @@ def main():
         time.sleep(5)
         path = find_device()
     fd = os.open(path, os.O_RDONLY)
-    def current():
-        sw = bytearray(8)
-        fcntl.ioctl(fd, EVIOCGSW, sw)
-        return bool(sw[0] & (1 << SW_HEADPHONE_INSERT))
-
-    plugged = current()
+    sw = bytearray(8)
+    fcntl.ioctl(fd, EVIOCGSW, sw)
+    plugged = bool(sw[0] & (1 << SW_HEADPHONE_INSERT))
     apply(plugged, f"{path} at start")
-    dropped = False
     while True:
         data = os.read(fd, EVENT.size * 64)
-        if not data:
-            return 1
         for off in range(0, len(data) - EVENT.size + 1, EVENT.size):
             _, _, etype, code, value = EVENT.unpack_from(data, off)
-            if etype == 0 and code == 3:  # SYN_DROPPED: discard through the next SYN_REPORT
-                dropped = True
-            elif dropped:
-                if etype == 0 and code == 0:
-                    dropped = False
-                    plugged = current()
-                    apply(plugged, "resync")
-            elif etype == EV_SW and code == SW_HEADPHONE_INSERT and bool(value) != plugged:
+            if etype == EV_SW and code == SW_HEADPHONE_INSERT and bool(value) != plugged:
                 plugged = bool(value)
                 apply(plugged, "plugged" if plugged else "unplugged")
 
@@ -559,11 +547,10 @@ EOF
 	# WirePlumber remembers the default source it was last given (default-nodes) and prefers it to
 	# the priorities: point a remembered quest1-mic at the processed source (only effective while
 	# WirePlumber is stopped, e.g. when the image is built; a running one rewrites the file)
-	for f in /home/steamos/.local/state/wireplumber/default-nodes; do
-		if [ -f "$f" ]; then
-			sed -i 's/^default.configured.audio.source=quest1-mic$/default.configured.audio.source=quest1-mic-aec/' "$f"
-		fi
-	done
+	f=/home/steamos/.local/state/wireplumber/default-nodes
+	if [ -f "$f" ]; then
+		sed -i 's/^default.configured.audio.source=quest1-mic$/default.configured.audio.source=quest1-mic-aec/' "$f"
+	fi
 	install_denoise
 	# no rtkit on Holo: let the user's PipeWire raise its own data threads to real time
 	# (module-rt), or vrcompositor's CPU load makes it underrun. Applies from the next login.
@@ -626,15 +613,12 @@ context.modules = [
   }
 ]
 EOF
-	# Best-effort: default-nodes is absent when WirePlumber is not running (an image build, or the update
-	# with the stack down). This loop is install_denoise's last command, so a missing file must not leave a
-	# non-zero status: called bare under set -e it aborted the whole install (2026-12-17, the update to main
-	# rolled back here). The if keeps the status 0 when the file is missing.
-	for f in /home/steamos/.local/state/wireplumber/default-nodes; do
-		if [ -f "$f" ]; then
-			sed -i 's/^default.configured.audio.source=quest1-mic\(-aec\)\?$/default.configured.audio.source=quest1-mic-clean/' "$f"
-		fi
-	done
+	# an if, not `[ -f ] && sed`: as a function's last command, a false test returned 1 and `set -e` ended
+	# install-image.sh without a word on a fresh image, which has no such file (full-image CI, 2026-12-18)
+	f=/home/steamos/.local/state/wireplumber/default-nodes
+	if [ -f "$f" ]; then
+		sed -i 's/^default.configured.audio.source=quest1-mic\(-aec\)\?$/default.configured.audio.source=quest1-mic-clean/' "$f"
+	fi
 }
 
 # Only PipeWire's PCM (hw:0,0, MultiMedia1) stays open to users. The card has ~40 other PCMs (MultiMedia2..25,
@@ -681,7 +665,7 @@ REF = [("quest1-output:monitor_FL", "echo-cancel-sink:input_FL"), ("quest1-outpu
 
 
 def links():
-    out = subprocess.run(["pw-link", "-l"], capture_output=True, text=True, timeout=10, check=True).stdout
+    out = subprocess.run(["pw-link", "-l"], capture_output=True, text=True, timeout=10).stdout
     res, port = [], None
     for line in out.splitlines():
         if not line.startswith(" "):
@@ -691,51 +675,44 @@ def links():
     return res
 
 
-def apply(force=False):
+def apply(log=True):
     ls = links()
-    want = force or any(o.startswith(CLEAN) or (o.startswith(SOURCE) and not i.startswith(CLEAN_IN)) for o, i in ls)
-    # A graph change can leave just one reference connected. Repair each
-    # channel separately and leave links owned by other applications alone.
-    ok = True
-    for pair in REF:
-        if (pair in ls) == want:
-            continue
-        cmd = ["pw-link"] if want else ["pw-link", "-d"]
-        if subprocess.run(cmd + list(pair), capture_output=True, timeout=3).returncode:
-            ok = False
-    return ok
+    want = any(o.startswith(CLEAN) or (o.startswith(SOURCE) and not i.startswith(CLEAN_IN)) for o, i in ls)
+    have = [(o, i) for o, i in ls if i.startswith(SINK)]
+    if want and not have:
+        for o, i in REF:
+            subprocess.run(["pw-link", o, i], capture_output=True, timeout=10)
+        log and print("quest1-aecgate: recording: reference linked", flush=True)
+    elif not want and have:
+        for o, i in have:
+            subprocess.run(["pw-link", "-d", o, i], capture_output=True, timeout=10)
+        log and print("quest1-aecgate: nothing records: reference unlinked", flush=True)
 
 
 def relink(*_):
     try:
-        apply(force=True)
+        if not any(i.startswith(SINK) for _, i in links()):
+            for o, i in REF:
+                subprocess.run(["pw-link", o, i], capture_output=True, timeout=10)
     finally:
         sys.exit(0)
-
-
-def monitor(fd):
-    retry = not apply()
-    while True:
-        # Retry a failed link even if no further port event arrives.
-        if select.select([fd], [], [], 1 if retry else None)[0]:
-            if not os.read(fd, 65536):
-                return
-            while select.select([fd], [], [], 0.05)[0]:
-                if not os.read(fd, 65536):
-                    return
-        retry = not apply()
 
 
 def main():
     signal.signal(signal.SIGTERM, relink)
     while True:
         try:
-            with subprocess.Popen(["pw-link", "-l", "-m"], stdout=subprocess.PIPE) as mon:
-                try:
-                    monitor(mon.stdout.fileno())
-                finally:
-                    if mon.poll() is None:
-                        mon.terminate()
+            # one line per link or port change: the state is read again whole at each (they are rare)
+            mon = subprocess.Popen(["pw-link", "-l", "-m"], stdout=subprocess.PIPE)
+            fd = mon.stdout.fileno()
+            while True:
+                if not os.read(fd, 65536):
+                    break  # PipeWire went away
+                while select.select([fd], [], [], 0.05)[0]:  # a burst (its first listing, a stream's ports) at once
+                    if not os.read(fd, 65536):
+                        break
+                apply()
+            mon.wait()
         except (OSError, subprocess.SubprocessError) as e:
             print(f"quest1-aecgate: {e}", flush=True)
         time.sleep(2)  # PipeWire restarted, or not up yet
@@ -785,14 +762,17 @@ do_install() {
 [Unit]
 Description=Quest 1 audio: boot the ADSP, sound card setup (CM7104 codec)
 Requires=holo-android-blobs.service
-After=holo-android-blobs.service android-modem.service
-# Steam loses its Pulse connection if it races the initial PipeWire restart.
-Before=steam.service
+# ADSP needs QRTR, pd-mapper and remote files, not the binder managers.
+Requires=android-modem-rpc.service
+After=holo-android-blobs.service android-modem-rpc.service
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/local/sbin/holo-audio start
+# The Pulse socket alone may predate a required PipeWire restart.
+ExecStartPost=/usr/bin/touch /run/quest1-audio-ready
+ExecStopPost=/usr/bin/rm -f /run/quest1-audio-ready
 
 [Install]
 WantedBy=multi-user.target

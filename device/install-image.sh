@@ -3,7 +3,8 @@
 # once Holo, the packages (device/packages.txt) and our prebuilt binaries (tools/build-native.sh) are in place:
 # the pieces no other script installs, then every device/holo-*.sh install, in dependency order. systemctl only
 # enables units here (it ignores start/restart in a chroot). Idempotent.
-# Usage (root, in the image's chroot): sh install-image.sh      (run from a copy of the repository's device/)
+# Usage (root, in the image's chroot): sh install-image.sh      (run from a copy of the repository's device/, with its
+# tools/ and src/ beside it: installer/build_image.py, IMAGE_REPO_DIRS)
 # Checked against the development headset by reading the scripts only: the users and groups, the
 # holo-android-blobs and fakelogd units below were set up by hand there and are written here from that reading.
 set -e
@@ -122,6 +123,7 @@ sh holo-small.sh install
 sh holo-chargesound.sh install
 sh holo-frame-perf.sh install
 sh holo-pairing.sh install
+sh holo-wmr.sh install
 sh holo-hands.sh install
 sh holo-qam.sh install
 sh orbit-access.sh
@@ -143,6 +145,7 @@ bash q1-update.sh install
 # the shared restart lock that the device/ scripts and AGENTS.md send every restart through: a full install had
 # none (2026-12-11, `/root/q1restart.sh: No such file`), so no worker could follow that rule
 install -Dm755 q1restart.sh /root/q1restart.sh
+sh holo-logs.sh install
 
 # --- the SteamVR driver: registered for steamos like `vrpathreg adddriver` does ------------------------------
 H=/home/steamos/.config/openvr

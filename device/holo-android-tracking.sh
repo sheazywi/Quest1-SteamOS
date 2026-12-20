@@ -63,8 +63,9 @@ v72_on() {
 # left over from an earlier install
 v72_dropin() {
 	local D=/run/systemd/system/android-trackingservice.service.d/hands-v72.conf
-	local Q=/android/system/etc/handtracking/runtime/quest H=/system/etc/handtracking/runtime/hollywood n x
-	rm -f /etc/systemd/system/android-trackingservice.service.d/hands-v72.conf # the install-time copy of older versions
+	local E=/etc/systemd/system/android-trackingservice.service.d/hands-v72.conf
+	local Q=/android/system/etc/handtracking/runtime/quest H=/system/etc/handtracking/runtime/hollywood n x changed=0
+	[ -e "$E" ] && { rm -f "$E"; changed=1; } # the install-time copy of older versions
 	if v72_on; then
 		mkdir -p /run/systemd/system/android-trackingservice.service.d /data/quest1/engines /data/quest1/hexagon72
 		{
@@ -78,11 +79,16 @@ v72_dropin() {
 				stable/fallback_jlp/fallback_jlp; do
 				for x in bin json; do echo "BindReadOnlyPaths=$Q/$n.$x:$H/$n.$x"; done
 			done
-		} > $D
-	else
-		rm -f $D
+		} > $D.new
+		if ! cmp -s $D.new $D; then mv $D.new $D; changed=1; else rm -f $D.new; fi
+	elif [ -e "$D" ]; then
+		rm -f "$D"; changed=1
 	fi
-	systemctl daemon-reload
+	# 2026-12-18: daemon-reload takes 1.3 s on the headset and blocks PID 1; at boot it stalled every
+	# unit that finished meanwhile (modem-rpc, upower, tracking setup itself). Only reload when the
+	# drop-in actually changed; with no v72 engine and no old file, nothing did.
+	[ "$changed" = 1 ] && systemctl daemon-reload
+	return 0
 }
 
 setup() {
@@ -146,7 +152,9 @@ json.dump(cfg, open(out, "w"), indent=1)
 PY
 
 	# device nodes, as Android's ueventd.rc sets them (devtmpfs resets them each boot)
-	chmod 0666 /dev/ashmem
+	# Apply the existing 60-quest1-binder.rules modes before non-root clients start.
+	# On 2026-12-19 ashmemd opened Binder at 6.29 s, before udev ran at 8.21 s.
+	chmod 0666 /dev/ashmem /dev/binder /dev/hwbinder /dev/vndbinder
 	# Android cpuset groups: libosutils moveToCpuSet() writes thread ids to /dev/cpuset/<group>/tasks and
 	# aborts trackingservice when the file is missing. Plain RAM files (no pinning; q1-cpuset pins the units).
 	# Same idea as the Quest 2 port (github.com/URFAVF3MBOY/quest2-steamos, tracking-kit), own implementation.
@@ -164,9 +172,36 @@ PY
 	true
 }
 
+# 2026-12-19: loading the Android runtime for the bind skeleton took
+# 186 ms even warm. These files are static for a given APK and converter.
+# Keep only successful conversions until /run is cleared on reboot.
+prepare_hands() {
+	local apk=/system/priv-app/VrDriver/VrDriver.apk
+	local extract=/usr/local/sbin/q1-vrapi-extract converter=/data/local/tmp/q1handsd
+	local skel=$R/handskel.bin mesh=$R/handmesh.bin stamp=$R/hand-assets.stat
+	# Include the outputs so replacing or truncating either forces a rebuild.
+	hand_stat() {
+		LC_ALL=C TZ=UTC0 stat -Lc '%d:%i:%s:%z' "$apk" "$extract" "$converter" "$0" "$skel" "$mesh"
+	}
+	if [ -s "$stamp" ] && [ -s "$skel" ] && [ -s "$mesh" ] &&
+		hand_stat | cmp -s - "$stamp"; then
+		return 0
+	fi
+	: > "$stamp"
+	"$extract"
+	# Conversion has always been optional. Stage both files in the extractor's
+	# tmpfs directory so a failed conversion cannot truncate a working pair.
+	if LD_LIBRARY_PATH=$R/vrapi "$converter" skeleton "$R/vrapi/handskel.bin" \
+		"$R/vrapi/libvrapiimpl.so" "$R/vrapi/handmesh.bin"; then
+		mv "$R/vrapi/handskel.bin" "$R/vrapi/handmesh.bin" "$R/"
+		hand_stat > "$stamp"
+	fi
+}
+
 install_units() {
 	install -m 755 "$0" /usr/local/sbin/holo-android-tracking
 	[ -f "$(dirname "$0")/q1anchord.py" ] && install -m 755 "$(dirname "$0")/q1anchord.py" /usr/local/sbin/q1anchord
+	[ -f "$(dirname "$0")/q1-mains.py" ] && install -m 755 "$(dirname "$0")/q1-mains.py" /usr/local/sbin/q1-mains
 	# Android's AID_NOBODY, for ashmemd (systemd needs the uid in the user database)
 	mkdir -p /etc/sysusers.d
 	echo 'u aid_nobody 9999 "Android nobody (ashmemd)" / -' > /etc/sysusers.d/android-tracking.conf
@@ -204,7 +239,7 @@ BindPaths=$R/cpuset:/dev/cpuset
 ExecStart=$5
 # CPUs: no CPUAffinity= here. holo-cpuset.sh keeps these units in the "tracking" cpuset (CPUs 0-3, everything else
 # is on 4-7) and a unit born in the "rest" set would fail to start with a mask outside it; this moves it at once
-ExecStartPost=-+/usr/local/sbin/q1-cpuset quick
+ExecStartPost=-+/usr/local/sbin/q1-cpuset quick %n
 Restart=on-failure
 RestartSec=2
 # Android init gives services 32768+ fds (trackingservice needs >1024: EMFILE otherwise)
@@ -236,9 +271,12 @@ Before=android-trackingservice.service"
 	# FastRPC listener of the ADSP root PD (Android: vendor.adsprpcd). trackingservice's Bolt library
 	# calls the Hexagon skel on the ADSP; without this daemon the first fastrpc invoke never returns.
 	unit adsprpcd "FastRPC listener for the ADSP (adsprpcd)" root 'Environment="ADSP_LIBRARY_PATH=/system/lib/rfsa/adsp;/vendor/lib/rfsa/adsp;/vendor/dsp;/dsp"' /system/vendor/bin/adsprpcd ""
-	# IDeviceTelemetry is in the framework VINTF manifest: trackingservice waits for it forever
+	# IDeviceTelemetry is in the framework VINTF manifest: trackingservice waits for it forever. It goes with ovrstub:
+	# when ovrstub restarts under it, its TelemetrySubCtx thread spins at 91 % of a core for good (issue #26, seen again
+	# 2026-12-18), as on Android, where the HALs restart with system_server
 	unit telemetry-hal "device telemetry HAL (local, no network)" 1000 "Group=1000" \
-		/system/bin/hw/vendor.oculus.hardware.telemetry@1.0-service "$W"
+		/system/bin/hw/vendor.oculus.hardware.telemetry@1.0-service "$W
+PartOf=android-ovrstub.service"
 	# IPower is in the vendor VINTF manifest (libtrackingutils waits for it). libperfmgr resets
 	# every node of /vendor/etc/powerhint.json at start (seen live: GPU devfreq min_freq went
 	# 257 -> 180 MHz) and applies VR/launch hints later. It reads a generated powerhint.json whose
@@ -284,7 +322,7 @@ InaccessiblePaths=-/system/vendor/firmware/lcon_archive.bin -/system/vendor/firm
 Wants=android-settingsserver.service android-vrfocus.service android-iad.service android-telemetry-hal.service android-power-hal.service android-ashmemd.service
 Wants=android-cameramuxmode.service android-calibration.service
 Wants=android-runtimeipcbroker.service android-q1anchord-restore.service
-After=android-runtimeipcbroker.service android-q1anchord-restore.service
+After=android-runtimeipcbroker.service android-q1anchord-restore.service android-adsprpcd.service
 $H"
 	# q1trackd: libossdk client (root: vrfocusserver grants uid 0 background tracking focus),
 	# started from /data/local/tmp for the linker's [unrestricted] namespace section
@@ -295,16 +333,33 @@ TemporaryFileSystem=/data/local/tmp" \
 Wants=android-trackingservice.service
 After=android-trackingservice.service
 PartOf=android-sensors-hal.service"
-	# q1handsd: Meta's hand tracking (libossdk) -> /run/q1track/hands for driver_quest1, and the hand/controller mode
-	# switch (/etc/quest1-hands: off, auto, hands; docs/hand-tracking.md). The hand skeleton and mesh come from Meta's own
-	# runtime app, unpacked from the system partition's VrDriver.apk to a tmpfs at start and removed once converted
-	unit q1handsd "q1handsd (Meta hand tracking -> /run/q1track/hands for driver_quest1)" root 		"BindReadOnlyPaths=/usr/local/lib/q1track/q1handsd:/data/local/tmp/q1handsd
+	# Static hand preparation took 782 ms after trackingservice on 2026-12-19.
+	# Skeleton mode exits before loading libossdk and needs no live session.
+	# Run alongside the HALs, in the same Android linker environment as serve.
+	cat > $U/android-q1hands-prep.service <<'EOF'
+[Unit]
+Description=Quest 1 tracking: prepare static hand skeleton and mesh
+Requires=android-tracking-setup.service
+After=android-tracking-setup.service
+
+[Service]
+Type=oneshot
+Environment=ANDROID_ROOT=/system ANDROID_DATA=/data ANDROID_RUNTIME_ROOT=/apex/com.android.runtime
+BindReadOnlyPaths=/persist /run/q1track/__properties__:/dev/__properties__
+BindReadOnlyPaths=/usr/local/lib/q1track/q1handsd:/data/local/tmp/q1handsd
 TemporaryFileSystem=/data/local/tmp
-ExecStartPre=+/usr/local/sbin/q1-vrapi-extract
-ExecStartPre=-/usr/bin/env LD_LIBRARY_PATH=/run/q1track/vrapi /data/local/tmp/q1handsd skeleton /run/q1track/handskel.bin /run/q1track/vrapi/libvrapiimpl.so
-ExecStartPre=-+/usr/local/sbin/q1-vrapi-extract clean" 		"/data/local/tmp/q1handsd serve 90" "$W
+# Only the unpacked inputs go away when this oneshot exits.
+RuntimeDirectory=q1track/vrapi
+ExecStart=/usr/local/sbin/holo-android-tracking prepare-hands
+EOF
+	# Only the live hand bridge needs both the converted data and trackingservice.
+	unit q1handsd "q1handsd (Meta hand tracking -> /run/q1track/hands for driver_quest1)" root \
+		"BindReadOnlyPaths=/usr/local/lib/q1track/q1handsd:/data/local/tmp/q1handsd
+TemporaryFileSystem=/data/local/tmp" \
+		"/data/local/tmp/q1handsd serve 90" "$W
+Requires=android-q1hands-prep.service
 Wants=android-trackingservice.service
-After=android-trackingservice.service
+After=android-trackingservice.service android-q1hands-prep.service
 PartOf=android-sensors-hal.service"
 	# q1anchord: persists Meta's map (spatial anchor) and tells driver_quest1 whether its frame is the persisted one (frame-state) and whether the room can be shown (map-state)
 	unit q1anchord "q1anchord (persisted tracking map, /run/q1track/frame-state)" root "" /usr/local/sbin/q1anchord "$W
@@ -328,7 +383,10 @@ EOF
 	cat > $U/android-tracking-boot.service <<'EOF'
 [Unit]
 Description=Quest 1 tracking: Meta's stack at boot when /etc/quest1-tracking is "meta"
-After=holo-android-blobs.service android-hwservicemanager.service android-modem.service
+# Queue setup as soon as the RFS directories exist. The individual HALs
+# still wait for the binder managers and hwservicemanager.
+Wants=android-modem.service
+After=holo-android-blobs.service android-modem-prep.service
 Before=monado.service
 
 [Service]
@@ -340,12 +398,35 @@ ExecStart=/usr/local/sbin/holo-android-tracking boot
 [Install]
 WantedBy=multi-user.target
 EOF
+	# the mains frequency (50/60 Hz) of the cameras, from driver_quest1's setting (/tmp/quest1-mains): q1-mains sets
+	# Meta's preferences and restarts the cameras when it changed (device/q1-mains.py, docs/tracking-6dof.md)
+	cat > $U/q1-mains.path <<'EOF'
+[Unit]
+Description=Quest 1 tracking: the mains frequency setting (SteamVR's "Oculus Quest" page)
+
+[Path]
+PathChanged=/tmp/quest1-mains
+
+[Install]
+WantedBy=multi-user.target
+EOF
+	cat > $U/q1-mains.service <<'EOF'
+[Unit]
+Description=Quest 1 tracking: the cameras' mains frequency (Meta's preferences)
+After=android-settingsserver.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=90
+ExecStart=/usr/local/sbin/q1-mains apply
+EOF
 	# the v72 hands' binds and property are decided at every boot by setup() (v72_dropin); the install only drops the
 	# copy older versions wrote here
 	rm -f $U/android-trackingservice.service.d/hands-v72.conf
 	systemctl daemon-reload
 	systemctl enable android-tracking-boot.service
-	echo "units written; only android-tracking-boot is enabled (Meta's stack at boot in meta mode)." \
+	[ -x /usr/local/sbin/q1-mains ] && systemctl enable q1-mains.path
+	echo "units written; only android-tracking-boot (Meta's stack at boot in meta mode) and q1-mains.path are enabled." \
 		"Without SyncBoss: holo-android-tracking base." \
 		"With SyncBoss (monado.service stopped): holo-android-tracking trial"
 }
@@ -447,10 +528,11 @@ monado_trial() {
 	echo "monado: $(systemctl is-active monado.service), vrserver: $(pgrep -x vrserver || echo none)"
 }
 
-meta_start() { # Meta's stack, in order (the sensors HAL first: it takes SyncBoss)
-	systemctl start $BASE
-	systemctl start android-sensors-hal
-	systemctl start android-cameramuxmode android-calibration android-trackingservice android-q1trackd android-q1handsd android-q1anchord
+meta_start() {
+	# One blocking transaction. The HAL owns SyncBoss before the camera
+	# services start ($H), while the broker can register alongside it.
+	systemctl start $BASE android-sensors-hal android-cameramuxmode android-calibration \
+		android-trackingservice android-q1trackd android-q1handsd android-q1anchord
 }
 # restart: Meta's stack from the sensors HAL up, for a controller it did not take. The sensors HAL and
 # trackingservice enumerate the controllers when they start: one asleep then and woken later (2026-11-08: the
@@ -470,7 +552,11 @@ meta_up() { # meta_start, then the replay ovrstub needs (see above)
 	done
 	sleep 2
 	p=$(systemctl show -p MainPID --value android-ovrstub)
-	[ "${p:-0}" -gt 0 ] && { kill -USR1 "$p"; sleep 1.5; kill -HUP "$p"; }
+	if [ "${p:-0}" -gt 0 ]; then # an if: `[ ] && ...` as the last command returns 1 and set -e stops the caller
+		kill -USR1 "$p"
+		sleep 1.5
+		kill -HUP "$p"
+	fi
 }
 meta_restart() {
 	meta_stop
@@ -540,18 +626,19 @@ hands-engine) # v72 | meta | status: the hands' engine; takes effect when tracki
 	esac
 	[ "${2:-status}" = status ] || setup
 	echo "hands engine: $(v72_on && echo "v72 (binds and nrcversion=INPUT set)" || echo "Meta's Quest 1 engine (no binds, no INPUT)")" ;;
+prepare-hands) prepare_hands ;;
 install) install_units ;;
 base) systemctl start $BASE ;;
 trial) trial ;;
 monado-trial) shift; monado_trial "$@" ;;
 meta-on) meta_on ;;
 meta-off) meta_off ;;
-boot) [ "$(cat /etc/quest1-tracking 2>/dev/null)" = meta ] && meta_start || true ;;
+boot) if [ "$(cat /etc/quest1-tracking 2>/dev/null)" = meta ]; then meta_start; fi ;;
 sb-free) sb_free ;;
 stop) systemctl stop $SB $BASE ;;
 restart) meta_restart ;;
 sleep) meta_sleep ;;
 wake) meta_wake ;;
 cli) shift; cli "$@" ;;
-*) echo "usage: $0 setup|hands-engine|install|base|trial|monado-trial|meta-on|meta-off|boot|sb-free|stop|restart|sleep|wake|cli <trackinginterface_cli args>" >&2; exit 2 ;;
+*) echo "usage: $0 setup|hands-engine|prepare-hands|install|base|trial|monado-trial|meta-on|meta-off|boot|sb-free|stop|restart|sleep|wake|cli <trackinginterface_cli args>" >&2; exit 2 ;;
 esac

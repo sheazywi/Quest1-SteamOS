@@ -76,7 +76,10 @@ flashes from the PC, and the PC keeps the finished image: re-flashing or repairi
    sysfs files, in `python3 -m pytest`)
    ([`remote_build.py`](remote_build.py) is the reference client). [`build_image.py`](build_image.py)
    creates an ext4 file system the size of `userdata` (no `metadata_csum`, mountable by kernel 4.4) in an
-   image file and fills it:
+   image file and fills it. `--logs on|off` (the agent's `/build` body `"logs"`, `remote_build.py --logs`) sets our
+   logs in the installed system: off by default and in the app's normal install (`app/install.go` `installLogs`), on
+   for a closed-testing install, whose testers send their logs (issue #116; the user changes it later with
+   `quest1-log` or SteamVR's "Oculus Quest" page):
 
    | Step | What |
    | --- | --- |
@@ -235,6 +238,11 @@ two causes found by reading the scripts, fixed, not yet run on a headset:
 - A run first switches to the updater of the version it downloaded, so a fix to `q1-update` applies at once.
 - A rollback no longer deletes or restores the Wi-Fi networks saved since, the machine id, the user database or
   the ssh host keys.
+
+The logs switch (2026-12-18, issue #116, checked only on the development headset): `--logs off` (the app's install)
+should leave `/etc/quest1/log.conf` with `log=off`, the 15 `zz-quest1-log.conf` drop-ins in place and
+`q1-log.path` enabled, so the first boot already keeps those services out of the journal; `--logs on` (closed
+testing) none of the drop-ins. The Go side (`installLogs` in `app/install.go`) was read, not compiled.
 
 ## The app
 

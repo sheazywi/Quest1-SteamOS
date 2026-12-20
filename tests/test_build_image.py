@@ -168,3 +168,21 @@ def test_setup_skips_the_key_when_no_pairing_exists(tmp_path, monkeypatch):
     build.setup(_Prog())
     assert not (tmp_path / "scratch" / "root" / "root" / "pc.pub").exists()
     assert ran  # the setup itself still runs: USB pairing stays the fallback
+
+
+def test_device_scripts_find_their_files_in_the_image():
+    """Every repository folder a device/ script reaches through "../" (holo-qam.sh: ../src/q1qam) is one the image
+    build copies next to device/: the full-image build stopped at holo-qam.sh when src/ was not copied (2026-12-18)."""
+    import re
+    root = os.path.join(os.path.dirname(__file__), "..")
+    used = set()
+    for name in os.listdir(os.path.join(root, "device")):
+        if name.endswith(".sh"):
+            with open(os.path.join(root, "device", name), encoding="utf-8") as f:
+                for line in f:
+                    if line.lstrip().startswith("#"):
+                        continue
+                    used.update(re.findall(r'(?:\$D|\$\(dirname "\$0"\)|\$\{D\})/\.\./([A-Za-z0-9_-]+)(?=[/"\s]|$)', line))
+    assert used, "the pattern no longer finds the device scripts' references"
+    missing = sorted(used - set(build_image.IMAGE_REPO_DIRS))
+    assert not missing, "device scripts read %s, which the image build does not copy" % missing

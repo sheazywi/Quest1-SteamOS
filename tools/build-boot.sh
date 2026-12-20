@@ -83,6 +83,7 @@ kernel() {
 	git -C kernel apply "$P/kernel/codec-resume-sync.patch"
 	# raid6 and xor speed tests at boot (for btrfs): shorter, 3 s less before the boot logo
 	git -C kernel apply "$P/kernel/boot-bench-short.patch"
+	git -C kernel apply "$P/kernel/smb2-defer-legacy.patch"
 	case "${Q1_SDC_HZ:-72}" in
 		72) ;;
 		90) python3 "$P/kernel/sdc90.py" kernel ;;

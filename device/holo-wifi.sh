@@ -32,7 +32,7 @@ systemctl enable NetworkManager.service
 # 2026-12-11: after a reboot NetworkManager listed wlan0 as "unmanaged" and the Wi-Fi stayed down until NetworkManager was
 # restarted: wlan0 was created by android-modem.service 12 s after NetworkManager had started (it was there first, with
 # no device to manage). NetworkManager now starts once the modem and its Wi-Fi firmware are up.
-# 2026-12-18: the modem split in three units; the firmware (wlan0) is android-modem-wifi.service, which needs the
+# 2026-12-18: modem startup runs in stages; the firmware (wlan0) is android-modem-wifi.service, which needs the
 # core unit (QRTR, pd-mapper, remote FS, binder). Start NetworkManager after the Wi-Fi stage, not the core one.
 mkdir -p /etc/systemd/system/NetworkManager.service.d
 cat > /etc/systemd/system/NetworkManager.service.d/quest1-after-modem.conf <<'EOF3'
@@ -40,15 +40,14 @@ cat > /etc/systemd/system/NetworkManager.service.d/quest1-after-modem.conf <<'EO
 After=android-modem-wifi.service
 Wants=android-modem-wifi.service
 EOF3
-# network-online must not gate boot. The headset's internet is the Wi-Fi (NetworkManager, up once the modem
-# is); systemd-networkd runs usb0 only: a static link to the PC, no DHCP client, no gateway. A wireless boot
-# (USB unplugged) leaves usb0 without carrier, so its wait-online never sees an online link and times out
-# (120 s default) at every boot and after updates (2026-12-18), delaying network-online.target, which
-# steam.service waits for (After=, holo-steam-session.sh). Both wait-online units off — the NetworkManager
-# one too: no 30 s stall when no Wi-Fi network is around. The consumers wait for the Wi-Fi themselves
-# (q1-fixed-name polls the address every 10 s, q1-update has need_net/wifi_watch; Steam starts offline).
-# Headset confirmation pending: which unit the Holo base enables, the timeout duration, usb0's wireless state.
-systemctl disable NetworkManager-wait-online.service systemd-networkd-wait-online.service
+# No boot stall waiting for a network (issue #114). NetworkManager's wait: 30 s when no Wi-Fi network is around.
+# systemd-networkd's, which Holo's preset enables (90-systemd.preset): it waits for usb0, networkd's only link, which
+# has no carrier without the USB cable, and so runs to its 120 s timeout on every wireless boot of a fresh image. The
+# development headset had it masked by hand since 2026-10-05, which is why it never stalled there (2026-12-18).
+# The consumers wait for the Wi-Fi themselves (q1-fixed-name polls the address every 10 s, q1-update has
+# need_net/wifi_watch); Steam starts offline, so network-online must not gate boot.
+systemctl disable NetworkManager-wait-online.service
+systemctl mask systemd-networkd-wait-online.service
 
 # Wi-Fi power saving only while little goes through (user, 2026-11-12): the chip sleeps between beacons when idle
 # (battery), and stays awake while a stream or a download runs, where its wake-ups would delay packets. q1-wifipower
