@@ -3027,3 +3027,21 @@ six seconds of warmup, a 13 s window measured 103.744 Hz on the vsync page,
 time, no logged late commits and no size/inset fallback warnings. Fresh
 warps do not count distinct PC frames. Longer game sessions and a worn
 comparison against Horizon OS remain unverified.
+
+### 2026-12-20 — fractional inset reconstruction on nearest-only NV12
+
+At half-texel offsets the four nearest taps took an equally weighted square
+regardless of subpixel phase. As the copy moved by a fraction of a texel,
+the square stepped to the next source pixel. Use the hardware linear luma
+filter when the external format permits separate reconstruction and linear
+sampling. Otherwise specialize the inset shader on nearest-only devices.
+For the 1024×4096 half-texel filter, combine overlapping bilinear reads
+into three weights per axis, (1-f)/2, 1/2, f/2, where f is the position
+within a source pixel. Clamp reads to the inset. This is software filtering
+after colour conversion. It cannot recover chroma missing in the encode.
+The one-to-one wide copy stays at source resolution.
+
+Host tests check the weights against two linear samples over 32 phases and
+at the boundaries. The ARM64 build and Vulkan validation passed. Nine
+reads replace four in the affected inset. Verify the GPU cost, actual
+filter selection, text, motion and 104 Hz delivery before release.

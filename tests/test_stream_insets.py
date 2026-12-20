@@ -80,3 +80,37 @@ int main(void) {
     subprocess.run([cc, "-x", "c", "-", "-o", "probe"], input=probe,
                    text=True, cwd=tmp_path, check=True)
     subprocess.run([tmp_path / "probe"], check=True)
+
+
+def test_nearest_reconstruction(tmp_path):
+    """Separable three-tap row equals two linear reads at +/- half a pixel."""
+    import math
+    import re
+    import shutil
+    import struct
+
+    def linear(values, x):
+        i = math.floor(x)
+        t = x-i
+        return values[max(0, i)]*(1-t) + values[min(len(values)-1, i+1)]*t
+
+    for values in ([0, 1, 0, 1, 0], [.2, .7, .9, .8, .4]):
+        for i, middle in enumerate(values):
+            for phase in range(32):
+                f = phase/32
+                left, right = values[max(0, i-1)], values[min(len(values)-1, i+1)]
+                result = (middle + left*(1-f) + right*f)*.5
+                assert result == pytest.approx((linear(values, i+f-1)+linear(values, i+f))*.5)
+                if 0 < i < 4 and middle in (0, 1):
+                    assert result == .5
+
+    root = Path(__file__).resolve().parents[1] / "src/vklayer-steamvr"
+    shader = root / "nv12_down.frag"
+    assert "mid + mix(left, right, f)" in shader.read_text()
+    header = (root / "quest1_nv12_spv.h").read_text().split("nv12_down_frag[] = {")[1]
+    binary = tmp_path / "down.spv"
+    binary.write_bytes(b"".join(struct.pack("<I", int(x, 16)) for x in re.findall("0x[0-9a-f]+", header)))
+    if shutil.which("spirv-val"):
+        subprocess.run(["spirv-val", "--target-env", "vulkan1.0", binary], check=True)
+    if shutil.which("glslangValidator"):
+        subprocess.run(["glslangValidator", "-V", shader, "-o", tmp_path / "compiled.spv"], check=True)

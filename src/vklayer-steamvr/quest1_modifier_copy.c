@@ -380,7 +380,10 @@ static bool qcs_init(struct device *d, VkDevice device)
 	VkSamplerYcbcrConversionInfo ci = {VK_STRUCTURE_TYPE_SAMPLER_YCBCR_CONVERSION_INFO, NULL, qcs.conv};
 	// the copy is the frame's size: each pixel is read where it is (the conversion wants its chroma filter here too)
 	VkSamplerCreateInfo sc = {VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, &ci};
-	sc.magFilter = sc.minFilter = cc.chromaFilter;
+	// A device may filter luma separately even with nearest chroma.
+	bool separate = (feat & VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_SEPARATE_RECONSTRUCTION_FILTER_BIT) &&
+	                (feat & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT);
+	sc.magFilter = sc.minFilter = separate ? VK_FILTER_LINEAR : cc.chromaFilter;
 	sc.addressModeU = sc.addressModeV = sc.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
 	if (r == VK_SUCCESS)
 		r = ((PFN_vkCreateSampler)d->gdpa(device, "vkCreateSampler"))(device, &sc, NULL, &qcs.sampler);
@@ -504,7 +507,12 @@ static bool qcs_init(struct device *d, VkDevice device)
 	if (r == VK_SUCCESS)
 		r = csm(device, &md, NULL, &fs);
 	st[1].module = fs;
-	st[1].pSpecializationInfo = NULL;
+	// Adreno can expose the external NV12 sampler with only nearest reconstruction.
+	// Specialize away the software filter on hardware with native linear conversion.
+	VkBool32 manual = sc.minFilter == VK_FILTER_NEAREST;
+	VkSpecializationMapEntry entry = {0, 0, sizeof(manual)};
+	VkSpecializationInfo down_spec = {1, &entry, sizeof(manual), &manual};
+	st[1].pSpecializationInfo = &down_spec;
 	gp.layout = qcs.pl3;
 	gp.renderPass = qcs.rp;
 	if (r == VK_SUCCESS)
@@ -519,9 +527,9 @@ static bool qcs_init(struct device *d, VkDevice device)
 	if (r == VK_SUCCESS)
 		r = ((PFN_vkCreateDescriptorPool)d->gdpa(device, "vkCreateDescriptorPool"))(device, &pc, NULL, &qcs.pool);
 	qcs.ok = r == VK_SUCCESS;
-	LOG("dma-buf: NV12 frames copied as RGBA for vrcompositor (chroma %s, filter %s): %d\n",
+	LOG("dma-buf: NV12 frames copied as RGBA for vrcompositor (chroma %s, filter %s, inset %s): %d\n",
 	    cc.xChromaOffset == VK_CHROMA_LOCATION_COSITED_EVEN ? "co-sited" : "midpoint",
-	    cc.chromaFilter == VK_FILTER_LINEAR ? "linear" : "nearest", r);
+	    cc.chromaFilter == VK_FILTER_LINEAR ? "linear" : "nearest", manual ? "software" : "linear", r);
 	if (!qcs.ok) {
 		qcs_undo(d, device);
 		qcs.retry_ns = now_ns() + 1000000000ull;
