@@ -3001,3 +3001,29 @@ variation 6.32 to 0.19 on unresolved one-pixel bars and contrast 89.91 to
 106.00 on two-pixel bars. The 960-square tile shades 56% more pixels than
 768-square. These final settings need a separate headset timing and crop
 check. This is an intermediate grid, independent of the PC's encoded size.
+
+### 2026-12-20 — 960-sample build on the Quest at 104 Hz
+
+Deployed 647b1d4. The conversion log reported co-sited chroma and nearest
+filtering. The four offset taps still average samples, but the earlier model
+assumed bilinear NV12 reads. Repeating the row-200 calculation with nearest
+source reads (round to the nearest texel, then interpolate the tile) gave
+0.17 to 0.19 on one-pixel bars and 126.66 to 124.33 on two-pixel bars.
+The earlier modeled alias reduction does not establish a gain on this device.
+
+In two linear-output captures the green-channel standard deviations at the
+same two locations were 81.71/81.91 and 65.81/65.84, versus 75.09 and 63.30
+before. Mean crossings were 15.09/15.81 and 24.16/24.19. These local contrast
+measurements cannot rule out aliasing. Only synthetic patterns were captured.
+
+With compressed output restored, two 15 s replays measured 103.744 Hz with
+no size/inset fallback warnings. Fixed views gave 1238 new pictures, 45 packet
+stalls and 10 logged late commits. Changing views gave 1353 new pictures,
+zero stalls and three late commits. The counts include stream startup.
+
+A separate live Steam Link session allocated 1024×4096 UBWC buffers. After
+six seconds of warmup, a 13 s window measured 103.744 Hz on the vsync page,
+102.2–103.7 fresh warps/s in the reported intervals, 3.96–4.00 ms warp GPU
+time, no logged late commits and no size/inset fallback warnings. Fresh
+warps do not count distinct PC frames. Longer game sessions and a worn
+comparison against Horizon OS remain unverified.
