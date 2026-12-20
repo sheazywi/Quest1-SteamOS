@@ -209,11 +209,11 @@ enum { QCP_EDGE = 2 };
 //! The insets in the copy that vrcompositor reads (qcp_inset_in_distortion), per atlas half (0: the top one, vrlink's
 //! left eye): each inset's view in the frame (uv), and its tile, x y w h in pixels. The inset views are read only made
 //! smaller in that path, so each tile takes the place of its inset's own view, away from its edges (QCP_EDGE): the copy
-//! keeps the frame's size and vrcompositor's coordinates. A tile is the inset's place over its wide view at the scale
-//! of vrcompositor's eye buffers (1500x1664 over a 1024x1024 wide view: 1.5 times), so that the distortion pass reads
-//! it about one texel a pixel (~1.8 times smaller than the inset was rendered); one that would not fit is made
-//! smaller. False without insets.
-static bool qcp_tiles(const struct q1_views *v, uint32_t w, uint32_t h, int32_t tile[2][4], float view[2][4])
+//! keeps the frame's size and vrcompositor's coordinates. The filter footprint follows the inset at the scale
+//! of vrcompositor's eye buffers (1500x1664 over a 1024x1024 wide view: 1.5 times), before retaining extra samples for the final warp.
+//! The stored tile stays inside its source view. False without insets.
+static bool qcp_tile_layout(const struct q1_views *v, uint32_t w, uint32_t h, int32_t tile[2][4], float view[2][4],
+                            int32_t footprint[2][2])
 {
 	if (v->eyes != 2)
 		return false;
@@ -236,8 +236,27 @@ static bool qcp_tiles(const struct q1_views *v, uint32_t w, uint32_t h, int32_t 
 		tile[half][1] = (int32_t)y0 + 2 * QCP_EDGE;
 		tile[half][2] = (int32_t)(tw * k);
 		tile[half][3] = (int32_t)(th * k);
+		// Keep the prefilter tied to the projected picture, not the intermediate grid.
+		if (footprint) {
+			footprint[half][0] = tile[half][2];
+			footprint[half][1] = tile[half][3];
+		}
+		// #140: retain three quarters of the source samples per axis before
+		// Monado's bilinear warp. Keep the same row allocation as the inset moves.
+		if (w == 1024 && h == 4096 && vw == 1024 && vh + 4 * QCP_EDGE == 1024 &&
+		    tw >= 512 && th >= 512) {
+			if (tile[half][2] < 768)
+				tile[half][2] = 768;
+			if (tile[half][3] < 768)
+				tile[half][3] = 768;
+		}
 	}
 	return true;
+}
+
+static bool qcp_tiles(const struct q1_views *v, uint32_t w, uint32_t h, int32_t tile[2][4], float view[2][4])
+{
+	return qcp_tile_layout(v, w, h, tile, view, NULL);
 }
 
 // The views of the picture copied last (qsp_picture, from its own submit's entry in q1_poses), for everything that

@@ -127,6 +127,20 @@ PORT = {
        ("frame_hmd", "frame_controller", "deckard", "oculus", "lighthouse", "htc", "indexcontroller")},
 }
 
+def stream_rate():
+    # Match Monado's clock check. Steam Link asks the host for this rate on connect.
+    try:
+        with open("/proc/device-tree/soc/qcom,mdss_mdp@c900000/qcom,mdss_dsi_sdc_lightman_video/"
+                  "qcom,mdss-dsi-panel-framerate", "rb") as f:
+            rate = int.from_bytes(f.read(4), "big")
+        with open("/sys/class/graphics/fb0/dynamic_bitclk") as f:
+            clock = int(f.read())
+    except (OSError, ValueError):
+        return 72.0
+    expected = 638426880 * rate // 72
+    return float(rate) if rate in (90, 104) and abs(clock - expected) <= expected // 100 else 72.0
+
+
 def main():
     if os.path.exists(P) and not os.path.exists(P + ".pre-frame"):
         shutil.copy2(P, P + ".pre-frame")
@@ -149,6 +163,7 @@ def main():
     # shader, which the layer does not replace, and the whole stream turned green (user, 2026-11-17). The layer's sRGB
     # output for them (quest1_modifier.c, qcp_srgb_out) stays, unused while this is off (docs/streaming.md).
     d["steamvr"]["enableSimplifiedShaders"] = False
+    d.setdefault("vrlink.client", {})["preferredRefreshRate"] = stream_rate()
     # safe mode after a crash (same as /root/vrunsafe.py)
     s = d.setdefault("steamvr", {})
     s["enableSafeMode"] = False

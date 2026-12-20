@@ -44,6 +44,7 @@
 #include "../vklayer-steamvr/quest1_display_proto.h"
 #include "../vklayer-steamvr/quest1_logcap.h"
 #include "../monado/src/xrt/compositor/main/quest1_direct_proto.h"
+#include "../monado/src/xrt/compositor/main/quest1_refresh.h"
 #include "../monado/src/xrt/compositor/main/quest1_lens_decenter.h"
 #include "battery.h"
 #include "camera.h"
@@ -146,7 +147,8 @@ static bool RealVsync(int64_t *vsync, int64_t *period, uint64_t *count, bool fre
 		__atomic_thread_fence(__ATOMIC_ACQUIRE);
 		if (__atomic_load_n(&pg->seq, __ATOMIC_RELAXED) != s0)
 			continue;
-		if (v <= 0 || p < 12000000 || p > 16000000 || (fresh && MonotonicSeconds() - v * 1e-9 > 0.5))
+		if (v <= 0 || !q1_valid_period(p) ||
+		    (fresh && MonotonicSeconds() - v * 1e-9 > 0.5))
 			return false;
 		*vsync = v;
 		*period = p;
@@ -383,7 +385,7 @@ public:
 	uint32_t OutputWidth() const { return outputWidth ? outputWidth : eyeWidth * 2; }
 	uint32_t OutputHeight() const { return outputHeight ? outputHeight : eyeHeight; }
 	uint32_t outputWidth = 0, outputHeight = 0;
-	float displayHz = 72.0f;
+	float displayHz = (float)q1_panel_rate();
 	//! QUEST1_DIRECT_SCANOUT=1: vrcompositor distorts for the lenses itself and the Vulkan layer puts
 	//! its 2880x1600 output straight on the panels (quest1_scanout.c); Monado only tracks.
 	bool directScanout = false;

@@ -2706,3 +2706,15 @@ left moved to the GitHub issues on 2026-12-15.
   pstore record): not committed. Retry with the hang watch on (journal kept) before keeping it.
 - The PC's keyboard closing at once in VRChat over Steam Link VR (user, 2026-12-05): SteamVR's own problem on the
   PC (user, 2026-12-08), left out of the list.
+
+## 2026-12-20 — retaining inset samples through the final warp
+
+On a 1024×4096 stream with full 1024-square views, the copy reduced the inset to
+its projected size before another bilinear sample in Monado. For projections at
+least 512 pixels on both axes, retain at least 768 samples per axis. The four-tap
+prefilter still uses the original projected size. Both composition paths use the
+same tile coordinates. The PC encoder and transmitted picture are unchanged.
+
+The host fixture in tests/test_stream_insets.py projects to 583×552, stores 768×768
+and packs into 1024×3648. It checks that small changes still fit and larger changes
+trigger reallocation. Smaller stream layouts keep the prior sizing.

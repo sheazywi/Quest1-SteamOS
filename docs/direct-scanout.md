@@ -429,3 +429,25 @@ worn.
 Checked: the test on the headset; Monado rebuilt from the headset's tree, the patch regenerated from it and applied to a
 clean `cfa6078` gives the same files; installed (backup `/root/monado-service.pre-jump`), Monado, SteamVR and Steam came
 back. Not checked yet: a put-on after a long pause, worn (it needs Meta's tracking to stop first).
+
+## 2026-12-20 — pacing Steam Link on a 104 Hz boot
+
+The MDP period estimator rejects samples outside a band around its starting period.
+Starting at 13.89 ms therefore cannot converge on 9.62 ms. The driver and Vulkan layer
+also rejected periods below 12 ms. Monado now seeds the estimator and HMD from the
+device tree after checking the DSI clock (922172160 Hz at 104 Hz, within 1%).
+Unknown or mismatched clocks fall back to 72 Hz. This does not switch panel modes.
+
+The driver and layer accept measured 104 and 90 Hz periods, with the same clock check
+for startup. Frame settings use that rate for Steam Link. Scan duration scales with
+the period, and a tick lead longer than a period starts the warp immediately.
+The scan timing is an estimate pending optical measurement. Check the shared vsync
+page and Monado's warped and kept counts together. The page alone measures the panel.
+
+Measured on a 104 Hz RAM boot with the compositor running. The shared page advanced
+415 vsyncs in about four seconds (103.734 Hz). SteamVR reported 103.732 Hz and the
+Steam Link preference was 104. In one settled interval Monado logged 103.2 fresh
+warps/s and 0.5 kept/s. This was local rendering. Before the first working compositor
+connection the page advanced at 72 Hz despite the 104 Hz mode and nominal 9615384 ns
+period. Check again after the panels turn on. When building from a source archive,
+pass the verified short Monado revision as GIT_DESC so IPC matches the installed client.

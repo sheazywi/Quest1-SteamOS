@@ -157,8 +157,8 @@ static int qmc_latest(void);
 
 //! A stream buffer's rows (quest1_compose.c): the atlas rows the copy writes, packed one after the other. Monado reads
 //! the buffer only through the coordinates the layer sends with each frame, so the rows nothing reads are left out:
-//! each inset's own view holds only its tile (~530 of its 1024 rows), 1024x~3150 instead of 1024x4096, ~3.8 MB less a
-//! buffer (2026-12-04). Atlas rows [a0, a1) are at row p0 of the buffer, h rows in all.
+//! each inset holds only its tile (768 rows for the 1024-wide simulator, 3648 packed rows instead of 4096).
+//! Atlas rows [a0, a1) are at row p0 of the buffer, h rows in all.
 struct qmc_pack
 {
 	uint32_t fw, fh; //!< the frame (atlas) it was made for
@@ -326,10 +326,11 @@ static void qcp_record(VkCommandBuffer cb, int k)
 	// few rows around them, read at their edges), then each inset made smaller into its tile, in its own view's place
 	// (nv12_down.frag): the distortion pass reads a tile with one tap. The layer's passes take ~0.9 ms of GPU a frame
 	// this way, 2.6 with the output pass and its levels (2026-12-03, tools/headset-dev/streamsim.cpp at 710 MHz).
+	int32_t footprint[2][2];
 	struct q1_views tv;
 	int32_t tile[2][4];
 	float tview[2][4];
-	const bool tiles = !c.fb && qcs.pipe3 && qcp_views(&tv) && qcp_tiles(&tv, c.w, c.h, tile, tview);
+	const bool tiles = !c.fb && qcs.pipe3 && qcp_views(&tv) && qcp_tile_layout(&tv, c.w, c.h, tile, tview, footprint);
 	for (int e = 0; e < (tiles ? 2 : 1); e++) {
 		VkRect2D rows = area;
 		if (tiles) { // the wide view below the inset view
@@ -371,7 +372,7 @@ static void qcp_record(VkCommandBuffer cb, int k)
 			viewport(cb, 0, 1, &tv_);
 			scissor(cb, 0, 1, &ts);
 			// the inset's texels per pixel of the tile, and the taps' offset over that footprint
-			float sx = (tview[e][2] - tview[e][0]) * c.w / tile[e][2], sy = (tview[e][3] - tview[e][1]) * c.h / tile[e][3];
+			float sx = (tview[e][2] - tview[e][0]) * c.w / footprint[e][0], sy = (tview[e][3] - tview[e][1]) * c.h / footprint[e][1];
 			float st = sx > sy ? sx : sy, o = st <= 2 ? (st > 1 ? (st - 1) * 0.5f : 0) : st * 0.25f;
 			struct qcp_down pc = {{tview[e][0], tview[e][1], tview[e][2], tview[e][3]}, {o / c.w, o / c.h}};
 			push(cb, qcs.pl3, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);

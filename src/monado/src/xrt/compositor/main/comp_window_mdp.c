@@ -35,6 +35,7 @@
 #include "main/comp_compositor.h"
 
 #include "quest1_direct_proto.h"
+#include "quest1_refresh.h"
 #include "quest1_lens_decenter.h"
 #include "quest1_warp_edge.h"
 #include "quest1_warp_jump.h"
@@ -81,7 +82,8 @@ android_dlsym(void *handle, const char *symbol);
 #define MDP_W 2880
 #define MDP_H 1600
 #define MDP_HALF (MDP_W / 2)
-#define MDP_PERIOD_NS (U_TIME_1S_IN_NS / 72)
+static int64_t mdp_period_ns = U_TIME_1S_IN_NS / 72;
+#define MDP_PERIOD_NS mdp_period_ns
 //! The head pose a commit is shown for, on Monado's pose clock: the vsync before the commit + this (the commit is
 //! latched at the next vsync, 13.9 ms later, and scanned out over the period after that: 21 ms to the middle of
 //! the panel on paper). History: worn on 2026-11-07, 21 ms deformed the dashboard while the head turned, 10 was
@@ -100,8 +102,8 @@ android_dlsym(void *handle, const char *symbol);
 //! warped for one time, a 100 deg/s turn sheared and stretched it by 1.4 deg (user: "the dashboard and Aurora stretch
 //! when I move"). The warp now takes each mesh row's own lighting time, as Meta's per-slice timewarp does.
 //! "scan=<ms>" in /tmp/quest1-reproj overrides MDP_SCAN_MS (0 = one time for the whole image, as before).
-#define MDP_SCAN_FIRST_MS 14.0f
-#define MDP_SCAN_MS 13.75f
+#define MDP_SCAN_FIRST_MS ((float)MDP_PERIOD_NS / 1e6f + 0.111111f)
+#define MDP_SCAN_MS (13.75f * (float)MDP_PERIOD_NS / (U_TIME_1S_IN_NS / 72))
 //! The vsync thread ticks (picks the newest frame, warps and commits it) this long before the vsync that latches
 //! the commit, instead of right after the vsync before: the warp's pose is ~8 ms fresher (less extrapolation)
 //! and a frame finished in the first part of the period reaches the panels a vsync sooner. The warp takes 3-4 ms
@@ -665,7 +667,7 @@ vsync_thread_func(void *ptr)
 		struct pollfd p[2 + 2 * DIRECT_COMMITS] = {{t->vsync_fd, POLLPRI | POLLERR, 0}, {t->prox_fd, POLLIN, 0}};
 		int nfences = direct_collect_fences(t, p + 2, 2 * DIRECT_COMMITS);
 		int64_t ts = 0;
-		if (poll(p, 2 + nfences, !t->unblanked && streaming_unworn() ? 14 : 100) > 0 && p[0].revents != 0) {
+		if (poll(p, 2 + nfences, !t->unblanked && streaming_unworn() ? (int)((MDP_PERIOD_NS + 999999) / 1000000) : 100) > 0 && p[0].revents != 0) {
 			lseek(t->vsync_fd, 0, SEEK_SET);
 			ssize_t n = read(t->vsync_fd, buf, sizeof(buf) - 1);
 			buf[n > 0 ? n : 0] = '\0';
@@ -701,7 +703,7 @@ vsync_thread_func(void *ptr)
 		t->direct.tick_offset_ns = 0;
 		if (ts > 0 && t->direct.client_fd >= 0 && t->unblanked) {
 			float lead = t->direct.knobs.lead_ms;
-			if (lead > 0.0f && lead < 13.0f) {
+			if (lead > 0.0f && lead * 1e6 < MDP_PERIOD_NS) {
 				int64_t wake = ts + MDP_PERIOD_NS - (int64_t)(lead * 1e6);
 				if (wake > os_monotonic_get_ns()) {
 					struct timespec w = {(time_t)(wake / U_TIME_1S_IN_NS), (long)(wake % U_TIME_1S_IN_NS)};
@@ -1240,6 +1242,7 @@ factory_create_target(const struct comp_target_factory *ctf, struct comp_composi
 		return false;
 	}
 
+	mdp_period_ns = U_TIME_1S_IN_NS / q1_panel_rate();
 	load_panel_calibration();
 	mdp_files_start();
 	struct mdp_target *t = U_TYPED_CALLOC(struct mdp_target);
