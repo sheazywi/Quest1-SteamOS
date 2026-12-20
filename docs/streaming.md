@@ -3045,3 +3045,38 @@ Host tests check the weights against two linear samples over 32 phases and
 at the boundaries. The ARM64 build and Vulkan validation passed. Nine
 reads replace four in the affected inset. Verify the GPU cost, actual
 filter selection, text, motion and 104 Hz delivery before release.
+
+### The phase remap is out of the warp (2026-12-20, #140)
+
+The cubic phase remap added on 2026-12-20 (`f + 0.65 f (1-f) (2f-1)`, `sharp_uv`) ran on every texel of the picture,
+not only the inset. The wide periphery is the PC's picture magnified, already sharpened by the PC's CAS, and the remap
+steepened its edges again: text around the inset looked bold. Both warp shaders and the composition shader are back to
+plain hardware filtering (their pre-`647b1d4` SPIR-V); `tests/test_warp_detail.py` fails if a remap comes back.
+Not measured on the headset (offline when this was written). To check: periphery text weight beside the inset, before
+and after, with the same chart (`pcmarker.py --chart`); the inset's fine detail may soften a little. A remap that
+applies to the inset only needs the inset's place in the shader: not done.
+
+### A softer sharpening preset for blocky edges (2026-12-20)
+
+Worn, the periphery looked blocky and over-sharpened. `quest1-stream-tune.ps1 -Preset soft` is `balanced` (1024, 8-bit,
+160 Mbit/s, inset 0) with only the PC's sharpening strength lowered from 0.65 to 0.3: the PC's CAS also sharpens the
+encoder's block edges, and the headset magnifies each 1024 view ~1.4x after that. The bitrate is not raised: venus
+needs ~1.5 ms more per 100 kB a frame, so a bigger frame risks DecodeSlow, not a cleaner picture. Not measured yet:
+A/B it against `balanced` on the same scene with `pcmarker.py --chart`, and check DecodeSlow in the PC's `vrlink_pa_*.json`.
+
+### Two even views instead of four: `-Preset native` (2026-12-20)
+
+The headset's decoder tops out at ~330 Mpixel/s whatever the frame size (`vdectest`, HEVC 8-bit, 60 Mbit/s synthetic, four
+stacked views flat out: 1024 per view 76.3 fps, 1152 61.8, 1280 50.5, 1440 40.5; the venus clock and the shim's
+low-latency settings are already at the top, so the limit is the firmware). Native 1440 per view for four views is
+out. A stream with no inset (`driver_vrlink/foveationMode` 1) is two views, so the same budget buys ~1344 per view:
+two stacked views flat out 1280x2560 93.6 fps (72 Hz paced 71.7, 22.6 ms average latency) and 1344x2688 84.7 fps (71.8,
+26.1 ms), against 76.3 fps and 30.6 ms for today's 1024x4096. Each eye's picture is then magnified ~1.07x instead of the
+wide view's ~1.4x, and there is no inset edge. The PC's driver caps a view by GPU (Pascal 1024, Turing 1280, Ampere and
+Ada 1344). `quest1-stream-tune.ps1 -Preset native` sets it (1344 unless `-Width`, 8-bit, 180 Mbit/s, sharpening 0.3).
+Not measured on a stream: the headset's compositing of a two-view atlas at these sizes (Monado and the layer ran
+non-foveated at 1024 on 2026-11-16, not at 1280-1344), the bitrate's decode cost, and the look. A/B against `balanced`.
+
+On Linux and macOS (2026-12-20): `tools/pc/quest1_stream_tune.py` is the same tuner in Python (the same presets, a backup
+before each change, `--restore`, refuses while SteamVR runs; `tests/test_stream_tune.py` checks it agrees with the
+PowerShell script). `python3 tools/pc/quest1_stream_tune.py --preset native`.

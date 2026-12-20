@@ -25,9 +25,8 @@ def test_warp_shader(name, tmp_path):
     source = tmp_path / "shader.frag"
     source.write_text("\n".join(line[3:] for line in code.splitlines()) + "\n")
     if name.startswith("warp"):
-        assert "texture(src, sharp_uv(" in code
+        assert "texture(src," in code
     else:
-        assert "picture(tr, tg, tb)" in code and "picture(sr, sg, sb)" not in code
         keyed = code.split("if (KEYED) {")[1].split("const bool trivial")[1]
         assert "picture(" not in keyed
     if shutil.which("spirv-val"):
@@ -36,20 +35,12 @@ def test_warp_shader(name, tmp_path):
         subprocess.run(["glslangValidator", "-V", "-Os", source, "-o", tmp_path / "new.spv"], check=True)
 
 
-def test_cubic_phase_and_contrast():
-    """No overshoot or phase reversal. Compare RMS for two-texel bars over 16 phases."""
-    import statistics
-
-    phases = [i/16 for i in range(17)]
-    adjusted = [f + .65*f*(1-f)*(2*f-1) for f in phases]
-    assert adjusted[0] == 0 and adjusted[8] == .5 and adjusted[-1] == 1
-    assert all(a < b for a, b in zip(adjusted, adjusted[1:]))
-
-    def contrast(offsets):
-        return statistics.pstdev(c for f in offsets[:-1] for c in (0, f, 1, 1-f))
-
-    assert contrast(adjusted) > 1.03 * contrast(phases)
+def test_no_phase_remap_in_warp():
+    """2026-12-20: the cubic phase remap sharpened every texel of the picture, so the wide
+    periphery (the PC's picture magnified, already sharpened by its CAS) looked bold.
+    Plain hardware filtering only: no sharp_uv remap in either shader."""
     headers = ROOT / "src/xrt/compositor/main"
     for shader in ("compose", "warp"):
         code = (headers / f"quest1_{shader}_spv.h").read_text()
-        assert "uv + 0.65 * f * (1.0 - f) * (2.0*f - 1.0) / size" in code
+        assert "sharp_uv" not in code and "0.65 * f" not in code
+    assert "sharp_uv" not in (ROOT / "quest1-monado.patch").read_text()

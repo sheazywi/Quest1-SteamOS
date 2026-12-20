@@ -4,6 +4,8 @@
 #   powershell -ExecutionPolicy Bypass -File quest1-stream-tune.ps1                 # show only, changes nothing
 #   powershell -ExecutionPolicy Bypass -File quest1-stream-tune.ps1 -Preset smooth # lowest decode time and latency
 #   powershell -ExecutionPolicy Bypass -File quest1-stream-tune.ps1 -Preset quality
+#   powershell -ExecutionPolicy Bypass -File quest1-stream-tune.ps1 -Preset soft    # balanced, less sharpening (blocky edges)
+#   powershell -ExecutionPolicy Bypass -File quest1-stream-tune.ps1 -Preset native  # no inset: two even views (Ada/Ampere 1344, Turing 1280)
 #   powershell -ExecutionPolicy Bypass -File quest1-stream-tune.ps1 -Preset detail # widen the inset only
 #   powershell -ExecutionPolicy Bypass -File quest1-stream-tune.ps1 -Preset sharp   # the sharpest at no decoder cost
 #   powershell -ExecutionPolicy Bypass -File quest1-stream-tune.ps1 -Restore        # puts the last backup back
@@ -21,14 +23,16 @@
 # the file is kept next to it (steamvr.vrsettings.quest1-<time>.bak) before each change. Only the keys below are
 # touched; every other setting is kept as it is.
 param(
-    [ValidateSet('smooth', 'balanced', 'quality', 'sharp', 'detail')] [string]$Preset = '',
-    [ValidateSet(960, 1024)] [int]$Width = 1024,
+    [ValidateSet('smooth', 'balanced', 'quality', 'sharp', 'soft', 'native', 'detail')] [string]$Preset = '',
+    [ValidateSet(960, 1024, 1280, 1344)] [int]$Width = 1024,
     [switch]$Restore,
     [string]$SteamPath = ''
 )
 $ErrorActionPreference = 'Stop'
 if ($Restore -and $Preset) { throw 'Choose either -Restore or -Preset' }
 if ($PSBoundParameters.ContainsKey('Width') -and !$Preset) { throw '-Width requires -Preset' }
+if ($Preset -eq 'native' -and !$PSBoundParameters.ContainsKey('Width')) { $Width = 1344 }
+if ($Preset -ne 'native' -and $Width -gt 1024) { throw '-Width above 1024 is for -Preset native only (four views of 1280 are too slow for the headset)' }
 if ($Preset -eq 'detail' -and $PSBoundParameters.ContainsKey('Width')) { throw 'detail preserves the stream width' }
 
 # Change one variable at a time. Use -Width 960 with the same preset if DecodeSlow stays high.
@@ -46,6 +50,19 @@ $profiles = @{
                   steamvr = [ordered]@{ preferredFoveatedAngle = 8 } }
     # The same stream size as balanced, its detailed centre 16 degrees wider, where it matches the panels' ~15 px/deg
     # (2026-12-13: 71.5-71.8 fps on the headset with the simulator, as with the normal centre), and more sharpening.
+    # 2026-12-20: balanced with only the PC's sharpening lowered (0.65 -> 0.3), for edges that look blocky or bold:
+    # the PC's CAS also sharpens the encoder's block edges, and the headset magnifies each 1024 view ~1.4x after it.
+    # Not measured yet. The bitrate stays: more bytes a frame cost venus ~1.5 ms per 100 kB, so more is slower, not cleaner.
+    soft     = @{ vrlink = [ordered]@{ automaticStreamFormatWidth = $false; streamFormatWidth = $Width; '10bit' = $false
+                                       targetBandwidth = 160; useSharpening = $true; sharpeningStrength = 0.3 }
+                  steamvr = [ordered]@{ preferredFoveatedAngle = 0 } }
+    # 2026-12-20: no inset (`foveationMode` 1): two even views, each eye's picture magnified ~1.07x instead of ~1.4x. The
+    # headset's decoder takes ~330 Mpixel/s (vdectest, 1024-1440 per view): two views of 1344 are 3.6 Mpixel a frame, which fits
+    # 72 Hz (four views of 1024 are 4.2). The PC caps the view by GPU: Pascal 1024, Turing 1280, Ampere and Ada 1344
+    # (docs/streaming.md). Not measured on a stream yet.
+    native   = @{ vrlink = [ordered]@{ automaticStreamFormatWidth = $false; streamFormatWidth = $Width; '10bit' = $false
+                                       targetBandwidth = 180; useSharpening = $true; sharpeningStrength = 0.3
+                                       foveationMode = 1 } }
     sharp    = @{ vrlink = [ordered]@{ automaticStreamFormatWidth = $false; streamFormatWidth = $Width; '10bit' = $false
                                        targetBandwidth = 160; useSharpening = $true; sharpeningStrength = 0.6 }
                   steamvr = [ordered]@{ preferredFoveatedAngle = 16 } }
