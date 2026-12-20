@@ -69,24 +69,39 @@ fn read(path: &str) -> String {
         .trim()
         .to_string()
 }
-/// The panels' rate chosen at boot, by the rule of quest1_refresh.h: 90 only when the Samsung panel's device tree
-/// says 90 and the DSI bit clock matches it.
+/// The panels' rate chosen at boot, by the rule of quest1_refresh.h: the device tree's framerate rate when
+/// the DSI bit clock is within 1 % of what that rate implies (638 426 880 Hz at 72 Hz, scaled by rate / 72),
+/// else 72.
 pub fn panel_rate() -> u32 {
     static RATE: std::sync::OnceLock<u32> = std::sync::OnceLock::new(); // fixed for the boot
     *RATE.get_or_init(read_panel_rate)
 }
-/// Uncached panel rate check: 90 Hz only for the Samsung panel with its expected bit clock.
+/// Uncached panel rate check, the rule of quest1_refresh.h: the device-tree rate confirmed by the bit clock.
 fn read_panel_rate() -> u32 {
-    let mode = fs::read(
+    let rate = fs::read(
         "/proc/device-tree/soc/qcom,mdss_mdp@c900000/qcom,mdss_dsi_sdc_lightman_video/qcom,mdss-dsi-panel-framerate",
     )
-    .is_ok_and(|b| b == [0, 0, 0, 90]);
-    let clock = number(&read("/sys/class/graphics/fb0/dynamic_bitclk"));
-    if mode && clock.is_some_and(|hz| (790_000_000..=806_000_000).contains(&hz)) {
-        90
-    } else {
-        72
+    .ok()
+    .filter(|b| b.len() == 4 && b[0] == 0 && b[1] == 0 && b[2] == 0 && b[3] > 0)
+    .map(|b| b[3] as u32)
+    .unwrap_or(0);
+    if rate == 0 {
+        return 72;
     }
+    let clock = match number(&read("/sys/class/graphics/fb0/dynamic_bitclk")) {
+        Some(hz) => hz,
+        None => return 72,
+    };
+    let expected = 638_426_880 * u64::from(rate) / 72;
+    if clock >= expected - expected / 100 && clock <= expected + expected / 100 {
+        return rate;
+    }
+    eprintln!(
+        "q1-dashboard: WARNING: the device tree says {rate} Hz but the DSI bit clock is {clock} Hz, \
+         not {} MHz within 1 %: pacing at 72 Hz",
+        expected / 1_000_000
+    );
+    72
 }
 /// Reads `iw dev wlan0 link`: signal, send rate, band. Run only while a page that shows it is open.
 pub fn wifi_link() -> (Option<i32>, Option<u32>, Option<f32>) {

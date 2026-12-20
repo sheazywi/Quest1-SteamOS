@@ -7,6 +7,8 @@ int main(void)
 	assert(q1_clock_rate(72, 798033600) == 72);
 	assert(q1_clock_rate(90, 638426880) == 72);
 	assert(q1_clock_rate(90, 798033600) == 90);
+	assert(q1_clock_rate(104, 638426880) == 72);
+	assert(q1_clock_rate(104, 922172160) == 104);
 	assert(q1_valid_period(11111111));
 	assert(q1_valid_period(13924000));
 	assert(!q1_valid_period(10000000));

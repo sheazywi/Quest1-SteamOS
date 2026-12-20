@@ -166,16 +166,24 @@ def main():
     # output for them (quest1_modifier.c, qcp_srgb_out) stays, unused while this is off (docs/streaming.md).
     d["steamvr"]["enableSimplifiedShaders"] = False
     # 2026-12-16: Steam Link VR asks the PC for the panels' own rate. The user file held 72 while the panels ran the
-    # 90 Hz boot image. 90 by quest1_refresh.h's rule (the Samsung panel's device tree and its DSI clock), else 72.
+    # 90 Hz boot image. 2026-12-19, rate-aware, quest1_refresh.h's rule: the device tree's framerate rate when the
+    # DSI bit clock is within 1 % of what that rate implies (638 426 880 Hz at 72 Hz, scaled by rate / 72), else 72.
+    rate = 0
     try:
         with open("/proc/device-tree/soc/qcom,mdss_mdp@c900000/qcom,mdss_dsi_sdc_lightman_video/"
                   "qcom,mdss-dsi-panel-framerate", "rb") as f:
-            high = f.read(4) == b"\x00\x00\x00\x5a"
+            b = f.read(4)
+        if len(b) == 4 and b[:3] == b"\x00\x00\x00" and b[3]:
+            rate = b[3]
         with open("/sys/class/graphics/fb0/dynamic_bitclk") as f:
-            high = high and 790000000 <= int(f.read()) <= 806000000
+            clock = int(f.read())
+        if rate:
+            expected = 638426880 * rate // 72
+            if not expected - expected // 100 <= clock <= expected + expected // 100:
+                rate = 0
     except (OSError, ValueError):
-        high = False
-    d.setdefault("vrlink.client", {})["preferredRefreshRate"] = 90.0 if high else 72.0
+        rate = 0
+    d.setdefault("vrlink.client", {})["preferredRefreshRate"] = float(rate) if rate else 72.0
     # safe mode after a crash (same as /root/vrunsafe.py)
     s = d.setdefault("steamvr", {})
     s["enableSafeMode"] = False

@@ -485,8 +485,8 @@ extern "C" int64_t frame_tick(int64_t *period_ns)
         int64_t from = now + lead;
         tickNext = vs + (from > vs ? (from - vs + per - 1) / per : 0) * per;
     } else {
-        if (tickPeriod == 0) // no vsync published: 72 Hz panels run at 71.82, the 90 Hz mode at its nominal rate
-            tickPeriod = q1_panel_rate() == 90 ? 1000000000 / 90 : 13924000;
+        if (tickPeriod == 0) // no vsync published: the 72 Hz panels run at 71.82, the other rates at their nominal period
+            tickPeriod = q1_panel_rate() == 72 ? 13924000 : 1000000000 / q1_panel_rate();
         if (tickNext == 0) tickNext = now;
         while (tickNext <= now + lead) tickNext += tickPeriod;
     }
