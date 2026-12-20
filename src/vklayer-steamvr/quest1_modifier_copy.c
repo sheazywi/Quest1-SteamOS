@@ -241,14 +241,14 @@ static bool qcp_tile_layout(const struct q1_views *v, uint32_t w, uint32_t h, in
 			footprint[half][0] = tile[half][2];
 			footprint[half][1] = tile[half][3];
 		}
-		// #140: retain three quarters of the source samples per axis before
-		// Monado's bilinear warp. Keep the same row allocation as the inset moves.
+		// #140: keep at least 960 samples per axis for the full views before
+		// Monado's warp. See the two-pixel bar measurements in streaming.md.
 		if (w == 1024 && h == 4096 && vw == 1024 && vh + 4 * QCP_EDGE == 1024 &&
 		    tw >= 512 && th >= 512) {
-			if (tile[half][2] < 768)
-				tile[half][2] = 768;
-			if (tile[half][3] < 768)
-				tile[half][3] = 768;
+			if (tile[half][2] < 960)
+				tile[half][2] = 960;
+			if (tile[half][3] < 960)
+				tile[half][3] = 960;
 		}
 	}
 	return true;

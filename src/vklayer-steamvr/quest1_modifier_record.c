@@ -156,8 +156,8 @@ static void qmc_copied(int s);
 static int qmc_latest(void);
 
 //! A stream buffer's rows (quest1_compose.c): the atlas rows the copy writes, packed one after the other. Monado reads
-//! the buffer only through the coordinates the layer sends with each frame, so the rows nothing reads are left out:
-//! each inset holds only its tile (768 rows for the 1024-wide simulator, 3648 packed rows instead of 4096).
+//! the buffer only through the coordinates the layer sends with each frame, so unused rows can be omitted. One exception is
+//! the 1024x4096 stream, which reserves all rows so view changes can reuse the same buffers.
 //! Atlas rows [a0, a1) are at row p0 of the buffer, h rows in all.
 struct qmc_pack
 {
@@ -175,6 +175,11 @@ static void qmc_pack_make(struct qmc_pack *pk, uint32_t fw, uint32_t fh, bool ti
 {
 	memset(pk, 0, sizeof(*pk));
 	pk->fw = fw, pk->fh = fh;
+	// The newest submit may have different views from the picture copied later.
+	// Reserve the full atlas even when the first submit has small insets. Missing
+	// metadata can then use the same buffer too. This does not change the copy filter.
+	if (fw == 1024 && fh == 4096)
+		tiles = false;
 	int32_t a0[4], a1[4];
 	int n = 0;
 	for (int e = 0; tiles && e < 2; e++) {
@@ -251,6 +256,20 @@ static bool qmc_pack_fits(const struct qmc_pack *pk, uint32_t fw, uint32_t fh, b
 			return false;
 	}
 	return true;
+}
+
+// With taps a texel apart, an alternating one-pixel pattern cancels at every
+// subpixel phase. Ramp up to that separation as the inset shrinks, keeping
+// native-size copies untouched and the wider footprint beyond 2:1.
+static float qcp_tap_offset(uint32_t w, uint32_t h, float scale)
+{
+	if (scale <= 1.0f)
+		return 0.0f;
+	if (scale > 2.0f)
+		return scale * 0.25f;
+	if (w == 1024 && h == 4096)
+		return scale < 1.5f ? scale - 1.0f : 0.5f;
+	return (scale - 1.0f) * 0.5f;
 }
 
 static bool qmc_pack_get(int s, struct qmc_pack *out); // quest1_compose.c: the pack of stream buffer s
@@ -373,7 +392,7 @@ static void qcp_record(VkCommandBuffer cb, int k)
 			scissor(cb, 0, 1, &ts);
 			// the inset's texels per pixel of the tile, and the taps' offset over that footprint
 			float sx = (tview[e][2] - tview[e][0]) * c.w / footprint[e][0], sy = (tview[e][3] - tview[e][1]) * c.h / footprint[e][1];
-			float st = sx > sy ? sx : sy, o = st <= 2 ? (st > 1 ? (st - 1) * 0.5f : 0) : st * 0.25f;
+			float o = qcp_tap_offset(c.w, c.h, sx > sy ? sx : sy);
 			struct qcp_down pc = {{tview[e][0], tview[e][1], tview[e][2], tview[e][3]}, {o / c.w, o / c.h}};
 			push(cb, qcs.pl3, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
 			draw(cb, 3, 1, 0, 0);

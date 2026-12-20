@@ -28,6 +28,11 @@ enum { QCP_EDGE = 2 };
 struct q1_views { int eyes; float wide[2][4], inset[2][4]; };
 """ + helper + """
 int main(void) {
+    assert(qcp_tap_offset(1024,4096,1)==0);
+    assert(qcp_tap_offset(1024,4096,1.25f)==.25f);
+    assert(qcp_tap_offset(1024,4096,1024.f/535)==.5f);
+    assert(qcp_tap_offset(1024,4096,2.5f)==.625f);
+    assert(qcp_tap_offset(832,3328,1.5f)==.25f);
     struct q1_views v = {2, {{0,.25,1,.5},{0,.75,1,1}},
                             {{.4,.33,.78,.42},{.22,.83,.6,.92}}};
     int32_t tile[2][4];
@@ -38,21 +43,35 @@ int main(void) {
         assert(qcp_tile_layout(&v,1024,4096,tile,view,footprint));
         assert(footprint[0][0]==583 && footprint[0][1]==552);
         assert(tile[0][1]==4 && tile[1][1]==2052);
-        assert(tile[0][2]==768 && tile[0][3]==768);
+        assert(tile[0][2]==960 && tile[0][3]==960);
         struct qmc_pack pk;
         qmc_pack_make(&pk,1024,4096,true,tile,view);
-        assert(pk.h==3648);
+        assert(pk.h==4096 && pk.n==1);
         v.inset[0][3] += .02f;
         assert(qcp_tile_layout(&v,1024,4096,tile,view,footprint));
-        assert(tile[0][3]==768 && footprint[0][1]>552);
+        assert(tile[0][3]==960 && footprint[0][1]>552);
         assert(qmc_pack_fits(&pk,1024,4096,true,tile,view));
         assert(!qmc_pack_fits(&pk,832,3328,true,tile,view));
         v.inset[0][3] += .03f;
         assert(qcp_tiles(&v,1024,4096,tile,view));
-        assert(!qmc_pack_fits(&pk,1024,4096,true,tile,view));
-        assert(tile[0][3]>768 && tile[0][3]<=1016);
+        assert(qmc_pack_fits(&pk,1024,4096,true,tile,view));
+        assert(tile[0][3]>=960 && tile[0][3]<=1016);
         assert(qcp_tiles(&v,832,3328,tile,view));
         assert(tile[0][2]<768);
+        qmc_pack_make(&pk,832,3328,true,tile,view);
+        assert(pk.h<3328 && qmc_pack_fits(&pk,832,3328,true,tile,view));
+        for (int first=0;first<=1;first++) {
+            assert(qcp_tiles(&v,1024,4096,tile,view));
+            qmc_pack_make(&pk,1024,4096,first,tile,view);
+            for (int i=1;i<250;i++) {
+                v.inset[0][1]=.25f;
+                v.inset[0][3]=.25f+i*.001f;
+                assert(qcp_tiles(&v,1024,4096,tile,view));
+                assert(qmc_pack_fits(&pk,1024,4096,true,tile,view));
+                assert(qmc_pack_fits(&pk,1024,4096,false,NULL,NULL));
+                assert(qmc_pack_dy(&pk,tile[0][1])==0);
+            }
+        }
     }
     v.eyes = 1;
     assert(!qcp_tiles(&v, 1024, 4096, tile, view));

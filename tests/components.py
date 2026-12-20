@@ -23,7 +23,7 @@ CXX = "c++"
 COMPONENTS = {
     "stream-pc": dict(owns=["tools/pc/"], build=None, tests=["tools/pc/test_stream_report.py"],
                       headset="PC stream timing and settings"),
-    "quality140": dict(owns=["tools/quality140.py", "tools/headset-dev/full-inset.patch"], build=None,
+    "quality140": dict(owns=["tools/quality140.py", "tools/headset-dev/full-inset.patch", "tools/headset-dev/vary-inset.patch"], build=None,
                        tests=["tests/test_quality140.py"], headset="Matched streamsim crops and frame timings"),
     # --- installer and app: Python and Go on the PC, fully testable off the headset ---------------------------
     "installer-agent": dict(owns=["installer/agent.py", "installer/micro-init", "installer/test_agent_led.py"], build=None,
@@ -64,7 +64,7 @@ COMPONENTS = {
                                 "tests/test_stream_insets.py", "tests/test_layer_bounds.py", "tests/test_boot_investigations.py"],
                          headset="vrcompositor's frames, fps, picture placement"),
     "monado": dict(owns=["src/monado/", "tools/headset-dev/check-panel-rate.c"], build="holo",
-                   tests=["tests/test_panel_rate.py", "src/monado/src/xrt/compositor/main/test_spect_map.c", "src/monado/src/xrt/compositor/main/test_warp_edge.c",
+                   tests=["tests/test_panel_rate.py", "tests/test_warp_detail.py", "src/monado/src/xrt/compositor/main/test_spect_map.c", "src/monado/src/xrt/compositor/main/test_warp_edge.c",
                           "src/monado/src/xrt/compositor/main/test_warp_jump.c"],
                    headset="the warp, late commits, panel cadence (Monado builds on the headset)"),
     "q1track": dict(owns=["src/q1track/"], build="holo", tests=["src/q1track/q1room_test.c", "src/q1track/test_q1wmrhal.c",

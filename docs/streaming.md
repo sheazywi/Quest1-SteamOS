@@ -2965,3 +2965,39 @@ during the test. A fresh compositor frame can contain a repeated video picture.
 The allocation log showed 1024×4096 buffers. Allocation can precede the first
 view metadata, so this run does not establish the packed height or visual gain.
 Live PC encoding, network delivery and through-lens sharpness remain unmeasured.
+
+## 2026-12-20 — changing insets and anti-aliasing (#140)
+
+The first submit sized the packed buffers. A later inset could grow beyond
+the reserved 16 rows, or the current submit could temporarily lack views.
+Both cases failed qmc_pack_fits and sent composition back to vrcompositor.
+At 1024×4096 reserve the complete row range, still drawing only the used
+tiles when views are available. Four RGBA8 buffers cost 7 MiB more than
+the 3648-row pack before allocator overhead. Other formats retain packing.
+A real change in decoded dimensions still needs new buffers.
+
+Apply tools/headset-dev/vary-inset.patch to a test checkout only. It changes
+the inset bottom by 0.052 every two seconds during a 104 Hz replay. This
+deliberately misregisters the chart, so use it for fallback counts only.
+In 11 seconds the baseline hit the four-message log cap on 1024×3648 buffers.
+The full-row candidate had no such messages. Count from the current
+vrcompositor startup since logs span restarts. The baseline delivered 896
+new pictures with one packet stall and zero late commits. The candidate
+with cubic interpolation on the inset delivered 848 with 80 stalls and one
+late commit. This needs a longer test. Neither run measures PC delivery.
+
+The cubic filter on the whole unkeyed stream had 13 late commits in one
+fixed-view run. Limit it to the inset. Leave the wide view, key detection
+and HUD sampling alone. With 768-square filtered tiles and linear capture
+buffers, the two green-channel crops described above changed from 75.09
+to 77.49 and 63.30 to 67.51, with crossing counts 15.26 to 15.20 and
+24.30 to 24.29. Capture runs are separate from compressed-output timing.
+
+For the 1024-wide atlas, try retaining 960 samples per axis for large
+insets and spacing the four bilinear taps one texel apart at reductions
+from 1.5:1 to 2:1. Opposite alternating texels then average out at every
+phase. The 16-phase bar_response model on decoded row 200 gave residual
+variation 6.32 to 0.19 on unresolved one-pixel bars and contrast 89.91 to
+106.00 on two-pixel bars. The 960-square tile shades 56% more pixels than
+768-square. These final settings need a separate headset timing and crop
+check. This is an intermediate grid, independent of the PC's encoded size.

@@ -1,0 +1,18 @@
+--- a/tools/headset-dev/streamsim.cpp
++++ b/tools/headset-dev/streamsim.cpp
+@@ -225,3 +225,3 @@
+ 	const double t0 = now_s();
+-	double fps = 72;
++	double fps = 104;
+ 	uint64_t sent = 0, decoded = 0, submits = 0, stalls = 0, frames_shown = 0;
+@@ -373,2 +373,10 @@
+ 			eye[k].handle = handles[show];
++			// Deliberately mismatch the test chart every two seconds. For fallback counts only.
++			memcpy(eye[k].inset, INSET[k], sizeof(eye[k].inset));
++			if (int(t / 2) % 2) {
++				float end;
++				memcpy(&end, &INSET[k][3], sizeof(end));
++				end += .052f;
++				memcpy(&eye[k].inset[3], &end, sizeof(end));
++			}
+ 			memcpy(eye[k].pose, &poses[k_unTrackedDeviceIndex_Hmd].mDeviceToAbsoluteTracking, sizeof(eye[k].pose));

@@ -70,19 +70,19 @@ int main(void) {
         assert(qcp_tile_layout(&v,1024,4096,tile,view,footprint));
         assert(footprint[0][0]==583 && footprint[0][1]==552);
         assert(tile[0][1]==4 && tile[1][1]==2052);
-        assert(tile[0][2]==768 && tile[0][3]==768);
+        assert(tile[0][2]==960 && tile[0][3]==960);
         struct qmc_pack pk;
         qmc_pack_make(&pk,1024,4096,true,tile,view);
-        assert(pk.h==3648);
+        assert(pk.h==4096 && pk.n==1);
         v.inset[0][3] += .02f;
         assert(qcp_tile_layout(&v,1024,4096,tile,view,footprint));
-        assert(tile[0][3]==768 && footprint[0][1]>552);
+        assert(tile[0][3]==960 && footprint[0][1]>552);
         assert(qmc_pack_fits(&pk,1024,4096,true,tile,view));
         assert(!qmc_pack_fits(&pk,832,3328,true,tile,view));
         v.inset[0][3] += .03f;
         assert(qcp_tiles(&v,1024,4096,tile,view));
-        assert(!qmc_pack_fits(&pk,1024,4096,true,tile,view));
-        assert(tile[0][3]>768 && tile[0][3]<=1016);
+        assert(qmc_pack_fits(&pk,1024,4096,true,tile,view));
+        assert(tile[0][3]>=960 && tile[0][3]<=1016);
         assert(qcp_tiles(&v,832,3328,tile,view));
         assert(tile[0][2]<768);
     } else for (int i=0; i<2; ++i) {
@@ -105,3 +105,19 @@ def test_filtered_tile_preserves_bars_without_full_resolution_aliasing():
     old, filtered, full = (bar_response(row, w) for w in (589, 768, 1024))
     assert filtered[0] < old[0] < full[0]
     assert all(new > base for new, base in zip(filtered[1:], old[1:]))
+
+
+def test_vary_inset_patch_applies():
+    subprocess.run(["git", "apply", "--check", "tools/headset-dev/vary-inset.patch"],
+                   cwd=Path(__file__).resolve().parents[1], check=True)
+
+
+def test_alias_rejection_at_fractional_phases():
+    pytest.importorskip("PIL")
+    from tools.quality140 import bar_response, chart
+    row = chart(0).convert("L").crop((0, 200, 1024, 201)).tobytes()
+    old = bar_response(row, 768)
+    for cubic in (False, True):
+        current = bar_response(row, 960, antialias=True, cubic=cubic)
+        assert current[0] < old[0] * .05
+        assert all(a > b for a, b in zip(current[1:], old[1:]))

@@ -451,3 +451,28 @@ warps/s and 0.5 kept/s. This was local rendering. Before the first working compo
 connection the page advanced at 72 Hz despite the 104 Hz mode and nominal 9615384 ns
 period. Check again after the panels turn on. When building from a source archive,
 pass the verified short Monado revision as GIT_DESC so IPC matches the installed client.
+
+## 2026-12-20 — final warp filter trials at 104 Hz (#140)
+
+With the same 1024×4096 Main10 chart, four gathers per channel for a clamped
+Catmull-Rom reconstruction cost too much on the Adreno 540. With an adaptive
+gather filter on the stream, warp GPU time reached 7.66 ms against 2.84–2.94 ms
+in the baseline replay. The candidate fell to 87–90 fresh warps/s and logged
+ten late commits during the replay. Rejected.
+
+The lighter alternative keeps one hardware sample per channel. For fractional
+texel position f it uses f + 0.65 f (1-f) (2f-1). This blends linear interpolation
+with smoothstep, preserving sample centres, midpoints and the local range.
+It cannot reconstruct frequencies already lost in the first resampling.
+On a software GL shader probe, RMS contrast about mid-grey for two-texel
+bars over 16 phases went from 0.3065 to 0.3170, diagonal from 0.2562 to 0.2745.
+The test used levels 0.125 and 0.875. This measures the interpolation alone.
+
+In the local scene the lightweight shader took about 2.53 ms versus 1.96 ms
+in the baseline in the changing-inset experiment's pre-stream intervals.
+Both logged zero late commits there, but the candidate kept up to 6 frames/s.
+A world-locked standalone marker was missing from the first set of crops.
+Do not infer a standalone contrast gain from the stream chart. The 72 Hz
+mode, motion shimmer and through-lens sharpness still need verification.
+Modified fragments are compiled with glslangValidator -V -Os. Shader tests
+check the embedded patch, GLSL compilation and Vulkan 1.0 SPIR-V validity.

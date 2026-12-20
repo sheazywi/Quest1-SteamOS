@@ -72,7 +72,7 @@ if __name__ == "__main__":
     subprocess.run(ff + ["-i", "stream.265", "-frames:v", "1", "decoded.png"], cwd=dest, check=True)
 
 
-def bar_response(row, width):
+def bar_response(row, width, *, antialias=False, cubic=False):
     """Model one horizontal slice of streamsim's inset, averaged over 16 warp phases.
 
     Return residual variation on unresolved single-pixel bars, then contrast
@@ -86,6 +86,8 @@ def bar_response(row, width):
         return samples[i] + (x - i) * (samples[min(i + 1, len(samples) - 1)] - samples[i])
 
     offset = (1024 / 535 - 1) / 2 if width != 1024 else 0
+    if antialias and width != 1024:
+        offset = .5
     centers = ((i + .5) * 1024 / width - .5 for i in range(width))
     tile = [(linear(row, x - offset) + linear(row, x + offset)) / 2 for x in centers]
     result = []
@@ -98,7 +100,11 @@ def bar_response(row, width):
                 x = (i + phase / 16 + .5) * 1024 / 590
                 if start + 5 < x < start + 99:
                     group = white if int((x - start) // n) % 2 else black
-                    group.append(linear(tile, x * width / 1024 - .5))
+                    y = x * width / 1024 - .5
+                    if cubic:
+                        f = y - int(y)
+                        y += .65 * f * (1-f) * (2*f-1)
+                    group.append(linear(tile, y))
             phases.append(pstdev(black + white) if n == 1 else mean(white) - mean(black))
         result.append(mean(phases))
     return result
