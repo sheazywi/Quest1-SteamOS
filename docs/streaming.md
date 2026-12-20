@@ -2718,3 +2718,12 @@ same tile coordinates. The PC encoder and transmitted picture are unchanged.
 The host fixture in tests/test_stream_insets.py projects to 583×552, stores 768×768
 and packs into 1024×3648. It checks that small changes still fit and larger changes
 trigger reallocation. Smaller stream layouts keep the prior sizing.
+
+On the headset, an 11-second replay with streamsim paced at 104 packets/s decoded
+1072 frames, submitted 1050 and supplied 920 new pictures (83.6/s), with three packet
+stalls. The panel clock measured 103.742 Hz over four seconds. Monado logged
+103.1–103.7 warps/s in the last four reporting intervals and zero late commits
+during the test. A fresh compositor frame can contain a repeated video picture.
+The allocation log showed 1024×4096 buffers. Allocation can precede the first
+view metadata, so this run does not establish the packed height or visual gain.
+Live PC encoding, network delivery and through-lens sharpness remain unmeasured.
