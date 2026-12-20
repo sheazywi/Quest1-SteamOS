@@ -68,7 +68,10 @@ need_root() { [ "$(id -u)" = 0 ] || die "run as root"; }
 
 full_install() { # the root file system is the userdata partition (the PC installer), not the development image
 	local src; src=$(findmnt -no SOURCE / 2>/dev/null) || return 1
-	[ -b "$src" ] && grep -q '^PARTNAME=userdata$' "/sys/class/block/$(basename "$(readlink -f "$src")")/uevent" 2>/dev/null
+	if [ -b "$src" ] && grep -q '^PARTNAME=userdata$' "/sys/class/block/$(basename "$(readlink -f "$src")")/uevent" 2>/dev/null; then
+		return 0
+	fi
+	return 1
 }
 
 conf() { if [ -f $CONF ]; then sed -n "s/^$1=//p" $CONF | tail -1; fi; }  # always 0: set -e would end the script on an assignment

@@ -17,6 +17,7 @@ NATIVE = [
     ("src/steamvr-quest1/test_lens_model.cpp", "c++", ["-std=c++11", "-O2"]),
     ("src/steamvr-quest1/test_lens_model.cpp", "c++", ["-std=c++11", "-O3", "-ffast-math"]),
     ("src/steamvr-quest1/test_chaperone_show.cpp", "c++", ["-std=c++17", "-O2"]),
+    ("src/steamvr-quest1/test_chaperone_anchor.cpp", "c++", ["-std=c++17", "-O2"]),
     ("src/steamvr-quest1/test_stereo_sgm.cpp", "c++", ["-std=gnu++17", "-O2"]),
     ("src/steamvr-quest1/test_stereo_dense.cpp", "c++", ["-std=gnu++17", "-O2"]),
     ("src/steamvr-quest1/test_camera_views.cpp", "c++", ["-std=gnu++17", "-O2"]),
@@ -42,9 +43,14 @@ NATIVE = [
     ("src/q1pairing/test_q1hidl.c", "c", ["-std=gnu11"]),
     ("src/q1pairing/test_pair_trigger.cpp", "c++", ["-std=c++17"]),
     ("src/q1wmr/test_q1wmr.cpp", "c++", ["-std=c++17"]),
+    ("src/q1track/test_q1wmrhal.c", "c", ["-std=gnu11"]),
+    ("src/q1track/test_q1wmrhal_sim.c", "c", ["-std=gnu11", "-pthread"]),
     ("src/steamvr-quest1/test_wmr_mode.cpp", "c++", ["-std=c++17"]),
-    ("src/steamvr-quest1/test_wmr_optical.cpp", "c++", ["-std=c++17", "-O2"]),
-    ("src/steamvr-quest1/test_wmr_fusion.cpp", "c++", ["-std=c++17", "-O2"]),
+    ("src/steamvr-quest1/test_wmr_pose.cpp", "c++", ["-std=c++17"]),
+    ("src/steamvr-quest1/test_wmr_leds.cpp", "c++", ["-std=c++17"]),
+    ("src/steamvr-quest1/test_wmr_acquire.cpp", "c++", ["-std=c++17"]),
+    ("src/vklayer-steamvr/test_damage.c", "c", ["-std=gnu11"]),
+    ("tools/headset-dev/test_wmrrec.c", "c", ["-std=gnu11", "-pthread"]),
     ("src/monado/src/xrt/compositor/main/test_spect_map.c", "c", ["-std=gnu11"]),
     ("src/monado/src/xrt/compositor/main/test_warp_edge.c", "c", ["-std=gnu11"]),
     ("src/monado/src/xrt/compositor/main/test_warp_jump.c", "c", ["-std=gnu11"]),
@@ -56,6 +62,10 @@ POSIX_ONLY = {
     "src/vklayer-steamvr/test_logcap.c": "the log cap renames over the older copy, POSIX rename semantics",
     # q1wmr_shm_map.h maps the shared memory (sys/mman.h)
     "src/q1wmr/test_q1wmr.cpp": "q1wmrd's shared memory is mapped with mmap",
+    # threads, fork(), mmap(), mkdtemp()
+    "src/q1track/test_q1wmrhal_sim.c": "the sandbox forks a process per scenario and maps q1wmrd's shared memory",
+    # threads, mmap(), mkdtemp()
+    "tools/headset-dev/test_wmrrec.c": "the recorder maps the shared memory it records",
 }
 
 

@@ -423,19 +423,7 @@ EOF
 # SteamVR stops: remove the segments no process maps or holds open any more (older than a minute, so one being
 # created and not yet mapped is left alone).
 mkdir -p /usr/local/sbin
-cat > /usr/local/sbin/q1-shmclean <<'EOF'
-#!/bin/sh
-used=$(mktemp) all=$(mktemp)
-trap 'rm -f "$used" "$all"' EXIT
-{ cat /proc/[0-9]*/maps 2>/dev/null | awk '$6 ~ /^\/dev\/shm\/u[0-9]+-Shm_/ {print $6}'
-  ls -l /proc/[0-9]*/fd 2>/dev/null | awk '$NF ~ /^\/dev\/shm\/u[0-9]+-Shm_/ {print $NF}'; } | sort -u > "$used"
-find /dev/shm -maxdepth 1 -type f -name 'u[0-9]*-Shm_*' -mmin +1 | sort > "$all"
-n=0
-for f in $(comm -23 "$all" "$used"); do rm -f "$f" && n=$((n + 1)); done
-[ "$n" -gt 0 ] && echo "q1-shmclean: removed $n orphaned segments"
-exit 0
-EOF
-chmod 755 /usr/local/sbin/q1-shmclean
+install -m 755 "$(dirname "$0")/q1-shmclean.py" /usr/local/sbin/q1-shmclean
 # Also every 5 minutes (2026-12-01): when Steam stops, vrcompositor still maps the 25 MiB VR overlay buffers of the
 # instance that stops, so the stop's clean leaves them, 2 x 25 MiB per Steam restart until the next stop.
 cat > /etc/systemd/system/q1-shmclean.service <<'EOF'
@@ -547,13 +535,12 @@ cat > /etc/systemd/system/steam.service <<'EOF'
 Description=Steam client (arm64, Big Picture)
 Requires=xvfb.service
 Wants=user@1000.service
-# No network-online.target: it gated boot when a wait-online unit stalled on wireless boots, and Steam starts
-# offline anyway (the Wi-Fi comes up while Steam loads; q1-fixed-name and q1-update wait for it themselves).
-# holo-audio (ADSP + codec, ~2 s) is no longer an ordering block either: it only needs to precede the splash
-# movie's audio (quest1-audio-ready), not Steam. Steam connects to PipeWire through the user-session sockets;
-# if it races the initial PipeWire restart the client re-establishes, which is cheaper than ordering every
-# boot behind audio (2026-12-19).
-After=xvfb.service user@1000.service
+# Steam can start offline while Wi-Fi connects.
+# After holo-audio: when it makes the sound card it restarts the user's PipeWire if PipeWire already runs, and
+# Steam's web helper never reconnects its audio after a PipeWire restart: Steam stays silent until it is restarted
+# (docs/audio.md, 2026-12-16). Waiting for network-online.target used to keep Steam behind the audio setup; without
+# it Steam would start ~0.3 s before the card is up (boot traces of PR #130, 2026-12-19), so the race is ordered here.
+After=xvfb.service user@1000.service holo-audio.service
 
 [Service]
 User=steamos

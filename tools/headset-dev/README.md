@@ -35,6 +35,12 @@ before a full `quest1-frame restart` (restarting the dashboard alone loses Steam
 - `stallcatch.py SECONDS [OUTDIR] [MS]`: a flight recorder for the tracking's rare stalls: keeps the last seconds of who
   blocked, the memory reclaim and the storage's requests in a ftrace instance, saved when Meta's sensor HAL reports a
   packet that took MS (15) or more.
+- `wmrrec.c` (built on the headset: `gcc -std=gnu11 -O2 -DWMRREC_ZSTD -o /run/wmrrec wmrrec.c -lzstd`): `wmrrec record
+  OUT SECONDS` records what Meta's controller tracker is given while WMR controllers are in use (every CONTROLLER frame
+  set camtap copies, lossless; q1wmrd's shared memory; q1trackd's poses), for the bench that replays it
+  (docs/wmr-controllers.md, "A bench for Meta's tracker"); `wmrrec info FILE` says what a recording holds and its gaps.
+  The recording shows the room and holds a head motion: it stays on /userdata and is deleted after use, never copied
+  off. Its test: `test_wmrrec.c` (tests/test_native.py).
 - `bench.sh LABEL [SECONDS]`: shows the dashboard, then averages vrcompositor's fps (the layer's `display:` lines),
   its render thread CPU per frame and the GPU load. Meaningful only with the panels on (worn, or Monado with
   `QUEST1_IGNORE_PROX=1` through a volatile drop-in in /run, removed after) and the GPU governor Monado sets.
@@ -267,22 +273,3 @@ Stream picture placement (docs/streaming.md, "Measuring where the stream's frame
   Monado built with `monado-force-worn.patch`; it stops at 15 % battery and puts the brightness and the flag back on exit.
 - `monado-force-worn.patch` (test only, to a Monado tree with the project's patch, `patch -p1`): `/run/q1-force-worn`
   shows the panels as if worn (as `QUEST1_IGNORE_PROX=1`), without a restart.
-- `wmr_ledsweep.cpp` (build on the headset, see its header): when a WMR controller's LEDs flash against the CONTROLLER
-  exposures. It sends the controller's LED control packets itself, the flash time swept over a 33 ms period, and counts
-  the bright pixels of the CONTROLLER frames at each phase (docs/wmr-controllers.md, "Optical tracking"). The driver must
-  not time the LEDs meanwhile; panels on, the controller in view.
-- `wmr_optrace.cpp`: the WMR optical tracker (`wmr_track.h`) on the live CONTROLLER frames, the head frame taken for the
-  world (headset still): blobs per camera, and per controller found or not, LEDs explained / expected, RMS, position.
-- `wmr-record.patch` (test only, `patch -p1` to a build tree of the driver) + `wmr_replay.cpp` (on the PC, see its
-  header): while `/tmp/quest1-wmr-record` exists (made as steamos) the driver writes what the WMR optical tracking sees
-  to `/tmp/quest1-wmr-rec.txt` (blobs, IMU samples, head poses, LED timing, the Touch controllers seen; no image, 40 MB
-  at most); `wmr_replay REC [-v]` runs the tracking again on it and counts the frame sets found and the losses by
-  length, and by LED pulse how many of the LEDs expected the fixes explained and their blobs' brightness and size
-  (`-v`: one line per frame set and hand, with why a fit was refused). For tuning the tracking with real motion without
-  the headset. It runs the driver's tracker (`HybridTracker`); `--old` runs `wmr_track.h`'s alone, `--constellation`
-  thaytan's alone; the tuning options are listed in its argument parsing. Delete the recording after.
-- `wmr-pulse-sweep.patch` and `wmr-phase-sweep.patch` (test only, on top of `wmr-record.patch`): while
-  `/tmp/quest1-wmr-pulsesweep` exists the LEDs' pulse steps through 30..399, one value a second; while
-  `/tmp/quest1-wmr-phasesweep` exists their phase steps from -16 to +16 ms by 1 ms every half second (pulse 399; through
-  the shared memory's `led_phase_adj_us`, back to 0 after), e.g. to find the phase at 50 Hz. Record meanwhile, the controllers held still in view, and read the result
-  with `wmr_replay` (pulse) or from the recording's `L` lines and blob counts (phase).

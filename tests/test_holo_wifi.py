@@ -4,8 +4,11 @@
 only (the static link to the PC, 192.168.77.1, no DHCP client, no gateway): a wireless boot leaves usb0
 without carrier, so its wait-online never sees an online link and runs to its 120 s default timeout before
 network-online.target, which steam.service waits for (After=). NetworkManager's wait-online was already
-disabled (no 30 s stall when no Wi-Fi is around); the fix disables both in one statement. The consumers wait
-for the Wi-Fi themselves (q1-fixed-name polls the address, q1-update has need_net) and Steam starts offline.
+disabled (no 30 s stall when no Wi-Fi is around). The fix first disabled both in one statement, then (the
+headset-verified one, #114) masks systemd-networkd's: mask cannot be re-enabled by a later unit, and a
+flashed headset confirmed network-online.target and steam.service up at once, no stall at reboot. The
+consumers wait for the Wi-Fi themselves (q1-fixed-name polls the address, q1-update has need_net) and Steam
+starts offline.
 What only the headset can check: which wait-online unit the Holo base enables, the timeout duration seen,
 and usb0's wireless link state (networkctl).
 """
@@ -22,14 +25,12 @@ from conftest import ROOT
 SOURCE = Path(ROOT) / "device" / "holo-wifi.sh"
 
 
-def test_both_wait_online_units_disabled_together():
-    """One systemctl disable statement lists both wait-online units: fails without the fix (NetworkManager's
-    unit alone was disabled), passes with it."""
+def test_both_wait_online_units_off():
+    """NetworkManager's wait-online disabled and systemd-networkd's masked: the mask cannot be re-enabled
+    by a later unit (the headset-verified fix, #114)."""
     text = SOURCE.read_text(encoding="utf-8")
-    statements = re.findall(r"^systemctl disable[^\n]*$", text, re.MULTILINE)
-    both = [s for s in statements
-            if "NetworkManager-wait-online.service" in s and "systemd-networkd-wait-online.service" in s]
-    assert len(both) == 1, "both wait-online units must be disabled in one statement; found: %r" % statements
+    assert re.search(r"^systemctl disable .*NetworkManager-wait-online\.service", text, re.MULTILINE), text
+    assert re.search(r"^systemctl mask .*systemd-networkd-wait-online\.service", text, re.MULTILINE), text
 
 
 def test_manager_split_unchanged():

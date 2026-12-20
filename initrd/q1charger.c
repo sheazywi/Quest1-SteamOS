@@ -118,14 +118,23 @@ static void led(int r, int g, int b)
 		}
 }
 
+static int plugged(void);
+
 static void show_state(void)
 {
-	char st[32] = "", cap[16] = "";
+	static char last[96];
+	char st[32] = "", cap[16] = "", cur[32] = "", now[96];
 	read_str(PS "/battery/status", st, sizeof st);
 	read_str(PS "/battery/capacity", cap, sizeof cap);
+	read_str(PS "/battery/current_now", cur, sizeof cur);
 	int level = cap[0] ? atoi(cap) : -1;
 	int full = !strcmp(st, "Full");
 	int charging = !strcmp(st, "Charging");
+	snprintf(now, sizeof now, "state %s %s%% cur=%s plug=%d", st, cap, cur, plugged());
+	if (strcmp(now, last)) {
+		say("%s", now);
+		snprintf(last, sizeof last, "%s", now);
+	}
 	if (level >= 0 && level < 10)
 		led(70, 0, 0);
 	else if (full || (charging && level >= 98))
@@ -187,8 +196,9 @@ int main(int argc, char **argv)
 {
 	int handoff = argc == 2 && !strcmp(argv[1], "--handoff");
 	if (argc == 2 && !strcmp(argv[1], "--check")) {
-		int keys[MAXFD];
-		return !(plugged() && open_keys(keys));
+		// Only external power decides (2026-12-18): a missing power key must not send a plugged-in
+		// shutdown back to hardware poweroff, where firmware boots Meta's (stuck) charger screen.
+		return !plugged();
 	}
 	if (argc > 1 && !handoff)
 		return 2;
@@ -198,7 +208,7 @@ int main(int argc, char **argv)
 		return 1;
 	int fds[MAXFD], nfd = open_keys(fds);
 	// Power may have disappeared while systemd was detaching filesystems.
-	if (handoff && (!nfd || !plugged()))
+	if (handoff && !plugged())
 		return 1;
 	if (!nfd)
 		say("no power key device: only the unplug shutdown works");
