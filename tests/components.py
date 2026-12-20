@@ -21,6 +21,10 @@ C = "c"
 CXX = "c++"
 
 COMPONENTS = {
+    "stream-pc": dict(owns=["tools/pc/"], build=None, tests=["tools/pc/test_stream_report.py"],
+                      headset="PC stream timing and settings"),
+    "quality140": dict(owns=["tools/quality140.py", "tools/headset-dev/full-inset.patch"], build=None,
+                       tests=["tests/test_quality140.py"], headset="Matched streamsim crops and frame timings"),
     # --- installer and app: Python and Go on the PC, fully testable off the headset ---------------------------
     "installer-agent": dict(owns=["installer/agent.py", "installer/micro-init", "installer/test_agent_led.py"], build=None,
                             tests=["installer/test_agent_led.py"],
@@ -71,7 +75,7 @@ COMPONENTS = {
                               ("src/v4l2shim/quest1_streamdrm.c", ["-std=gnu11"]),
                               ("src/v4l2shim/quest1_vlcfix.c", ["-std=gnu11"])],
                      tests=["src/v4l2shim/test_pose_lead.c", "src/v4l2shim/test_gate_pool.c",
-                            "src/v4l2shim/test_vrlink_tick.c"], headset="venus decoding, a Steam Link stream"),
+                            "src/v4l2shim/test_vrlink_tick.c", "src/v4l2shim/test_packet_cache.c"], headset="venus decoding, a Steam Link stream"),
     "camtap": dict(owns=["src/camtap/"], build="sdk", tests=["src/camtap/test_roomview_sync.cpp", "src/camtap/test_roomview_gpu.cpp",
                                                                      "src/camtap/test_camera_surface.cpp", "src/camtap/test_camtap_pick.c"], headset="the passthrough cameras"),
     "qbridge": dict(owns=["src/qbridge/"], build="holo", tests=[], headset="Android's OpenXR runtime"),

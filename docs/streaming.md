@@ -2269,6 +2269,161 @@ bounds' GPU time is mostly gone (table above), so what they still cost is though
 and as many descriptor set copies a frame, each through vrcompositor, our layer and the driver. Drawing them in one pass
 with one set is the next thing to try.
 
+### Settings on the PC (2026-12-10)
+
+The PC alone decides how heavy the stream is for the headset's decoder, and the development PC (Pascal) hid one case:
+with `driver_vrlink/automaticStreamFormatWidth` on, a PC whose NVIDIA GPU is Turing or newer streams the Steam Frame's
+1280 per view (the driver's cap by GPU generation, "Picture quality" above: Ampere and Ada up to 1344), beyond the
+~1088-1152 that venus decodes at 72 Hz. Every frame then comes "DecodeSlow", frames queue in venus, the PC counts them
+unacknowledged (vrlink acknowledges a frame once decoded, "Stalls with a lagging game") and throttles: stutter that
+looks like the network. Read from the code and the measurements above, not yet measured on such a PC.
+
+`tools/pc/quest1-stream-tune.ps1` (Windows PowerShell, run on the PC with SteamVR closed) shows the keys that matter,
+with Valve's defaults read from the installed SteamVR, and on request writes a preset, keeping a backup of
+`steamvr.vrsettings` (`-Restore` puts it back):
+
+| preset | width | 10-bit | bitrate (Mbit/s) | sharpening | inset (`preferredFoveatedAngle`) |
+| --- | --- | --- | --- | --- | --- |
+| smooth | 1024, automatic off | off | 130 | on | 0 |
+| balanced | 1024, automatic off | off | 160 | on | 0 |
+| quality | 1024, automatic off | on | 180 | on | +8 |
+| sharp | 1024, automatic off | off | 160 | on, strength 0.6 | +16 |
+| detail | unchanged | unchanged | unchanged | unchanged | +16 |
+
+Why these values: 8 bits skips venus's split mode (11.0 against 12.7 ms from packet to frame at ~140 KB, 2026-11-11),
+at the cost of some banding in dark gradients; a smaller bitrate makes smaller frames (venus: ~10 ms plus ~1.5 ms per
+100 kB, "The decoder's time, measured again") and shorter bursts on the Wi-Fi (a 630 KB frame takes 11.7-35 ms on air,
+"Stalls of 1-3 s worn"); `preferredFoveatedAngle` above 0 cost vrcompositor fps in the 2026-11-30 bench (+8: 62-66,
++16: 55-57), so only the quality preset widens it, a little. `maxVideoQueueLatencyUs` is shown, not set: its effect is
+not measured yet.
+
+The network, on the PC's side: the PC on Ethernet to the router, the headset alone on a 5 GHz network at 80 MHz
+(DFS channels can drop for a radar check: a fixed non-DFS channel such as 36-48 or 149-161), the router close and in
+sight. The headset's own side (power saving, interrupts on CPU 7) is set up by the device scripts.
+
+To check a preset (worn, one game, 10 min each, same scene): the PC's `vrlink_pa_*.json` counts (DecodeSlow,
+DegateSkipped, NotDisplayed, DisplayedLate), `vrlink_aftm_*.csv` decode p50/p99, and the shim's "no new picture" lines
+in `journalctl -u steam`.
+
+### Testing a wider inset at fixed bandwidth (2026-12-17)
+
+With PC SteamVR closed, use `tools/pc/quest1-stream-tune.ps1 -Preset detail` for a single-variable
+comparison. It preserves the automatic bandwidth and width policies too. It rejects `-Width`.
+Use `-Restore` while SteamVR is closed to restore the last backup. A larger inset distributes
+the same source samples over more of each eye, trading central sampling density for coverage.
+
+Use `python -P tools/headset-dev/pcmarker.py --chart` on the PC during each stream (requires Pillow).
+The head-locked overlay lasts 90 seconds. Compare the smallest legible type and separated bars
+in the central target and those at ±29 degrees. Check the actual atlas and inset bounds on the
+headset as automatic sizing can change on reconnect. The bandwidth setting is a target, not a
+measurement of transmitted traffic.
+
+Baseline at +5, 350 Mbit/s manual, 8-bit, sharpening 0.65, 1216×4864, worn in 90 Hz mode:
+1384 submissions over 15.42 s (89.73/s), p95 gap 15.40 ms, panel 89.7 Hz. The inset spanned
+43.2% of the wide view horizontally and 39.3% vertically. Monado's snapshot path cannot read
+the compressed UBWC scanout buffer.
+
+After reconnecting at +16, the same atlas and target gave 54.6% horizontal and 49.6% vertical
+coverage (27.1% of the wide view area, up from 17.0%). The worn interval ended at 11.80 s
+with 1051 submissions (89.08/s), p95 gap 14.77 ms and panel samples of 88.7–89.7 Hz.
+Through the first five two-second intervals the rates were 89.69/s before and 89.45/s after.
+Neither short run had a submission gap over two refresh periods. Monado's reporting intervals
+averaged 3.04 ms before and 3.50 ms after for GPU warp, with zero late commits or missed vsyncs
+in both windows. One after interval reported 0.5 kept frames/s. These counters do not measure
+unique displayed frames, sustained game performance, on-wire bitrate or perceived sharpness.
+
+### A wider sharp centre, and what "2K" would take (2026-12-13)
+
+The user wants the sharpest picture. Measured on the headset, nobody wearing it, with no PC stream:
+
+- 2048 per view is four times today's pixels; the decoder cannot. 8-bit HEVC clips at ~60 Mbit/s of `vdectest` (two
+  paced runs each): 1024 per view 12.5-13.2 ms a frame, 1088 13.9-14.0, 1152 16.4; flat out 128, 114 and 102 fps.
+  Only 1024 stays under a 72 Hz frame (13.9 ms), so the width stays.
+- The inset can be wider. `streamsim` with the insets' places scaled in a scratch copy: x1.19 (about +8) and x1.40
+  (about +16) ran at 71.5-71.8 fps like x1, the GPU at its lowest clock. The loss of fps seen on 2026-11-30 did not
+  show; Monado has composited the picture since. Panels off, so worn GPU load is not covered.
+
+Hence the `sharp` preset: the centre covers ~64 degrees instead of ~48, at about the panels' own density (~15 px/deg).
+Not judged worn yet, nor with a real stream.
+
+### Manual bandwidth and a width trial (2026-12-11)
+
+The installed Windows driver defaults to `automaticBandwidth=true`. The PC had 1024, 8-bit and a 160 Mbit/s
+target but no override for that switch. All three presets now explicitly select manual bandwidth. A target
+is not a measurement of throughput. Reapply a preset with SteamVR closed to pick up this change.
+
+For a decoder comparison, run `-Preset balanced` and then `-Preset balanced -Width 960` in separate trials.
+The second atlas has 12.1% fewer pixels and may soften detail. Keep 1024 as the default pending worn tests.
+Each write saves the previous settings. Keep the first backup to return to the initial state after several trials.
+The Windows test checks the stored settings and restoration. Headset performance remains unverified.
+
+### Comparing PC sessions with room view on and off (2026-12-11)
+
+Run `python tools/pc/quest1-stream-report.py --last 6` on Windows after ending a stream. It reads only
+Steam's performance summaries and timing CSVs. Use `--logs DIR` for a different Steam logs folder.
+App, GPU, Decode, Net and RxLoss are AppSlow, RenderGpuSlow, DecodeSlow, NetworkSlow and ClientRxLoss as
+percentages of all frames. NoEnc, Skip, NoDisp and Late are NotEncoded, DegateSkipped, NotDisplayed and
+DisplayedLate on the same denominator.
+A dash means missing data. Causes can overlap. Do not add the percentages. Decode times use positive
+Decode End minus Decode Start samples in microseconds, converted to milliseconds. Files are listed
+independently by modification time because a session can lack a matching timing file.
+
+Across six Windows summaries, the latest 27,206 frames had 9.54% AppSlow, 5.23% DecodeSlow and 2.80%
+NotDisplayed. Two longer sessions had 35.65-36.51% NotDisplayed despite only 3.14-8.45% DecodeSlow.
+Room view, wear state and game workload were unknown. These counts alone cannot identify the cause.
+
+#### Locating gaps in the timing samples (2026-12-12)
+
+The last table compares consecutive positive Present IDs in adjacent CSV rows. For each pair it
+checks App Submit, Send Start, then remote Receive, Decode End and Submit Illumination, in order.
+Each interval uses one clock. A gap is at least two 72 Hz periods (27,778 microseconds). Each cell
+shows first gaps at that stage divided by pairs still eligible there. A missing, repeated or
+backwards timestamp stops the comparison for that pair. A gap also stops it, so one delayed frame
+cannot count against every subsequent stage. The table excludes skipped IDs and cannot measure
+panel FPS or prove the cause of a delay. Run `python tools/pc/test_stream_report.py` for edge cases.
+
+In one 18,516-frame summary, 55.10% were AppSlow and 55.22% NotEncoded, against 0.67% DecodeSlow.
+Independently, one timing CSV had 3/561 first gaps at app submission, 0/556 at send, 17/508 at
+receive and 6/405 at decode. These are different samples. For a repeatable test, check the game
+frame time when AppSlow and NotEncoded rise together. If the first gaps cluster at receive, compare
+bandwidth at fixed resolution before changing the decoder. Keep the same scene and wear state.
+
+#### Worn hardware test
+
+1. Record the current settings with `powershell -ExecutionPolicy Bypass -File tools/pc/quest1-stream-tune.ps1`.
+   Keep the PC game, scene, headset position relative to the router, lighting and render scale fixed.
+   Use separate 10-minute streams with room view off and on. Record start and end times for each.
+2. After each stream, run the report. Compare NoDisp and Late with headset vrcompositor display fps
+   and Monado's warped/kept rate (target 72 Hz). Check the room remains visible through the keyed area,
+   edges stay aligned through head turns, and text stays sharp. A simulator cannot verify the PC key.
+3. With SteamVR closed, append `-Preset balanced` to the tuning command and repeat with room view on.
+   Check manual bandwidth in SteamVR. Compare Net and RxLoss against the baseline. Try `-Preset smooth`
+   for a separate 130 Mbit/s trial if network stalls persist. Fixed targets may perform worse on busy Wi-Fi.
+4. If DecodeSlow remains high, compare balanced at 1024 and 960 with room view on. Look for fewer
+   delayed or missing frames and lower decode p99 without losing readable detail. If AppSlow dominates,
+   test PC render scale separately. Repeat promising comparisons three times, reversing order.
+5. Close SteamVR and use `-Restore` after each preset trial to recover the previous settings before the
+   next trial. Reject a change if it increases stalls, harms room view or costs visible sharpness.
+
+### Decoder packet cache across queue changes (2026-12-12)
+
+The OUTPUT cache kept mismatched and excess packet buffers indefinitely in the process. The next
+queue now takes matching buffers in one lock acquisition, then releases unused mappings and fds
+outside the lock before allocating more. A same-size decoder reset still reuses the EOS carrier
+and all 16 packet buffers. CAPTURE and active queues are independent.
+
+A Linux test with memfds standing in for ION switched from 17 x 4 MiB packets to 1 MiB packets.
+The old cache (5149dd0) retained 71,303,168 bytes of mappings at the first allocation miss.
+The new cache retained zero. This measures mapped capacity, not resident RAM. A stream that
+keeps the same packet size and count has no expected memory saving from this change.
+`src/v4l2shim/test_packet_cache.c` also checks a mixed cache, shrinking, reuse, fd closure,
+unmapping and a separate live queue. Passed on Linux x86-64 with ASan and UBSan and under
+ARM64 QEMU. Both shim builds linked.
+
+On the headset, compare the shim's bitstream buffer sizes and counts across decoder resets
+in one process. Check available memory, dma-buf usage and first-frame delay at the same size
+and after a size change. A resolution change alone need not change the packet size.
+
 ### The gate ran out of room in a heavy world: freezes of ~200 ms (2026-12-18, issue #8)
 
 Worn in a heavy VRChat world, over Wi-Fi with the USB cable in (the stream then comes over both links). The user said it
@@ -2706,6 +2861,89 @@ left moved to the GitHub issues on 2026-12-15.
   pstore record): not committed. Retry with the hang watch on (journal kept) before keeping it.
 - The PC's keyboard closing at once in VRChat over Steam Link VR (user, 2026-12-05): SteamVR's own problem on the
   PC (user, 2026-12-08), left out of the list.
+
+### 2026-12-19 — #140, full inset reference for streamsim
+
+Base b199002fdbea043c03be09cd1665dcb6aacf8b75 (last Monado change ba9523b).
+Run `python3 tools/quality140.py NEW_DIRECTORY` with Pillow and FFmpeg/libx265.
+Keep original.png, decoded.png (software decode of frame zero) and reuse **one**
+stream.265 across runs. The chart reads streamsim.cpp's INSET floats and projects
+each inset into its own wide view. Coloured labels distinguish the views. The small
+peripheral chart is a separate target. This static CRF 16 probe cannot reproduce
+live host adaptation, motion or a keyed picture.
+
+FFprobe counted 72 Main 10 frames at 1024×4096. SHA-256 of this run's stream
+was `f281de83d908a327e29eab6cf920b6a0986007306c9fb2c7312ef0e402e9130b`.
+For the left inset, Pillow L, rows [140,260), 96 columns starting at 120n−40,
+mean white minus mean black for vertical bars of widths n = 1, 2, 4, 8 was
+255 in the original and 254.29, 254.48, 254.73, 254.08 after software decode.
+These are bar contrasts only. They say nothing yet about Venus or the panel.
+
+Build the unmodified layer for A. In a disposable source copy apply
+`git apply tools/headset-dev/full-inset.patch` for B. Both layers and streamsim
+built natively on the headset in temporary storage. Nothing was installed.
+For the simulator geometry A computes 589×535 tiles. B copies the whole atlas
+and uses each original 1024×1024 inset for both Monado and fallback distortion.
+The existing inset fade goes to zero before its boundary. Picture association
+is unchanged. B also removes packing pressure, so compare direct frames with
+direct frames and count fallbacks separately. Check seams and aliasing.
+
+The connected headset reported device-tree mode 104 and dynamic_bitclk 922172160.
+This checkout's quest1_refresh.h would select 72. Actual cadence and installed
+versions remain unverified. Leave that refresh experiment alone. On a matched
+stock 72 Hz stack follow AGENTS.md for backups, locked restarts, minimum brightness
+and cleanup. With SteamVR running and no real stream, as steamos in the simulator
+directory run `timeout 15s env LD_PRELOAD=/usr/local/lib/libquest1_v4l2.so ./vrlink stream.265 10`
+inside a bounded SSH call. Alternate A/B/B/A. For final warp captures use
+`touch /tmp/quest1-snap-monado` as steamos, crop the resulting PPM on device and
+delete it. snap.sh downsamples a different capture. Time separate uncaptured runs
+with gputrace.sh and gpuexcl.py (context totals only). Matched angular crops,
+decoder and RGB readback, pass timings, fallback counts and live PCVR remain pending.
+
+### 2026-12-20 — #140, first panel comparison
+
+At b199002fdbea043c03be09cd1665dcb6aacf8b75 with the chart above, the stock
+72 Hz boot reported a 638426880 Hz DSI clock. In a single baseline GPU trace
+with compressed output, GPU busy was 31% and Monado used 2.96 ms per vsync.
+The compressed output snapshot was unsupported. For the paired captures only,
+both runs used QUEST1_WARP_USAGE=0, minimum brightness, forced proximity,
+710 MHz GPU and the same 11 s streamsim input. Monado allocated 1024×3200
+stream buffers for A and 1024×4096 for B. The raw snapshots were removed
+on the device after measuring the vertical bars.
+
+For left panel rows [960,1040), take the green channel's population standard
+deviation over 36 columns per row and average across rows. At x=896 it rose
+from 71.8 to 96.2, with 15.3 crossings of 128 per row in both. At x=990
+it rose from 49.5 to 89.3 but the crossing count changed from 14.5 to 24.1.
+The latter needs registration and alias checks before interpretation.
+GPU busy was 41% in both one-second traces. The runs logged two and six
+late commits respectively including capture. Neither trace measures end-to-end
+latency. This shows contrast loss in the packed path for this chart. It does
+not establish a safe default or explain the entire live PCVR difference.
+Restored the 104 Hz boot (922172160 Hz DSI clock), normal proximity, brightness
+and the original installed layer.
+
+### 2026-12-20 — #140, filtered intermediate inset
+
+For full 1024×1024 source views in a 1024×4096 atlas, keep at least 768
+samples per axis when both projected dimensions are at least 512 pixels.
+This targets reductions of at most 2:1. The four NV12 taps retain the
+original footprint instead of narrowing when more samples are kept.
+Direct composition and the fallback shader use the same tile coordinates.
+No host encoding settings, lens transforms or pose associations changed.
+
+For streamsim, the 589×535 intermediate becomes 768×768 and the pack grows
+from 3200 to 3648 rows (7 MiB extra for four RGBA8 buffers before allocator
+overhead). The compiled geometry test checks that growing the inset inside
+that allocation still fits and a width change or oversized tile falls back.
+
+Using tools/quality140.py bar_response on row 200 of the decoded chart from
+the first experiment, 16 horizontal phases and 590 output samples, mean
+white minus black on two-pixel bars rose from 71.41 to 89.91. Residual
+standard deviation on unresolved one-pixel bars fell from 9.64 to 6.32
+(73.36 without filtering). This is a one-dimensional interpolation model.
+The actual 104 Hz picture, GPU cost, memory pressure, seams and late commits
+still need measurement before release.
 
 ## 2026-12-20 — retaining inset samples through the final warp
 

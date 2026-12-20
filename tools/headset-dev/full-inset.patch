@@ -1,0 +1,57 @@
+--- a/src/vklayer-steamvr/quest1_compose.c
++++ b/src/vklayer-steamvr/quest1_compose.c
+@@ -243,7 +243,7 @@
+ 	struct q1_views v;
+ 	int32_t tile[2][4];
+ 	float tview[2][4];
+-	const bool tiles = qcs.pipe3 && qcp_views_live(&v) && qcp_tiles(&v, w, h, tile, tview);
++	const bool tiles = false && qcs.pipe3 && qcp_views_live(&v) && qcp_tiles(&v, w, h, tile, tview);
+ 	pthread_mutex_lock(&qmc.lock);
+ 	const bool fits = !qmc.n || qmc_pack_fits(&qmc.pk, w, h, tiles, tile, tview);
+ 	if (qmc.failed && !qmc.n && now_ns() - qmc.failed_ns > QMC_IDLE_NS)
+--- a/src/vklayer-steamvr/quest1_modifier_record.c
++++ b/src/vklayer-steamvr/quest1_modifier_record.c
+@@ -329,7 +329,7 @@
+ 	struct q1_views tv;
+ 	int32_t tile[2][4];
+ 	float tview[2][4];
+-	const bool tiles = !c.fb && qcs.pipe3 && qcp_views(&tv) && qcp_tile_layout(&tv, c.w, c.h, tile, tview, footprint);
++	const bool tiles = false && !c.fb && qcs.pipe3 && qcp_views(&tv) && qcp_tile_layout(&tv, c.w, c.h, tile, tview, footprint);
+ 	for (int e = 0; e < (tiles ? 2 : 1); e++) {
+ 		VkRect2D rows = area;
+ 		if (tiles) { // the wide view below the inset view
+--- a/src/vklayer-steamvr/quest1_modifier_copy.c
++++ b/src/vklayer-steamvr/quest1_modifier_copy.c
+@@ -227,29 +227,10 @@
+ 		float tw = (r[2] - r[0]) * (float)w * 1.5f, th = (r[3] - r[1]) * (float)h * 1.5f;
+ 		if (tw < 1 || th < 1 || vw < 1 || vh < 1 || y0 < 0)
+ 			return false;
+-		float k = 1;
+-		if (tw * k > vw)
+-			k = vw / tw;
+-		if (th * k > vh)
+-			k = vh / th;
+ 		tile[half][0] = (int32_t)x0;
+-		tile[half][1] = (int32_t)y0 + 2 * QCP_EDGE;
+-		tile[half][2] = (int32_t)(tw * k);
+-		tile[half][3] = (int32_t)(th * k);
+-		// Keep the prefilter tied to the projected picture, not the intermediate grid.
+-		if (footprint) {
+-			footprint[half][0] = tile[half][2];
+-			footprint[half][1] = tile[half][3];
+-		}
+-		// #140: retain three quarters of the source samples per axis before
+-		// Monado's bilinear warp. Keep the same row allocation as the inset moves.
+-		if (w == 1024 && h == 4096 && vw == 1024 && vh + 4 * QCP_EDGE == 1024 &&
+-		    tw >= 512 && th >= 512) {
+-			if (tile[half][2] < 768)
+-				tile[half][2] = 768;
+-			if (tile[half][3] < 768)
+-				tile[half][3] = 768;
+-		}
++		tile[half][1] = (int32_t)y0;
++		tile[half][2] = (int32_t)vw;
++		tile[half][3] = (int32_t)(vh + 4 * QCP_EDGE);
+ 	}
+ 	return true;
+ }

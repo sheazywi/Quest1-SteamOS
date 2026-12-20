@@ -31,6 +31,7 @@ NATIVE = [
     ("src/btsdpmtu/test_sdpmtu.c", "c", ["-std=gnu11"]),
     ("src/camtap/test_camtap_pick.c", "c", ["-std=gnu11"]),
     ("src/rpspectator/test_wrap_list.c", "c", ["-std=gnu11"]),
+    ("src/v4l2shim/test_packet_cache.c", "c", ["-std=gnu11", "-O2", "-ffunction-sections", "-Wl,--gc-sections", "-pthread"]),
     ("src/v4l2shim/test_pose_lead.c", "c", ["-std=gnu11"]),
     ("src/v4l2shim/test_gate_pool.c", "c", ["-std=gnu11"]),
     ("src/v4l2shim/test_vrlink_tick.c", "c", ["-std=gnu11"]),
@@ -58,6 +59,7 @@ NATIVE = [
 
 # Tests of code that relies on POSIX behaviour Windows' C runtime lacks, skipped there (they run on Linux and macOS).
 POSIX_ONLY = {
+    "src/v4l2shim/test_packet_cache.c": "Linux memfd and V4L2",
     # rename() over an existing file, line-buffered stdio (_IOLBF is full buffering on Windows), mkdtemp()
     "src/vklayer-steamvr/test_logcap.c": "the log cap renames over the older copy, POSIX rename semantics",
     # q1wmr_shm_map.h maps the shared memory (sys/mman.h)
