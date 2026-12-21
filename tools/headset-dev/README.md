@@ -273,3 +273,6 @@ Stream picture placement (docs/streaming.md, "Measuring where the stream's frame
   Monado built with `monado-force-worn.patch`; it stops at 15 % battery and puts the brightness and the flag back on exit.
 - `monado-force-worn.patch` (test only, to a Monado tree with the project's patch, `patch -p1`): `/run/q1-force-worn`
   shows the panels as if worn (as `QUEST1_IGNORE_PROX=1`), without a restart.
+- `vrcomp-soak.sh [N] [GAP_S]`: issue #12's soak: N Steam restarts in a row (through the restart lock), then a check that
+  vrcompositor is the same process and left no core; `STEP=` runs a command between restarts to exercise the dashboard
+  overlay destroy (without it the trigger is not exercised).

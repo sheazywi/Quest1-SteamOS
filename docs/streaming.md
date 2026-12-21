@@ -462,6 +462,11 @@ Seen so far:
   destroyed by SteamVR at the disconnect, the client gone 4 s after the signal, the decoder as before (1390 frames in
   26 s, no decode timeout). A vrcompositor that already went through real destroys keeps its stale pointers: one that
   had 4 died at the next exit anyway (a later clear of a poisoned slot), so counts start after a SteamVR restart.
+  Status 2026-12-21 (issue #12): a report for Valve is drafted in docs/valve-report-vrcompositor-overlay.md (not sent).
+  `tools/headset-dev/vrcomp-soak.sh` runs the Steam-restart half of the "Done when" soak (20 restarts, same
+  vrcompositor, no new core) and can run a step between restarts that makes the dashboard draw and destroy an overlay,
+  which 2026-12-17's 20 restarts did not. The 20 stream ends are still to do, on the PC; the q1apps design stays
+  parking overlays until the owner decides on one helper process per app (about 27 MB of RAM and 12 MB of GPU each).
 - Packet to frame, with the shim of 8441651 (trace build, 120 s at 1080p60, panels on): 9 ms median, 18 ms at the
   99th percentile, 40 ms at most, 6 frames over 30 ms, no reset. With the dashboard and the quick settings opened
   (the user's lag, reproduced with the driver's simulated system button and `OpenQuickAccessMenu()`), 40 s each:
