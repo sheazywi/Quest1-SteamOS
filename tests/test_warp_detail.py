@@ -10,7 +10,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1] / "src/monado"
 
 
-@pytest.mark.parametrize("name", ["warp_frag", "warp_frag1", "warp_hudc_frag", "compose_frag"])
+@pytest.mark.parametrize("name", ["warp_frag", "warp_frag1", "warp_frag_sharp", "warp_hudc_frag", "compose_frag"])
 def test_warp_shader(name, tmp_path):
     path = f"src/xrt/compositor/main/quest1_{name.split('_')[0]}_spv.h"
     header = (ROOT / path).read_text()

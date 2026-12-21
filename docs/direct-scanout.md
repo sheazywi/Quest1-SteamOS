@@ -476,3 +476,26 @@ Do not infer a standalone contrast gain from the stream chart. The 72 Hz
 mode, motion shimmer and through-lens sharpness still need verification.
 Modified fragments are compiled with glslangValidator -V -Os. Shader tests
 check the embedded patch, GLSL compilation and Vulkan 1.0 SPIR-V validity.
+
+## 2026-12-21 — standalone sharpness: what the double resample really is, and an optional sharpening (not measured)
+
+The report that standalone resamples twice (vrcompositor's distortion pass, then Monado's warp) describes mode 0 only.
+`device/holo-steamvr.sh` writes `/etc/quest1-warp-lens` = 2 (scene mode, 2026-11-08, "scene mode" in docs/performance.md):
+the eyes render straight into Monado's buffers and Monado's warp does the lens, its chromatic aberration and the
+re-projection in one bilinear pass. Check `cat /etc/quest1-warp-lens` on the headset before assuming two resamplings:
+Steam Link VR and the Q1D_FRAME fallbacks (below) are the cases that still get two. What is left in scene mode is one
+bilinear upsampling of the 1224x1360 eye buffer to the 1440x1600 panel half, which Meta's compositor also does, so the
+remaining gap is the filter, not a second pass. A toy 1-D model (`quest1-sharpness/warp_contrast_model.py`, in the
+project files) keeps 0.98 of a 2-texel bar's contrast through one bilinear resample and 0.57 through two.
+
+Catmull-Rom in the warp stays rejected (2026-12-20, above). Added instead, off by default: `/etc/quest1-warp-sharp`
+(a strength 0.1-1.0, read when Monado makes the warp pipeline, so restart Monado then SteamVR) selects
+`q1_warp_frag_sharp_spv` for the lens warp: the three per-channel taps as before, plus green's four neighbours one source
+texel away (7 taps against 3); green's difference from their mean times the strength is added to the three channels
+(no colour fringes), bounded by the five taps' range (no halo beyond the local min/max). The plain warp is unchanged and
+no other pipeline sees it (the head-locked overlay pass and the stream's composition keep their shaders).
+
+**Not run on the headset.** The SPIR-V was compiled with @webgpu/glslang (1.0, not -Os) in a container without a GPU;
+`tests/test_warp_detail.py` checks its source against the module. To judge it: warp GPU ms (`gputrace.sh` + `vrgpu.sh`,
+against 2.84-2.94 ms), fresh warps/s 72 and zero late commits, then a fine test pattern in `snapcrop.py` crops with the
+file at 0, 0.3 and 0.6, then a person wearing it. If the GPU time goes past ~4 ms, keep it off.

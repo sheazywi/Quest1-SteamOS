@@ -576,6 +576,21 @@ warp_import_usage(struct mdp_target *t, struct direct_buf *b, bool output, VkIma
 	return true;
 }
 
+//! The lens warp's sharpening strength from /etc/quest1-warp-sharp (a number, clamped to 1; absent, unreadable or <= 0:
+//! 0, off). The file is read when the warp's pipeline is made.
+static float
+warp_sharp_amount(void)
+{
+	FILE *f = fopen("/etc/quest1-warp-sharp", "r");
+	if (!f)
+		return 0.0f;
+	float a = 0.0f;
+	if (fscanf(f, "%f", &a) != 1 || !(a > 0.0f))
+		a = 0.0f;
+	fclose(f);
+	return a > 1.0f ? 1.0f : a;
+}
+
 //! Call with D->lock held: the Vulkan objects of the warp pass and the output buffers. False (once) on failure.
 static void
 warp_lens_setup(struct mdp_target *t);
@@ -876,9 +891,16 @@ warp_init(struct mdp_target *t)
 	                                 .codeSize = sizeof(q1_warp_vert_spv), .pCode = q1_warp_vert_spv};
 	// three samples (one per channel) only when the warp does the lens' chromatic aberration
 	warp_lens_setup(t);
+	// 2026-12-21: with /etc/quest1-warp-sharp set (a strength, 0.1-1.0; absent or 0: off) the lens warp adds a
+	// luma sharpening from four more taps of green. Not measured on the headset yet (GPU time, halos).
+	const float sharp = D->lens ? warp_sharp_amount() : 0.0f;
 	VkShaderModuleCreateInfo fsci = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-	                                 .codeSize = D->lens ? sizeof(q1_warp_frag_spv) : sizeof(q1_warp_frag1_spv),
-	                                 .pCode = D->lens ? q1_warp_frag_spv : q1_warp_frag1_spv};
+	                                 .codeSize = D->lens ? (sharp > 0.0f ? sizeof(q1_warp_frag_sharp_spv) : sizeof(q1_warp_frag_spv))
+	                                                     : sizeof(q1_warp_frag1_spv),
+	                                 .pCode = D->lens ? (sharp > 0.0f ? q1_warp_frag_sharp_spv : q1_warp_frag_spv)
+	                                                  : q1_warp_frag1_spv};
+	const VkSpecializationMapEntry sme = {0, 0, sizeof(float)};
+	const VkSpecializationInfo ssi = {1, &sme, sizeof(sharp), &sharp};
 	VkShaderModule vs = VK_NULL_HANDLE, fs = VK_NULL_HANDLE;
 	if (vk->vkCreatePipelineLayout(vk->device, &plci, NULL, &V->pl) != VK_SUCCESS ||
 	    vk->vkCreateShaderModule(vk->device, &vsci, NULL, &vs) != VK_SUCCESS ||
@@ -888,7 +910,8 @@ warp_init(struct mdp_target *t)
 	}
 	VkPipelineShaderStageCreateInfo stages[2] = {
 	    {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, VK_SHADER_STAGE_VERTEX_BIT, vs, "main", NULL},
-	    {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, VK_SHADER_STAGE_FRAGMENT_BIT, fs, "main", NULL},
+	    {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, VK_SHADER_STAGE_FRAGMENT_BIT, fs, "main",
+	     sharp > 0.0f ? &ssi : NULL},
 	};
 	VkVertexInputBindingDescription vb = {0, WARP_VTX_FLOATS * sizeof(float), VK_VERTEX_INPUT_RATE_VERTEX};
 	VkVertexInputAttributeDescription va[4] = {{0, 0, VK_FORMAT_R32G32_SFLOAT, 0},
@@ -956,6 +979,7 @@ warp_init(struct mdp_target *t)
 		                                            .vertexBindingDescriptionCount = 2, .pVertexBindingDescriptions = hvb,
 		                                            .vertexAttributeDescriptionCount = 7, .pVertexAttributeDescriptions = hva};
 		VkPipelineShaderStageCreateInfo hstages[2] = {stages[0], stages[1]};
+		hstages[1].pSpecializationInfo = NULL; // (the sharpening's constant is the warp's alone)
 		VkGraphicsPipelineCreateInfo hgpci = gpci;
 		hgpci.pStages = hstages;
 		hgpci.pVertexInputState = &hvi;
