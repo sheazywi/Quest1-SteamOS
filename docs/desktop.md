@@ -454,6 +454,33 @@ default `org.chromium.Chromium`, and a block of flags in Chromium's `chromium-fl
   - The video passes through two CPU copies on its way to the overlay: the presentation into Xvfb
     (`quest1_wsi_x11.c`), then q1apps' capture. (Gone with the direct frames below.)
 
+### VP9 in the VA driver, and GStreamer on venus (2026-12-21, written without the headset: untested)
+
+Two items of the hardware video list, done offline (no headset was on the bench): read the code paths, built the
+driver and the library on a PC, and ran the parts that run on a PC (`tests/test_vp9_header.py`). **Nothing below
+has decoded a frame yet; the first run on the headset decides.**
+
+- **VP9 profile 0 in `src/vaapi/quest1_drv_video.c`.** VA hands a VP9 driver the frame whole (uncompressed header
+  included, one slice), so there is no write-back as for H.264: the frame goes to venus as one packet
+  (`V4L2_PIX_FMT_VP9` on OUTPUT). The only trouble is the frames with `show_frame = 0` (YouTube's alt-ref frames):
+  - venus outputs nothing for them, so the driver queues them with no surface to wait for (the surface would
+    otherwise be waited for until SyncSurface's 1 s timeout) and reads `refresh_frame_flags` from the header to
+    remember which of the 8 reference slots the frame went into;
+  - Chromium shows such a frame later by itself (`show_existing_frame`: it outputs the hidden frame's surface and
+    never sends that header to the driver), and the surface is empty. Before that surface is synced, exported or read
+    (`SyncSurface`, `ExportSurfaceHandle`, `DeriveImage`, `GetImage`), the driver sends venus the one-byte
+    `show_existing_frame` header for the slot (`0x88 | slot`), and the frame comes out then, matched to the surface
+    by timestamp like any other. If the slot has been reused by then the surface stays empty (logged once).
+  - Not known until it runs: whether venus takes a one-byte packet, and whether it returns an empty buffer or none
+    for a hidden frame (both are handled: an empty buffer's timestamp has no surface and is queued back). 10-bit VP9
+    (profile 2) and profiles 1 and 3 are not offered.
+  - `src/chromium-hwvideo` needs no change: it already offers VP9 to YouTube once the browser reports it as
+    `powerEfficient`. To check: `chrome://media-internals` (decoder `VaapiVideoDecoder`), YouTube's stats for nerds
+    (vp09), `quest1_vaapi:` lines on stderr, and the dropped-frame counters with `tools/headset-dev/ytbench.py`.
+  - 4K60 is still bounded by memory and venus's 4096 limit (a 4K VP9 key frame can also exceed the 3 MB packet buffer
+    `OUT_SIZE`; the driver logs "a packet of N bytes").
+- **GStreamer** is in `docs/streaming.md`, "GStreamer's v4l2 decoders".
+
 ### With the panels on (2026-12-05 evening)
 
 Measured with `tools/headset-dev/ytbench.py` (DevTools: dropped/total over 12-20 s, idle or with the pointer sweeping

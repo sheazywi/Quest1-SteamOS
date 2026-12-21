@@ -946,6 +946,49 @@ EXPORT int poll(struct pollfd *fds, nfds_t n, int timeout)
 	return ppoll(fds, n, timeout < 0 ? NULL : &ts, NULL);
 }
 
+// ppoll() on a set that holds a decoder the client waits on for POLLPRI. GStreamer's v4l2 decoders wait this way
+// (GstPoll: ppoll() over the device and a control fd that wakes it up), so the single-fd poll() above never sees
+// them, and the device's own POLLPRI can be gone before they look (the library takes the driver's events itself).
+// Each such decoder's eventfd is added to the set, and read back as its POLLPRI. Any other ppoll() is libc's own.
+EXPORT int ppoll(struct pollfd *fds, nfds_t n, const struct timespec *ts, const sigset_t *ss)
+{
+	static int (*real)(struct pollfd *, nfds_t, const struct timespec *, const sigset_t *);
+	if (!real)
+		*(void **)&real = dlsym(RTLD_NEXT, "ppoll");
+	struct q1dec *dec[8];
+	nfds_t slot[8];
+	int nd = 0;
+	for (nfds_t i = 0; fds && i < n && nd < 8; i++)
+		if (fds[i].fd >= 0 && (fds[i].events & POLLPRI)) {
+			struct q1dec *d = q1dec_find(fds[i].fd);
+			if (d) {
+				dec[nd] = d;
+				slot[nd++] = i;
+			}
+		}
+	if (!nd || n > 64)
+		return real ? real(fds, n, ts, ss) : (int)syscall(SYS_ppoll, fds, n, ts, ss, _NSIG / 8);
+	struct pollfd p[64 + 8];
+	memcpy(p, fds, n * sizeof(*p));
+	for (int k = 0; k < nd; k++) {
+		p[n + k].fd = q1dec_poll_evfd(dec[k]);
+		p[n + k].events = p[n + k].fd >= 0 ? POLLIN : 0;
+		p[n + k].revents = 0;
+	}
+	int r = real ? real(p, n + (nfds_t)nd, ts, ss) : (int)syscall(SYS_ppoll, p, n + (nfds_t)nd, ts, ss, _NSIG / 8);
+	if (r < 0)
+		return r;
+	for (nfds_t i = 0; i < n; i++)
+		fds[i].revents = p[i].revents;
+	for (int k = 0; k < nd; k++)
+		if (p[n + k].revents & POLLIN)
+			fds[slot[k]].revents |= POLLPRI;
+	int cnt = 0;
+	for (nfds_t i = 0; i < n; i++)
+		cnt += fds[i].revents != 0;
+	return cnt;
+}
+
 // epoll on the decoder: a SOURCE_CHANGE for the client is an eventfd of ours in its set (quest1_vdec.c)
 EXPORT int epoll_ctl(int epfd, int op, int fd, struct epoll_event *ev)
 {

@@ -1,4 +1,4 @@
-// quest1_drv_video.so: a VA-API driver on the Quest 1's venus video decoder (H.264).
+// quest1_drv_video.so: a VA-API driver on the Quest 1's venus video decoder (H.264, and VP9 profile 0).
 //
 // VA-API is a stateless interface: the program parses the stream and hands the driver, for each picture, the
 // parameters of its sequence and picture, and its slices. Venus (downstream msm_vidc) is a stateful decoder: it takes
@@ -21,6 +21,16 @@
 // Video processing: only what Chromium does when it allocates surfaces (a blit that clears them): NV12 to NV12,
 // scaled by nearest sample, on the CPU.
 //
+// VP9 (2026-12-21, untested on the headset): VP9 needs no write-back, a VA slice's data is the whole frame
+// (uncompressed header included), which goes to venus as one packet. Two things differ from H.264:
+//  - a frame with show_frame = 0 (YouTube's alt-ref frames) makes venus output nothing, so it is queued with no
+//    surface to wait for, and the driver remembers which of the 8 reference slots it refreshed (refresh_frame_flags,
+//    read from the frame's uncompressed header);
+//  - the program later shows such a frame by itself (show_existing_frame: Chromium never sends that header to the
+//    driver, it just outputs the hidden frame's surface), and that surface holds nothing. Before the surface is
+//    synced, exported or read, the driver sends venus the one-byte show_existing_frame header for the slot that
+//    frame was loaded into, and venus outputs the frame then.
+//
 // The render node is the one libquest1_gbm.so makes up (src/vaapi/quest1_gbm.c); the driver never uses it.
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -42,6 +52,7 @@
 #include <va/va.h>
 #include <va/va_backend.h>
 #include <va/va_drmcommon.h>
+#include <va/va_dec_vp9.h>
 
 #define EXPORT __attribute__((visibility("default")))
 #define AL(x, a) (((x) + (a)-1) / (a) * (a))
@@ -75,6 +86,7 @@ struct surface {
 	uint8_t *map;
 	int status; // 0 idle, 1 being decoded
 	bool error;
+	bool hidden; // VP9: decoded with show_frame = 0, its pixels are not out of venus yet
 };
 
 struct buffer {
@@ -99,6 +111,9 @@ struct context {
 	struct surface *target;
 	// the picture being made
 	VAPictureParameterBufferH264 pic;
+	VADecPictureParameterBufferVP9 vp9;
+	struct surface *vp9_slot[8]; // VP9: the surface each reference slot was last loaded from
+	uint32_t vp9_off, vp9_size;  // VP9: the frame inside the slice data
 	VAIQMatrixBufferH264 iq;
 	bool have_pic, have_iq;
 	VAProcPipelineParameterBuffer vpp;
@@ -422,7 +437,7 @@ static void dec_close(struct dec *d)
 	free(d);
 }
 
-static struct dec *dec_open(uint32_t w, uint32_t h)
+static struct dec *dec_open(uint32_t w, uint32_t h, uint32_t codec)
 {
 	if (!v4l2_load())
 		return NULL;
@@ -441,7 +456,7 @@ static struct dec *dec_open(uint32_t w, uint32_t h)
 		return NULL;
 	}
 	struct v4l2_format f = {.type = OUTT};
-	f.fmt.pix_mp.pixelformat = V4L2_PIX_FMT_H264;
+	f.fmt.pix_mp.pixelformat = codec;
 	f.fmt.pix_mp.width = w;
 	f.fmt.pix_mp.height = h;
 	f.fmt.pix_mp.num_planes = 1;
@@ -512,9 +527,11 @@ static bool dec_queue(struct dec *d, const uint8_t *data, size_t len, struct sur
 	uint32_t ts = d->seq++ & 255;
 	if (d->pending[ts]) // a frame that never came: let its waiter go
 		d->pending[ts]->status = 0;
-	d->pending[ts] = s;
-	s->status = 1;
-	s->error = false;
+	d->pending[ts] = s; // NULL: a frame venus will not output (VP9 hidden frame)
+	if (s) {
+		s->status = 1;
+		s->error = false;
+	}
 	struct v4l2_plane pl[1] = {{.bytesused = (uint32_t)len, .length = (uint32_t)d->out[i].len}};
 	struct v4l2_buffer b = {.index = (uint32_t)i, .type = OUTT, .memory = V4L2_MEMORY_MMAP, .length = 1, .m.planes = pl};
 	b.timestamp.tv_usec = ts;
@@ -529,7 +546,8 @@ static bool dec_queue(struct dec *d, const uint8_t *data, size_t len, struct sur
 	}
 	if (!ok) {
 		d->pending[ts] = NULL;
-		s->status = 0;
+		if (s)
+			s->status = 0;
 		LOG("packet: %s\n", strerror(errno));
 	}
 	pthread_mutex_unlock(&d->m);
@@ -743,7 +761,7 @@ static uint32_t slice_pps_id(const uint8_t *nalu, size_t len)
 // --- VA entry points -----------------------------------------------------------------------------------------------
 
 static const VAProfile profiles[] = {VAProfileH264ConstrainedBaseline, VAProfileH264Main, VAProfileH264High,
-                                     VAProfileNone};
+                                     VAProfileVP9Profile0, VAProfileNone};
 
 static VAStatus QueryConfigProfiles(VADriverContextP ctx, VAProfile *list, int *n)
 {
@@ -759,7 +777,8 @@ static VAStatus QueryConfigEntrypoints(VADriverContextP ctx, VAProfile p, VAEntr
 	*n = 0;
 	if (p == VAProfileNone)
 		list[(*n)++] = VAEntrypointVideoProc;
-	else if (p == VAProfileH264ConstrainedBaseline || p == VAProfileH264Main || p == VAProfileH264High)
+	else if (p == VAProfileH264ConstrainedBaseline || p == VAProfileH264Main || p == VAProfileH264High ||
+	         p == VAProfileVP9Profile0)
 		list[(*n)++] = VAEntrypointVLD;
 	else
 		return VA_STATUS_ERROR_UNSUPPORTED_PROFILE;
@@ -769,7 +788,8 @@ static VAStatus QueryConfigEntrypoints(VADriverContextP ctx, VAProfile p, VAEntr
 static bool supported(VAProfile p, VAEntrypoint e)
 {
 	return (p == VAProfileNone && e == VAEntrypointVideoProc) ||
-	       ((p == VAProfileH264ConstrainedBaseline || p == VAProfileH264Main || p == VAProfileH264High) &&
+	       ((p == VAProfileH264ConstrainedBaseline || p == VAProfileH264Main || p == VAProfileH264High ||
+	         p == VAProfileVP9Profile0) &&
 	        e == VAEntrypointVLD);
 }
 
@@ -949,6 +969,13 @@ static VAStatus DestroySurfaces(VADriverContextP ctx, VASurfaceID *ids, int n)
 		if (!s)
 			continue;
 		obj_del(DRV(ctx), ids[i]);
+		for (uint32_t k = 1; k < MAXOBJ; k++) { // a VP9 reference slot must not keep it
+			struct context *x = DRV(ctx)->obj[k];
+			if (x && x->o.type == O_CONTEXT)
+				for (int j = 0; j < 8; j++)
+					if (x->vp9_slot[j] == s)
+						x->vp9_slot[j] = NULL;
+		}
 		surface_free(s);
 	}
 	return VA_STATUS_SUCCESS;
@@ -967,7 +994,7 @@ static VAStatus CreateContext(VADriverContextP ctx, VAConfigID cfg, int w, int h
 	x->w = (uint32_t)w;
 	x->h = (uint32_t)h;
 	if (c->entry == VAEntrypointVLD) {
-		x->dec = dec_open(x->w, x->h);
+		x->dec = dec_open(x->w, x->h, c->profile == VAProfileVP9Profile0 ? V4L2_PIX_FMT_VP9 : V4L2_PIX_FMT_H264);
 		if (!x->dec) {
 			free(x);
 			return VA_STATUS_ERROR_HW_BUSY;
@@ -1102,7 +1129,12 @@ static VAStatus RenderPicture(VADriverContextP ctx, VAContextID cid, VABufferID 
 			return VA_STATUS_ERROR_INVALID_BUFFER;
 		switch (b->type) {
 		case VAPictureParameterBufferType:
-			if (x->cfg->entry == VAEntrypointVLD && b->size >= sizeof(x->pic)) {
+			if (x->cfg->profile == VAProfileVP9Profile0) {
+				if (b->size >= sizeof(x->vp9)) {
+					memcpy(&x->vp9, b->data, sizeof(x->vp9));
+					x->have_pic = true;
+				}
+			} else if (x->cfg->entry == VAEntrypointVLD && b->size >= sizeof(x->pic)) {
 				memcpy(&x->pic, b->data, sizeof(x->pic));
 				x->have_pic = true;
 			}
@@ -1120,6 +1152,15 @@ static VAStatus RenderPicture(VADriverContextP ctx, VAContextID cid, VABufferID 
 			}
 			break;
 		case VASliceParameterBufferType:
+			if (x->cfg->profile == VAProfileVP9Profile0) {
+				// VASliceParameterBufferVP9 starts with slice_data_size, slice_data_offset: the whole frame
+				if (b->size < sizeof(VASliceParameterBufferVP9) || !b->count)
+					return VA_STATUS_ERROR_INVALID_PARAMETER;
+				const VASliceParameterBufferVP9 *sp9 = (const void *)b->data;
+				x->vp9_size = sp9->slice_data_size;
+				x->vp9_off = sp9->slice_data_offset;
+				break;
+			}
 			if (b->size < sizeof(VASliceParameterBufferH264) || !grow((void **)&x->sp, &x->cap_sp, b->count, sizeof(*x->sp)))
 				return VA_STATUS_ERROR_ALLOCATION_FAILED;
 			for (uint32_t k = 0; k < b->count; k++)
@@ -1127,6 +1168,19 @@ static VAStatus RenderPicture(VADriverContextP ctx, VAContextID cid, VABufferID 
 			x->nsp = b->count;
 			break;
 		case VASliceDataBufferType: {
+			if (x->cfg->profile == VAProfileVP9Profile0) {
+				size_t off = x->vp9_off, len = x->vp9_size;
+				if (!len || off + len > (size_t)b->size * b->count)
+					return VA_STATUS_ERROR_INVALID_PARAMETER;
+				uint32_t capb = (uint32_t)x->cap_bits;
+				if (!grow((void **)&x->bits, &capb, x->nbits + len, 1))
+					return VA_STATUS_ERROR_ALLOCATION_FAILED;
+				x->cap_bits = capb;
+				memcpy(x->bits + x->nbits, b->data + off, len);
+				x->nbits += len;
+				x->nslices++;
+				break;
+			}
 			// the slices of the parameters just before, each from its offset in this data
 			for (uint32_t k = 0; k < x->nsp; k++) {
 				const VASliceParameterBufferH264 *sp = &x->sp[k];
@@ -1183,6 +1237,73 @@ static void vpp_blit(struct drv *drv, struct context *x)
 	}
 }
 
+// --- VP9 ----------------------------------------------------------------------------------------------------------
+
+//! What the driver needs from a VP9 frame's uncompressed header (profile 0): whether it is shown, and which of the 8
+//! reference slots it refreshes. False for a show_existing_frame header or a frame too short to read.
+static bool vp9_header(const uint8_t *p, size_t n, bool *show_frame, uint8_t *refresh)
+{
+	size_t pos = 0;
+#define BITS(k) ({ uint32_t v_ = 0; for (int i_ = 0; i_ < (k); i_++, pos++) { if (pos >> 3 >= n) return false; v_ = v_ << 1 | ((p[pos >> 3] >> (7 - (pos & 7))) & 1); } v_; })
+	if (BITS(2) != 2)
+		return false; // frame_marker
+	uint32_t profile = BITS(1);
+	profile |= BITS(1) << 1;
+	if (profile == 3)
+		BITS(1);
+	if (BITS(1))
+		return false; // show_existing_frame
+	uint32_t key = !BITS(1);
+	*show_frame = BITS(1);
+	uint32_t error_res = BITS(1);
+	if (key) {
+		*refresh = 0xff;
+		return true;
+	}
+	uint32_t intra_only = *show_frame ? 0 : BITS(1);
+	if (!error_res)
+		BITS(2); // reset_frame_context
+	if (intra_only) {
+		BITS(24); // sync code
+		if (profile > 0)
+			return false; // color config of profiles 1-3: not served
+	}
+	*refresh = (uint8_t)BITS(8);
+	return true;
+#undef BITS
+}
+
+//! A frame venus decoded without showing it is shown by the program later by itself (Chromium outputs the surface
+//! of a show_existing_frame without telling the driver), so its surface holds nothing yet: ask venus to show it,
+//! with the one-byte show_existing_frame header of the reference slot the frame was loaded into.
+static void vp9_show_hidden(struct drv *drv, struct surface *s)
+{
+	if (!s->hidden)
+		return;
+	struct dec *d = NULL;
+	int slot = -1;
+	pthread_mutex_lock(&drv->lock);
+	for (uint32_t i = 1; i < MAXOBJ && !d; i++) {
+		struct context *x = drv->obj[i];
+		if (x && x->o.type == O_CONTEXT && x->dec && x->cfg->profile == VAProfileVP9Profile0)
+			for (int k = 0; k < 8 && !d; k++)
+				if (x->vp9_slot[k] == s) {
+					d = x->dec;
+					slot = k;
+				}
+	}
+	pthread_mutex_unlock(&drv->lock);
+	s->hidden = false;
+	if (!d) {
+		static int logged;
+		if (!logged++)
+			LOG("a VP9 frame shown after its reference slot was reused: its surface stays empty\n");
+		return;
+	}
+	uint8_t hdr = (uint8_t)(0x88 | slot); // frame_marker 2, profile 0, show_existing_frame 1, the slot
+	dec_queue(d, &hdr, 1, s);
+}
+
 static VAStatus EndPicture(VADriverContextP ctx, VAContextID cid)
 {
 	struct context *x = obj_get(DRV(ctx), cid, O_CONTEXT);
@@ -1197,6 +1318,21 @@ static VAStatus EndPicture(VADriverContextP ctx, VAContextID cid)
 	if (!x->have_pic || !x->nslices) {
 		x->target = NULL;
 		return VA_STATUS_ERROR_INVALID_PARAMETER;
+	}
+	if (x->cfg->profile == VAProfileVP9Profile0) {
+		struct surface *t = x->target;
+		bool show = x->vp9.pic_fields.bits.show_frame;
+		uint8_t refresh = 0;
+		if (!vp9_header(x->bits, x->nbits, &show, &refresh))
+			LOG("VP9: the frame's header is not one this driver reads\n");
+		t->hidden = !show;
+		bool ok = dec_queue(x->dec, x->bits, x->nbits, show ? t : NULL);
+		if (ok)
+			for (int k = 0; k < 8; k++)
+				if (refresh >> k & 1)
+					x->vp9_slot[k] = t;
+		x->target = NULL;
+		return ok ? VA_STATUS_SUCCESS : VA_STATUS_ERROR_DECODING_ERROR;
 	}
 	// the parameter sets, when they changed, then the slices
 	uint8_t sps[64], pps[200];
@@ -1264,6 +1400,7 @@ static VAStatus SyncSurface2(VADriverContextP ctx, VASurfaceID id, uint64_t time
 	struct surface *s = obj_get(DRV(ctx), id, O_SURFACE);
 	if (!s)
 		return VA_STATUS_ERROR_INVALID_SURFACE;
+	vp9_show_hidden(DRV(ctx), s);
 	if (!s->status)
 		return VA_STATUS_SUCCESS;
 	struct dec *d = dec_of(DRV(ctx), s);
@@ -1430,6 +1567,8 @@ static VAStatus ExportSurfaceHandle(VADriverContextP ctx, VASurfaceID sid, uint3
 		return VA_STATUS_ERROR_INVALID_SURFACE;
 	if (mem_type != VA_SURFACE_ATTRIB_MEM_TYPE_DRM_PRIME_2)
 		return VA_STATUS_ERROR_UNSUPPORTED_MEMORY_TYPE;
+	if (s->hidden)
+		SyncSurface(ctx, sid); // a VP9 frame shown late: venus outputs it now
 	VADRMPRIMESurfaceDescriptor *d = out;
 	memset(d, 0, sizeof(*d));
 	d->fourcc = FOURCC_NV12;

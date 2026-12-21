@@ -1028,6 +1028,26 @@ network delay and vrlink's ping climbed to ~1,000 ms in three episodes of ~6 s i
 with the decoder at the edge of its budget (DecodeSlow on every frame, the PC's frame rate rising and falling). Not
 reproduced yet with the faster decoder.
 
+### GStreamer's v4l2 decoders on venus (2026-12-21, untested on the headset)
+
+Read from GStreamer's `gstv4l2videodec.c` (main) rather than run: three reasons it did not work, and what changed.
+1. **No decoder element existed.** `gst-plugins-good`'s v4l2 plugin registers `v4l2h264dec`... only for a device it
+   can probe, and without the library there is none (msm_vidc is not the mainline API). New launcher
+   `q1-gst <program>` (`device/holo-steam-session.sh`) preloads `libquest1_v4l2.so` and gives GStreamer a registry of
+   its own under `~/.cache/q1-gst`. The first scan opens the decoder (up to ~60 s for its firmware, as in
+   docs/frame-mode.md), later runs read the cache. `q1-gst gst-inspect-1.0 v4l2h264dec` is the first check.
+2. **It negotiated CAPTURE before the firmware knew the stream.** The element waits for SOURCE_CHANGE only when the
+   OUTPUT format says `V4L2_FMT_FLAG_DYN_RESOLUTION`; ENUM_FMT now adds it (and `COMPRESSED`) for OUTPUT, so the
+   element takes the path the other clients already take (packets, wait for the event, then G_FMT/REQBUFS/STREAMON of
+   CAPTURE).
+3. **Its wait did not see the event.** GstPoll waits with `ppoll()` over the decoder and a control fd; the library
+   only handled `poll()` of the decoder alone (the 2026-12-05 fix). It now interposes `ppoll()` too: each decoder in the
+   set whose POLLPRI is asked for brings its eventfd, read back as POLLPRI.
+Left to run: `q1-gst gst-play-1.0 file.mp4` with 8-bit H.264 (picture and `quest1-v4l2` log lines: "decoder"), then
+a 10-bit file (decodebin must go on to a software decoder; the system has no `gst-libav`, so playbin may have none:
+then `pacman -S gst-libav` or a `fakesink` check of the error), then HEVC. GStreamer's VP9 element (`v4l2vp9dec`)
+exists once ENUM_FMT lists VP9 on OUTPUT, as it does.
+
 ### The decoder's time, measured again (2026-12-02)
 
 Worn that day (Beat Saber, Google Earth VR, the dashboard), the PC's `vrlink_aftm` put the decode (packet queued to

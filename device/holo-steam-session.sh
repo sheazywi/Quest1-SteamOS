@@ -184,6 +184,19 @@ cat > /usr/local/bin/q1-hwdec <<'EOF'
 exec env LD_PRELOAD=/usr/local/lib/libquest1_v4l2.so${LD_PRELOAD:+:$LD_PRELOAD} "$@"
 EOF
 chmod 755 /usr/local/bin/q1-hwdec
+# GStreamer (playbin, gst-play-1.0, gst-launch-1.0): its v4l2 decoders (v4l2h264dec, v4l2h265dec, v4l2vp9dec) exist
+# only when the plugin finds a decoder at registry time, so the same library is preloaded and the registry is the
+# launcher's own: the system's has no v4l2 decoders, and the first scan with the library opens the venus decoder,
+# whose open can wait ~60 s for its firmware (docs/frame-mode.md). Registered at rank PRIMARY+1, playbin then picks
+# them for 8-bit H.264 and HEVC; a stream venus refuses fails caps negotiation and decodebin goes on to the next
+# decoder. For example   q1-gst gst-play-1.0 film.mp4
+cat > /usr/local/bin/q1-gst <<'EOF'
+#!/bin/sh
+d=${XDG_CACHE_HOME:-${HOME:-/tmp}/.cache}/q1-gst
+mkdir -p "$d"
+exec env LD_PRELOAD=/usr/local/lib/libquest1_v4l2.so${LD_PRELOAD:+:$LD_PRELOAD} GST_REGISTRY_1_0="$d/registry.bin" "$@"
+EOF
+chmod 755 /usr/local/bin/q1-gst
 # VLC's launcher: the hardware decoder when the file it is opened with is one venus decodes (8-bit progressive
 # H.264 or HEVC), plain VLC otherwise. VLC's --avcodec-codec names one decoder and libavcodec does not fall back
 # from one decoder to another, so the choice is made here, before VLC starts. A stream of another codec played later

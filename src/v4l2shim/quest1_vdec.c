@@ -65,6 +65,12 @@
 #include <fcntl.h>
 #include <linux/dma-buf.h>
 #include <linux/videodev2.h>
+#ifndef V4L2_FMT_FLAG_COMPRESSED
+#define V4L2_FMT_FLAG_COMPRESSED 0x0001
+#endif
+#ifndef V4L2_FMT_FLAG_DYN_RESOLUTION
+#define V4L2_FMT_FLAG_DYN_RESOLUTION 0x0008
+#endif
 #include <poll.h>
 #include <pthread.h>
 #include <stdarg.h>
@@ -833,6 +839,18 @@ int q1dec_poll(struct q1dec *e, struct pollfd *fd, int timeout_ms)
 	return fd->revents != 0;
 }
 
+// The eventfd that poll()/ppoll() clients wait on for a SOURCE_CHANGE, made when it is first asked for (-1: none)
+int q1dec_poll_evfd(struct q1dec *e)
+{
+	pthread_mutex_lock(&e->mu);
+	if (e->evfd < 0)
+		e->evfd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+	ev_sync(e);
+	int fd = e->evfd;
+	pthread_mutex_unlock(&e->mu);
+	return fd;
+}
+
 void q1dec_closing(struct q1dec *e)
 {
 	pthread_mutex_lock(&e->mu);
@@ -1011,8 +1029,15 @@ static int g_fmt(struct q1dec *e, struct v4l2_format *f)
 
 static int enum_fmt(struct q1dec *e, struct v4l2_fmtdesc *d)
 {
-	if (qof(d->type) != CAP)
-		return sys_ioctl(e->fd, VIDIOC_ENUM_FMT, d);
+	if (qof(d->type) != CAP) {
+		int r = sys_ioctl(e->fd, VIDIOC_ENUM_FMT, d);
+		// 2026-12-21: GStreamer's v4l2 decoders (v4l2h264dec...) wait for the SOURCE_CHANGE event before they set
+		// CAPTURE up only for a format that says it can change resolution; without the flag they negotiate CAPTURE at
+		// once, before the firmware has seen the stream. Every client we serve does get a SOURCE_CHANGE.
+		if (r == 0)
+			d->flags |= V4L2_FMT_FLAG_COMPRESSED | V4L2_FMT_FLAG_DYN_RESOLUTION;
+		return r;
+	}
 	if (d->index)
 		return fail(EINVAL);
 	d->flags = 0;

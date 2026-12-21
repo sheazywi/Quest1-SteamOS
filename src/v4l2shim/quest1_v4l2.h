@@ -16,6 +16,7 @@ void q1dec_forget(struct q1dec *d);  // after close()
 int q1dec_close_async(struct q1dec *d, int fd); // 1 if the close was taken over (done in the background)
 struct pollfd;
 int q1dec_poll(struct q1dec *d, struct pollfd *fd, int timeout_ms); // poll() on a decoder fd alone
+int q1dec_poll_evfd(struct q1dec *d); // the eventfd a poller of POLLPRI also waits on (-1: none)
 int q1dec_client_fd(unsigned i); // the client's own fd of frame buffer i of its low-latency decoder, -1 if none
 void q1dec_client_submits(void); // vrlink submitted a frame to vrcompositor (its renderer is up)
 unsigned q1dec_client_frame_gen(unsigned i); // decoded frames the client took out of frame buffer i so far
