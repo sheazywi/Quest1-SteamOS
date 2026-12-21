@@ -975,18 +975,43 @@ EXPORT int ppoll(struct pollfd *fds, nfds_t n, const struct timespec *ts, const 
 		p[n + k].events = p[n + k].fd >= 0 ? POLLIN : 0;
 		p[n + k].revents = 0;
 	}
-	int r = real ? real(p, n + (nfds_t)nd, ts, ss) : (int)syscall(SYS_ppoll, p, n + (nfds_t)nd, ts, ss, _NSIG / 8);
-	if (r < 0)
-		return r;
-	for (nfds_t i = 0; i < n; i++)
-		fds[i].revents = p[i].revents;
-	for (int k = 0; k < nd; k++)
-		if (p[n + k].revents & POLLIN)
-			fds[slot[k]].revents |= POLLPRI;
-	int cnt = 0;
-	for (nfds_t i = 0; i < n; i++)
-		cnt += fds[i].revents != 0;
-	return cnt;
+	// msm_vidc raises POLLERR on a queue that holds no buffer, as it does while the client waits for its
+	// SOURCE_CHANGE before it has any CAPTURE buffer (quest1_vdec.c); GstPoll takes it as a failure. Dropped for the
+	// decoders, and a wake-up that was only that goes on waiting (5 ms steps, the time left kept).
+	struct timespec t0;
+	clock_gettime(CLOCK_MONOTONIC, &t0);
+	for (;;) {
+		struct timespec left, *tp = NULL;
+		if (ts) {
+			struct timespec t;
+			clock_gettime(CLOCK_MONOTONIC, &t);
+			long long ns = ts->tv_sec * 1000000000ll + ts->tv_nsec -
+			               ((long long)(t.tv_sec - t0.tv_sec) * 1000000000ll + (t.tv_nsec - t0.tv_nsec));
+			if (ns < 0)
+				ns = 0;
+			left.tv_sec = (time_t)(ns / 1000000000ll);
+			left.tv_nsec = (long)(ns % 1000000000ll);
+			tp = &left;
+		}
+		for (int k = 0; k < nd; k++)
+			p[n + k].revents = 0;
+		int r = real ? real(p, n + (nfds_t)nd, tp, ss) : (int)syscall(SYS_ppoll, p, n + (nfds_t)nd, tp, ss, _NSIG / 8);
+		if (r < 0)
+			return r;
+		for (nfds_t i = 0; i < n; i++)
+			fds[i].revents = p[i].revents;
+		for (int k = 0; k < nd; k++) {
+			fds[slot[k]].revents &= ~POLLERR;
+			if (p[n + k].revents & POLLIN)
+				fds[slot[k]].revents |= POLLPRI;
+		}
+		int cnt = 0;
+		for (nfds_t i = 0; i < n; i++)
+			cnt += fds[i].revents != 0;
+		if (cnt || r == 0 || (tp && !left.tv_sec && !left.tv_nsec))
+			return cnt;
+		usleep(5000);
+	}
 }
 
 // epoll on the decoder: a SOURCE_CHANGE for the client is an eventfd of ours in its set (quest1_vdec.c)

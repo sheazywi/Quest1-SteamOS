@@ -86,6 +86,7 @@ struct surface {
 	uint8_t *map;
 	int status; // 0 idle, 1 being decoded
 	bool error;
+	uint8_t hidden_ts; // VP9: the timestamp its packet went with
 	bool hidden; // VP9: decoded with show_frame = 0, its pixels are not out of venus yet
 };
 
@@ -399,7 +400,9 @@ static void *dec_thread(void *arg)
 				uint32_t ts = (uint32_t)b.timestamp.tv_usec & 255;
 				struct surface *s = d->pending[ts];
 				if (s && b.index < d->ncap && pl[0].bytesused) {
-					d->pending[ts] = NULL;
+					for (int t = 0; t < 256; t++) // (a VP9 frame shown late can be waited for under two stamps)
+						if (d->pending[t] == s)
+							d->pending[t] = NULL;
 					copy_frame(d, d->cap[b.index].map, s);
 					s->error = (b.flags & V4L2_BUF_FLAG_ERROR) != 0;
 					s->status = 0;
@@ -504,11 +507,16 @@ static struct dec *dec_open(uint32_t w, uint32_t h, uint32_t codec)
 }
 
 //! A packet (one picture) to the decoder; the surface is done when its frame comes out.
-static bool dec_queue(struct dec *d, const uint8_t *data, size_t len, struct surface *s)
+static bool dec_queue(struct dec *d, const uint8_t *data, size_t len, struct surface *s, unsigned wait_ms)
 {
 	struct timespec dl;
 	clock_gettime(CLOCK_REALTIME, &dl);
-	dl.tv_sec += 1;
+	dl.tv_sec += wait_ms / 1000;
+	dl.tv_nsec += (long)(wait_ms % 1000) * 1000000;
+	if (dl.tv_nsec >= 1000000000) {
+		dl.tv_sec++;
+		dl.tv_nsec -= 1000000000;
+	}
 	pthread_mutex_lock(&d->m);
 	int i = -1;
 	for (;;) {
@@ -969,6 +977,7 @@ static VAStatus DestroySurfaces(VADriverContextP ctx, VASurfaceID *ids, int n)
 		if (!s)
 			continue;
 		obj_del(DRV(ctx), ids[i]);
+		pthread_mutex_lock(&DRV(ctx)->lock);
 		for (uint32_t k = 1; k < MAXOBJ; k++) { // a VP9 reference slot must not keep it
 			struct context *x = DRV(ctx)->obj[k];
 			if (x && x->o.type == O_CONTEXT)
@@ -976,6 +985,7 @@ static VAStatus DestroySurfaces(VADriverContextP ctx, VASurfaceID *ids, int n)
 					if (x->vp9_slot[j] == s)
 						x->vp9_slot[j] = NULL;
 		}
+		pthread_mutex_unlock(&DRV(ctx)->lock);
 		surface_free(s);
 	}
 	return VA_STATUS_SUCCESS;
@@ -1276,32 +1286,43 @@ static bool vp9_header(const uint8_t *p, size_t n, bool *show_frame, uint8_t *re
 //! A frame venus decoded without showing it is shown by the program later by itself (Chromium outputs the surface
 //! of a show_existing_frame without telling the driver), so its surface holds nothing yet: ask venus to show it,
 //! with the one-byte show_existing_frame header of the reference slot the frame was loaded into.
-static void vp9_show_hidden(struct drv *drv, struct surface *s)
+static void vp9_show_hidden(struct drv *drv, struct surface *s, unsigned wait_ms)
 {
 	if (!s->hidden)
 		return;
 	struct dec *d = NULL;
 	int slot = -1;
 	pthread_mutex_lock(&drv->lock);
-	for (uint32_t i = 1; i < MAXOBJ && !d; i++) {
-		struct context *x = drv->obj[i];
-		if (x && x->o.type == O_CONTEXT && x->dec && x->cfg->profile == VAProfileVP9Profile0)
-			for (int k = 0; k < 8 && !d; k++)
-				if (x->vp9_slot[k] == s) {
-					d = x->dec;
-					slot = k;
-				}
+	if (s->hidden) { // (under the lock: two threads must not both send it)
+		s->hidden = false;
+		for (uint32_t i = 1; i < MAXOBJ && !d; i++) {
+			struct context *x = drv->obj[i];
+			if (x && x->o.type == O_CONTEXT && x->dec && x->cfg->profile == VAProfileVP9Profile0)
+				for (int k = 0; k < 8 && !d; k++)
+					if (x->vp9_slot[k] == s) {
+						d = x->dec;
+						slot = k;
+					}
+		}
+		if (!d) {
+			static int logged;
+			if (!logged++)
+				LOG("a VP9 frame shown after its reference slot was reused: its surface stays empty\n");
+		}
 	}
 	pthread_mutex_unlock(&drv->lock);
-	s->hidden = false;
-	if (!d) {
-		static int logged;
-		if (!logged++)
-			LOG("a VP9 frame shown after its reference slot was reused: its surface stays empty\n");
+	if (!d)
+		return;
+	uint8_t hdr = (uint8_t)(0x88 | slot); // frame_marker 2, profile 0, show_existing_frame 1, the slot
+	if (!dec_queue(d, &hdr, 1, s, wait_ms)) {
+		s->hidden = true; // not sent: the next sync tries again
 		return;
 	}
-	uint8_t hdr = (uint8_t)(0x88 | slot); // frame_marker 2, profile 0, show_existing_frame 1, the slot
-	dec_queue(d, &hdr, 1, s);
+	// venus may stamp the shown frame with the hidden packet's timestamp instead of this one's
+	pthread_mutex_lock(&d->m);
+	if (!d->pending[s->hidden_ts])
+		d->pending[s->hidden_ts] = s;
+	pthread_mutex_unlock(&d->m);
 }
 
 static VAStatus EndPicture(VADriverContextP ctx, VAContextID cid)
@@ -1326,11 +1347,21 @@ static VAStatus EndPicture(VADriverContextP ctx, VAContextID cid)
 		if (!vp9_header(x->bits, x->nbits, &show, &refresh))
 			LOG("VP9: the frame's header is not one this driver reads\n");
 		t->hidden = !show;
-		bool ok = dec_queue(x->dec, x->bits, x->nbits, show ? t : NULL);
+		bool ok = dec_queue(x->dec, x->bits, x->nbits, show ? t : NULL, 1000);
+		struct drv *drv = DRV(ctx);
+		pthread_mutex_lock(&drv->lock);
 		if (ok)
-			for (int k = 0; k < 8; k++)
-				if (refresh >> k & 1)
-					x->vp9_slot[k] = t;
+			t->hidden_ts = (uint8_t)(x->dec->seq - 1);
+		// the slots as the program holds them (it gives the surface of each), then this frame's refresh: a slot
+		// cannot be left pointing at a frame the program has dropped, whatever the header parse or the queue did
+		for (int k = 0; k < 8; k++) {
+			VASurfaceID id = x->vp9.reference_frames[k];
+			struct surface *r = id > 0 && id < MAXOBJ ? drv->obj[id] : NULL;
+			x->vp9_slot[k] = r && r->o.type == O_SURFACE ? r : NULL;
+			if (ok && (refresh >> k & 1))
+				x->vp9_slot[k] = t;
+		}
+		pthread_mutex_unlock(&drv->lock);
 		x->target = NULL;
 		return ok ? VA_STATUS_SUCCESS : VA_STATUS_ERROR_DECODING_ERROR;
 	}
@@ -1363,7 +1394,7 @@ static VAStatus EndPicture(VADriverContextP ctx, VAContextID cid)
 		k += npps;
 	}
 	memcpy(pkt + k, x->bits, x->nbits);
-	bool ok = dec_queue(d, pkt, total, x->target);
+	bool ok = dec_queue(d, pkt, total, x->target, 1000);
 	free(pkt);
 	if (ok) {
 		if (new_sps) {
@@ -1400,7 +1431,7 @@ static VAStatus SyncSurface2(VADriverContextP ctx, VASurfaceID id, uint64_t time
 	struct surface *s = obj_get(DRV(ctx), id, O_SURFACE);
 	if (!s)
 		return VA_STATUS_ERROR_INVALID_SURFACE;
-	vp9_show_hidden(DRV(ctx), s);
+	vp9_show_hidden(DRV(ctx), s, timeout_ns < 10000000ull ? 0 : 1000);
 	if (!s->status)
 		return VA_STATUS_SUCCESS;
 	struct dec *d = dec_of(DRV(ctx), s);
@@ -1441,6 +1472,7 @@ static VAStatus QuerySurfaceStatus(VADriverContextP ctx, VASurfaceID id, VASurfa
 	struct surface *s = obj_get(DRV(ctx), id, O_SURFACE);
 	if (!s)
 		return VA_STATUS_ERROR_INVALID_SURFACE;
+	vp9_show_hidden(DRV(ctx), s, 0);
 	*st = s->status ? VASurfaceRendering : VASurfaceReady;
 	return VA_STATUS_SUCCESS;
 }
